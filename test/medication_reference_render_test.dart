@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/providers/providers.dart';
 import 'package:malva_mental_health/src/screens/medication_screen.dart';
+import 'package:malva_mental_health/src/services/server_clock.dart';
 import 'package:malva_mental_health/src/theme.dart';
 import 'package:malva_mental_health/src/time/wib.dart';
 
@@ -34,25 +35,38 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final now = wibNow();
+      final device = wibDeviceInstant();
+      final at = wibFromParts(now.year, now.month, now.day, 18);
+      ServerClock.applyHttpDate(HttpDate.format(at),
+          requestStarted: device, responseReceived: device);
+      addTearDown(ServerClock.reset);
       final start = wibFromParts(now.year, now.month, now.day)
           .subtract(const Duration(days: 5));
       final meds = [
         for (var i = 0; i < 2; i++)
           Medication(
               id: '00000000-0000-4000-8000-00000000000$i',
-              name: i == 0 ? 'Lamictal' : 'Aripiprazole',
-              dosage: '20 mg',
+              name: i == 0 ? 'Lamictal' : 'Quetiapine',
+              dosage: i == 0 ? '20 mg' : '300 mg',
               form: 'Tablet',
               reminders: const [],
-              currentStock: 24,
+              currentStock: i == 0 ? 24 : 22,
               alertBelow: 3,
-              source: i == 0 ? 'Pasien' : 'resep',
+              source: i == 0 ? 'Pasien' : 'prescription',
+              lastTakenAt: i == 0
+                  ? null
+                  : start.add(const Duration(hours: 17, minutes: 46)),
               schedule: i == 0
                   ? MedicationSchedule(
                       times: const ['08:00'],
                       weekdays: const [1, 2, 3, 4, 5, 6, 7],
                       startAt: start)
-                  : null),
+                  : MedicationSchedule(
+                      times: const ['08:00', '20:00'],
+                      weekdays: const [1, 2, 3, 4, 5, 6, 7],
+                      startAt: wibFromParts(now.year, now.month, now.day),
+                      instructions: 'Ini adalah contoh catatan penggunaan obat',
+                    )),
       ];
       container.read(malvaStoreProvider.notifier).replaceMedications(meds);
       container.read(malvaStoreProvider.notifier).replaceMedicationLogs([
@@ -87,14 +101,21 @@ void main() {
                           displayName: 'Pasien',
                           accessToken: 'token'))))));
       await tester.pumpAndSettle();
-      Future<void> snapshot(String name) async {
+      Future<void> snapshot(String name, {Finder? crop}) async {
         expect(tester.takeException(), isNull);
         final output = Platform.environment['MALVA_MEDICATION_QA'];
         if (output == null) return;
         await tester.runAsync(() async {
           final boundary = capture.currentContext!.findRenderObject()
               as RenderRepaintBoundary;
-          final image = await boundary.toImage(pixelRatio: 2);
+          final box =
+              crop == null ? null : tester.renderObject<RenderBox>(crop);
+          final image = box == null
+              ? await boundary.toImage(pixelRatio: 2)
+              : await (boundary.debugLayer! as OffsetLayer).toImage(
+                  box.localToGlobal(Offset.zero, ancestor: boundary) & box.size,
+                  pixelRatio: 2,
+                );
           final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
           final file = File('$output/${narrow ? 'narrow-' : ''}$name.png');
           await file.parent.create(recursive: true);
@@ -110,10 +131,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Rekor terlama: 3 hari'), findsOneWidget);
       await snapshot('medication-streak');
-      await tester.scrollUntilVisible(find.text('Aripiprazole'), 300,
+      await tester.scrollUntilVisible(find.text('Quetiapine'), 300,
           scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await snapshot('medication-cards');
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('medication-card')).last);
+      await tester.pumpAndSettle();
+      await snapshot('01-patient-card',
+          crop: find.byKey(const ValueKey('medication-card')).last);
       await tester.pumpWidget(const SizedBox());
       debugDisableShadows = true;
     });

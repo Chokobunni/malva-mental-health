@@ -531,8 +531,7 @@ class _DailyCheckInFlowState extends ConsumerState<DailyCheckInFlow> {
                   side: const BorderSide(color: Color(0xffeee8f3))),
               icon: Icon(icon, size: 21)));
   Widget _medication(Medication m) {
-    final enabled = !isTemporaryMedicationId(m.id) &&
-        ref.read(malvaStoreProvider.notifier).pendingDosesFor(m.id) == 0;
+    final enabled = !isTemporaryMedicationId(m.id);
     return Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -685,9 +684,7 @@ class _DailyCheckInFlowState extends ConsumerState<DailyCheckInFlow> {
       final status = doses[med.id];
       if (status == null ||
           isTemporaryMedicationId(med.id) ||
-          _finishedDoses.contains(med.id) ||
-          (!_startedDoses.contains(med.id) &&
-              notifier.pendingDosesFor(med.id) > 0)) continue;
+          _finishedDoses.contains(med.id)) continue;
       if (!current()) return;
       if (!_startedDoses.contains(med.id)) {
         if (!notifier.takeMedication(med.id, status: status)) continue;

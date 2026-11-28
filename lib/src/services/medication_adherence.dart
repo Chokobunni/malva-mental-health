@@ -12,6 +12,72 @@ DateTime medicationDay(DateTime at) {
   return wibFromParts(wib.year, wib.month, wib.day);
 }
 
+({bool available, DateTime? next, DateTime? due}) medicationDoseWindow(
+    Medication medication, DateTime at,
+    {Iterable<MedicationLog> logs = const []}) {
+  final day = medicationDay(at);
+  final routine = medication.schedule;
+  final last = medication.lastTakenAt;
+  if (routine == null || routine.times.isEmpty) {
+    if (routine != null && at.isBefore(routine.startAt)) {
+      return (available: false, next: routine.startAt, due: null);
+    }
+    final days = routine?.weekdays ?? const [1, 2, 3, 4, 5, 6, 7];
+    if (days.isEmpty) return (available: false, next: null, due: null);
+    if (!days.contains(day.weekday) || (last != null && !last.isBefore(day))) {
+      final gap = days
+          .map((next) => (next - day.weekday + 6) % 7 + 1)
+          .reduce((a, b) => a < b ? a : b);
+      return (available: false, next: day.add(Duration(days: gap)), due: day);
+    }
+    return (available: true, next: null, due: day);
+  }
+  final hours = routine.intervalHours;
+  final exhausted = hours == 0 &&
+      last != null &&
+      isSameLocalDay(last, at) &&
+      {
+            last,
+            for (final log in logs)
+              if (log.medicationId == medication.id &&
+                  normalizedMedicationStatus(log.status) == 'taken' &&
+                  isSameLocalDay(log.takenAt, at))
+                log.takenAt,
+          }.length >=
+          routine.times.length;
+  final beginning = hours > 0 ? at.subtract(Duration(hours: hours)) : day;
+  final current = MedicationReminderService.routineOccurrences(routine,
+          now: hours > 0
+              ? beginning
+              : beginning.subtract(const Duration(microseconds: 1)),
+          until: at.add(const Duration(microseconds: 1)),
+          limit: 10)
+      .lastOrNull;
+  final available =
+      !exhausted && current != null && (last == null || last.isBefore(current));
+  return (
+    available: available,
+    due: current,
+    next: available
+        ? null
+        : MedicationReminderService.routineOccurrences(routine,
+                now: exhausted
+                    ? day
+                        .add(const Duration(days: 1))
+                        .subtract(const Duration(microseconds: 1))
+                    : at,
+                limit: 1)
+            .firstOrNull,
+  );
+}
+
+String? medicationDoseTime(MedicationSchedule routine, DateTime? due) =>
+    routine.intervalHours > 0
+        ? routine.times.firstOrNull
+        : due == null
+            ? null
+            : formatWibBubbleTime(due);
+
 class MedicationAdherence {
   MedicationAdherence._(this.rows, this.misses, this.end, this._scheduledDays,
       this._pendingDays, this._failedDays);

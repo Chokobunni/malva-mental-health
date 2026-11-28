@@ -81,9 +81,7 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _cooldownTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    _refreshOnMinute();
     // Ditunda ke post-frame: jangan menyentuh platform channel saat build
     // pertama (dan aman untuk widget test).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -95,8 +93,22 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || _session == null) return;
+    _refreshOnMinute();
+    setState(() {});
     unawaited(_refreshPermissionStatus());
     unawaited(_refreshMedications());
+  }
+
+  void _refreshOnMinute() {
+    _cooldownTimer?.cancel();
+    final now = ServerClock.now();
+    final elapsed =
+        Duration(seconds: now.second, milliseconds: now.millisecond);
+    _cooldownTimer = Timer(const Duration(minutes: 1) - elapsed, () {
+      if (!mounted) return;
+      setState(() {});
+      _refreshOnMinute();
+    });
   }
 
   Future<void> _refreshMedications() async {
@@ -364,9 +376,14 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                       serverReady: _looksLikeServerId(med.id),
                       busy: _pendingLogs.contains(med.id),
                       retry: _unsavedLogs.containsKey(med.id),
-                      cooldown: !ref
-                          .read(malvaStoreProvider.notifier)
-                          .canTakeMedication(med.id),
+                      nextDose: medicationDoseWindow(med, now,
+                              logs: storeState.medicationLogs)
+                          .next,
+                      onReport: _pendingLogs.contains(med.id) ||
+                              _pendingDeletions.contains(med.id) ||
+                              !_looksLikeServerId(med.id)
+                          ? null
+                          : () => _reportMedication(context, med),
                       onTake: _pendingLogs.contains(med.id) ||
                               _pendingDeletions.contains(med.id) ||
                               (!_unsavedLogs.containsKey(med.id) &&
@@ -378,7 +395,8 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                           : _unsavedLogs.containsKey(med.id)
                               ? () => unawaited(_logMedication(
                                   context, med, _unsavedLogs[med.id]!.status))
-                              : () => _takeMedication(context, med),
+                              : () => unawaited(
+                                  _logMedication(context, med, 'taken')),
                       onEdit: _pendingDeletions.contains(med.id) ||
                               _pendingMedicationSync.contains(med.id)
                           ? null
@@ -578,11 +596,24 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
         value == null ||
         _historyAccountInvalid ||
         _owner(session) != _owner(_session)) return;
-    ref.read(malvaStoreProvider.notifier).upsertMedication(value);
-    unawaited(_reminderService?.scheduleMedicationReminder(value));
+    final preserveStock = medication != null &&
+        medication.availableStock == value.availableStock &&
+        medication.form == value.form;
+    final latest = ref
+        .read(malvaStoreProvider)
+        .medications
+        .where((med) => med.id == value.id)
+        .firstOrNull;
+    final updated = (preserveStock && latest != null
+            ? value.withAvailableStock(latest.availableStock)
+            : value)
+        .copyWith(lastTakenAt: latest?.lastTakenAt);
+    ref.read(malvaStoreProvider.notifier).upsertMedication(updated);
+    unawaited(_reminderService?.scheduleMedicationReminder(updated));
     setState(() => _pendingMedicationSync.add(value.id));
     try {
-      await _syncMedication(context, value, isNew: medication == null);
+      await _syncMedication(context, updated,
+          isNew: medication == null, preserveStock: preserveStock);
     } finally {
       if (mounted) setState(() => _pendingMedicationSync.remove(value.id));
     }
@@ -655,7 +686,7 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
     }
   }
 
-  void _takeMedication(BuildContext context, Medication medication) {
+  void _reportMedication(BuildContext context, Medication medication) {
     if (_pendingLogs.contains(medication.id) ||
         !_looksLikeServerId(medication.id)) return;
     showModalBottomSheet<void>(
@@ -785,7 +816,9 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
     final key = '${medication.id}|$status';
     final now = wibNow();
     final last = _lastLogAt[key];
-    if (retry == null &&
+    if (status != 'taken' &&
+        status != 'partial' &&
+        retry == null &&
         last != null &&
         now.difference(last) < const Duration(seconds: 3)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -890,6 +923,7 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
     BuildContext context,
     Medication medication, {
     required bool isNew,
+    required bool preserveStock,
   }) async {
     final owner = _session;
     final accessToken = owner?.accessToken;
@@ -912,10 +946,14 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
           reminderTime: reminder?.label ?? '',
           relationToMeal: reminder?.relationToMeal ?? '',
           currentStock: medication.currentStock,
+          preserveStock: preserveStock,
           alertBelow: medication.alertBelow,
           source: medication.source,
           schedule: medication.schedule,
         );
+        if (mounted && _owner(owner) == _owner(_session)) {
+          await _reloadMedications();
+        }
         return;
       }
       final created = await api.createMedication(
@@ -1262,143 +1300,232 @@ class _MedicationCard extends StatelessWidget {
   const _MedicationCard({
     required this.medication,
     required this.onTake,
+    required this.onReport,
     required this.onEdit,
     required this.onDelete,
+    required this.nextDose,
     this.busy = false,
     this.serverReady = true,
-    this.cooldown = false,
     this.retry = false,
   });
 
   final Medication medication;
-  final VoidCallback? onTake;
-  final VoidCallback? onEdit;
-  final VoidCallback? onDelete;
-  final bool busy;
-  final bool serverReady;
-  final bool cooldown;
-  final bool retry;
+  final VoidCallback? onTake, onReport, onEdit, onDelete;
+  final bool busy, serverReady, retry;
+  final DateTime? nextDose;
+
+  static const _muted = Color(0xff7e858d);
 
   @override
   Widget build(BuildContext context) {
-    final firstReminder = medication.reminders.firstOrNull;
-    return SoftCard(
+    final reminder = medication.reminders.firstOrNull;
+    final schedule = medication.schedule;
+    final note = [
+      if (schedule?.instructions.trim().isNotEmpty ?? false)
+        schedule!.instructions.trim(),
+      if (schedule?.relationToMeal.trim().isNotEmpty ?? false)
+        schedule!.relationToMeal.trim()
+      else if (schedule == null &&
+          (reminder?.relationToMeal.isNotEmpty ?? false))
+        reminder!.relationToMeal,
+    ].toSet().join('\n');
+    final professional =
+        sharedMedicationSourceLabel(medication.source) == 'Profesional' ||
+            medication.source.trim().toLowerCase() == 'resep';
+    final next = nextDose;
+    final buttonLabel = busy
+        ? 'Menyimpan…'
+        : !serverReady
+            ? 'Menunggu sinkronisasi'
+            : retry
+                ? 'Coba simpan'
+                : onTake != null
+                    ? 'Minum Sekarang'
+                    : next == null
+                        ? 'Jadwal belum tersedia'
+                        : isSameLocalDay(next, ServerClock.now())
+                            ? 'Tunggu ${formatWibBubbleTime(next)} WIB'
+                            : 'Dosis berikutnya ${toWib(next).day}/${toWib(next).month} ${formatWibBubbleTime(next)} WIB';
+    return Container(
+      key: const ValueKey('medication-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xffeeeeef)),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x07000000), blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                backgroundColor: medication.needsRefill
-                    ? MalvaColors.danger.withValues(alpha: 0.1)
-                    : MalvaColors.mint.withValues(alpha: 0.1),
-                child: Icon(
-                  medication.needsRefill
-                      ? Icons.priority_high_rounded
-                      : Icons.medication_liquid_rounded,
-                  color: medication.needsRefill
-                      ? MalvaColors.danger
-                      : MalvaColors.mint,
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Container(
+                  width: 53,
+                  height: 53,
+                  decoration: BoxDecoration(
+                    color: const Color(0xffe6f7f3),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: Image.asset('assets/prescription/bottle.png',
+                      width: 33, height: 33),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(medication.name,
                         style: const TextStyle(
-                            fontWeight: FontWeight.w900, fontSize: 16)),
+                            color: Color(0xff1a1c20),
+                            fontWeight: FontWeight.w900,
+                            fontSize: 20)),
+                    const SizedBox(height: 6),
+                    StatusPill(
+                      label:
+                          professional ? 'Profesional' : medication.sourceLabel,
+                      color: const Color(0xffaf7716),
+                      icon: professional
+                          ? Icons.verified_user_rounded
+                          : Icons.person_outline_rounded,
+                    ),
+                    const SizedBox(height: 4),
                     Text(
-                        [
-                          medication.dosage,
-                          medication.form,
-                          if (firstReminder?.relationToMeal.isNotEmpty ?? false)
-                            firstReminder!.relationToMeal,
-                        ].join(' • '),
-                        style: const TextStyle(
-                            color: Color(0xff788590), fontSize: 13)),
+                      '${medication.dosage.replaceFirst(RegExp(r'\s+(?=[a-zA-Z]+$)'), '')} • ${medication.form}',
+                      style: const TextStyle(color: _muted, fontSize: 14),
+                    ),
                   ],
                 ),
               ),
               IconButton(
-                  tooltip: 'Edit ${medication.name}',
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_rounded,
-                      color: Color(0xff50545a), size: 20)),
+                tooltip: 'Edit ${medication.name}',
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_rounded,
+                    color: Color(0xff50545a), size: 19),
+              ),
               IconButton(
                 tooltip: 'Hapus ${medication.name}',
                 onPressed: onDelete,
-                color: MalvaColors.danger,
-                icon: const Icon(Icons.delete_rounded, size: 20),
+                color: const Color(0xffdc3232),
+                icon: const Icon(Icons.delete_rounded, size: 19),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              StatusPill(
-                label: medication.schedule?.label ??
-                    (firstReminder?.label ?? 'Belum diatur'),
-                color: MalvaColors.seed,
-                icon: Icons.schedule_rounded,
-              ),
-              StatusPill(
-                label: '${medication.currentStock} stok',
-                color: medication.needsRefill
-                    ? MalvaColors.danger
-                    : MalvaColors.mint,
-                icon: Icons.inventory_2_rounded,
-              ),
-              StatusPill(
-                label: medication.sourceLabel,
-                color: MalvaColors.amber,
-                icon: Icons.verified_user_rounded,
-              ),
-            ],
+          const SizedBox(height: 22),
+          _summaryBar(
+            icon: Icons.schedule_rounded,
+            text: schedule?.label ??
+                (reminder == null
+                    ? 'Belum diatur'
+                    : 'Setiap hari • ${reminder.label} WIB'),
+            color: const Color(0xff7732ab),
+            background: const Color(0xfff1e9fa),
           ),
-          const Divider(height: 28, color: Color(0xfff0f1f4)),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              Text(
-                medication.lastTakenLabel,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+          const SizedBox(height: 9),
+          _summaryBar(
+            icon: Icons.inventory_2_rounded,
+            text: '${medicationAmountLabel(medication.availableStock)} stok',
+            color: medication.needsRefill
+                ? MalvaColors.danger
+                : const Color(0xff158b77),
+            background: medication.needsRefill
+                ? const Color(0xffffeef0)
+                : const Color(0xffe4f7f1),
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 13),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: const Color(0xfff5f6f8),
+                border: Border.all(color: const Color(0xffeeeeef)),
+                borderRadius: BorderRadius.circular(12),
               ),
-              FilledButton.icon(
-                onPressed: onTake,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                ),
-                icon: busy
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.check_rounded),
-                label: Text(busy
-                    ? 'Menyimpan…'
-                    : !serverReady
-                        ? 'Menunggu sync'
-                        : retry
-                            ? 'Coba simpan'
-                            : cooldown
-                                ? 'Tunggu 24 jam'
-                                : 'Minum Sekarang'),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.description_outlined,
+                      color: _muted, size: 17),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: Text(note,
+                          style: const TextStyle(
+                              color: _muted, fontSize: 14, height: 1.4))),
+                ],
               ),
-            ],
+            ),
+          ],
+          const Divider(height: 36, color: Color(0xffeeeeef)),
+          const Text('RIWAYAT TERAKHIR',
+              style: TextStyle(
+                  color: _muted,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 11,
+                  letterSpacing: 0.6)),
+          const SizedBox(height: 5),
+          Text(medication.lastTakenLabel,
+              style: const TextStyle(
+                  color: Color(0xff1a1c20),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16)),
+          const SizedBox(height: 15),
+          FilledButton.icon(
+            onPressed: onTake,
+            onLongPress: onTake == null ? null : onReport,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xff7f3597),
+              minimumSize: const Size(0, 46),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            ),
+            icon: busy
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.check_rounded),
+            label: Text(buttonLabel,
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
           ),
         ],
       ),
     );
   }
+
+  Widget _summaryBar({
+    required IconData icon,
+    required String text,
+    required Color color,
+    required Color background,
+  }) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+            color: background, borderRadius: BorderRadius.circular(12)),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 17),
+            const SizedBox(width: 8),
+            Flexible(
+                child: Text(text,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: color,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800))),
+          ],
+        ),
+      );
 }
 
 class MedicationFormSheet extends StatefulWidget {

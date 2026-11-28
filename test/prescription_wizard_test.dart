@@ -92,20 +92,14 @@ void main() {
           ),
         ),
       ));
-      expect(find.text('Edit Obat'), findsOneWidget);
+      expect(find.text('Detail Obat'), findsOneWidget);
       expect(find.text('Pilih pasien'), findsNothing);
       await tester.enterText(find.byKey(const Key('rx-name')), 'Nama baru');
-      for (final title in [
-        'Edit Rutinitas',
-        'Edit Pengingat',
-        'Edit Pengingat Stok',
-      ]) {
-        await tester.tap(find.byKey(const Key('rx-next')));
-        await tester.pumpAndSettle();
-        expect(find.text(title), findsOneWidget);
-      }
-      expect(find.text('9 ampul'), findsOneWidget);
-      await tester.tap(find.text('Simpan dan Kirim Perubahan'));
+      await tester.tap(find.byKey(const Key('rx-next')));
+      await tester.pumpAndSettle();
+      expect(find.text('Atur Rutinitas'), findsOneWidget);
+      expect(find.text('9 dosis'), findsOneWidget);
+      await tester.tap(find.text('Simpan Obat ke Resep'));
       await tester.pumpAndSettle();
       expect(request?.method, 'PUT');
       expect(request?.url.path, '/v1/e-prescriptions/rx1');
@@ -130,6 +124,7 @@ void main() {
       'flexible',
       'hours',
       'days',
+      'weeks',
       'months',
       'precision',
       'weekdays'
@@ -164,27 +159,25 @@ void main() {
               builder: (context, child) => MediaQuery(
                   data: MediaQuery.of(context).copyWith(
                       textScaler: TextScaler.linear(variant.narrow ? 1.5 : 1)),
-                  child: child!),
-              home: RepaintBoundary(
-                  key: capture,
-                  child: EPrescriptionFormScreen(
-                    apiClient: api,
-                    session: const AuthSession(
-                        role: UserRole.professional,
-                        identifier: 'pro',
-                        displayName: 'Dokter',
-                        accessToken: 'token'),
-                    preselectedPatientId: 'p1',
-                    links: const [
-                      BackendPatientProfessionalLink(
-                          patientId: 'p1',
-                          professionalUserId: 'pro',
-                          professionalId: 'pro',
-                          patientDisplayName: 'Ami',
-                          professionalDisplayName: 'Dokter',
-                          status: 'active')
-                    ],
-                  )))));
+                  child: RepaintBoundary(key: capture, child: child)),
+              home: EPrescriptionFormScreen(
+                apiClient: api,
+                session: const AuthSession(
+                    role: UserRole.professional,
+                    identifier: 'pro',
+                    displayName: 'Dokter',
+                    accessToken: 'token'),
+                preselectedPatientId: 'p1',
+                links: const [
+                  BackendPatientProfessionalLink(
+                      patientId: 'p1',
+                      professionalUserId: 'pro',
+                      professionalId: 'pro',
+                      patientDisplayName: 'Ami',
+                      professionalDisplayName: 'Dokter',
+                      status: 'active')
+                ],
+              ))));
       Future<void> screenshot(String name) async {
         expect(tester.takeException(), isNull);
         final output = Platform.environment['MALVA_RX_QA'];
@@ -230,13 +223,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Stok obat yang diberikan'), findsNothing);
       expect(find.byKey(const Key('rx-stock')), findsNothing);
-      await screenshot('detail');
       await next();
       expect(find.text('Nama obat tidak boleh kosong.'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('rx-name')), 'Aripiprazole');
       await next();
-      expect(find.text('Dosis harus lebih dari 0.'), findsOneWidget);
+      expect(find.textContaining('Dosis harus lebih dari 0'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('rx-dose')), '10');
+      await tester.enterText(
+          find.byKey(const Key('rx-notes')), 'Sesudah makan.');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await screenshot('detail');
       await next();
       expect(find.text('Atur Rutinitas'), findsOneWidget);
       if (!variant.narrow) {
@@ -253,53 +250,71 @@ void main() {
             });
         await tester.pumpAndSettle();
       }
+
+      Future<void> tapText(String text) async {
+        final target = find.text(text).hitTestable().last;
+        final visible = find.text(text).evaluate().length > 1
+            ? target
+            : find.text(text).first;
+        await tester.ensureVisible(visible);
+        await tester.pumpAndSettle();
+        await tester.tap(visible);
+        await tester.pumpAndSettle();
+      }
+
       if (mode == '1x' || mode == '2x' || mode == '3x') {
-        await tester.tap(find.text('$mode sehari'));
+        await tapText('$mode sehari');
       } else if (mode == 'flexible') {
-        await tester.tap(find.text('3x sehari'));
-        await tester.tap(find.text('Fleksibel'));
-      } else if (mode == 'hours' || mode == 'days' || mode == 'months') {
-        await tester.tap(find.text('Pola Berkala'));
-        await tester.pumpAndSettle();
-        if (mode == 'days') await tester.tap(find.text('Tiap X hari'));
-        if (mode == 'months') {
-          await tester.ensureVisible(find.text('Tiap X bulan'));
-          await tester.tap(find.text('Tiap X bulan'));
+        await tapText('Fleksibel (Bila perlu)');
+      } else if (['hours', 'days', 'weeks', 'months'].contains(mode)) {
+        await tapText('Pola Berkala');
+        if (mode == 'days') await tapText('Tiap X hari');
+        if (mode == 'weeks') {
+          await tapText('Tiap X minggu');
+          await tapText('Ingatkan setiap');
+          expect(find.text('4 minggu'), findsOneWidget);
+          await screenshot('interval');
+          await tapText('2 minggu');
         }
+        if (mode == 'months') await tapText('Tiap X bulan');
       } else if (mode == 'precision') {
-        await tester.ensureVisible(find.text('Jam Presisi'));
-        await tester.tap(find.text('Jam Presisi'));
+        await tapText('Frekuensi Tinggi');
       } else {
-        await tester.tap(find.text('Pilih Hari'));
-        await tester.pumpAndSettle();
-        for (final d in ['Sel', 'Kam', 'Sab', 'Min']) {
-          await tester.tap(find.text(d));
+        for (final d in ['Rab', 'Kam']) {
+          await tapText(d);
         }
       }
-      await tester.pumpAndSettle();
-      expect(find.text('Jam minum obat (WIB)'), findsNothing);
+      expect(
+          find.text('Hari Konsumsi'),
+          ['flexible', 'hours', 'days', 'weeks', 'months'].contains(mode)
+              ? findsNothing
+              : findsOneWidget);
+      if (!variant.narrow) {
+        tester.view.physicalSize = const Size(393, 1240);
+        await tester.pumpAndSettle();
+      }
       await screenshot('routine');
-      await next();
-      if (mode != 'flexible') {
-        expect(find.text('Kapan pasien perlu diingatkan?'), findsOneWidget);
-        await screenshot('timing');
-        if (mode == 'weekdays') {
-          await tester.tap(find.text('+ Tambah waktu pengingat'));
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('rx-time-1')), findsOneWidget);
-        }
-        await next();
+      await tapText('Ubah');
+      expect(find.text('Sesuaikan Jam & Stok'), findsOneWidget);
+      expect(find.text('Tambah Jam'),
+          mode == 'flexible' ? findsNothing : findsOneWidget);
+      await screenshot('sheet');
+      if (mode == 'precision' && !variant.narrow) {
+        await tapText('30 pil');
+        expect(find.text('Stok saat ini (pil)'), findsOneWidget);
+        await screenshot('stock');
+        await tapText('Batal');
+        await tapText('3 pil');
+        expect(find.text('Batas minimum (pil)'), findsOneWidget);
+        await screenshot('threshold');
+        await tapText('Batal');
+        await tapText('1 pil');
+        expect(find.text('Takaran minum (pil)'), findsOneWidget);
+        await screenshot('dose');
+        await tester.tap(find.byTooltip('Kurangi jumlah'));
+        await tapText('Simpan');
       }
-      expect(find.text('Apakah perlu pengingat isi ulang obat untuk pasien?'),
-          findsOneWidget);
-      expect(find.byKey(const Key('rx-stock')), findsOneWidget);
-      await screenshot('refill');
-      if (mode == 'flexible') {
-        expect(find.byKey(const Key('rx-time-0')), findsNothing);
-        await tester.tap(find.byType(Switch));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('rx-stock')), findsOneWidget);
-      }
+      await tapText('Terapkan Perubahan');
       await next();
       expect(sent, isNotNull);
       final item = (sent!['items'] as List).single as Map;
@@ -308,23 +323,32 @@ void main() {
       expect(item['alert_below'], 3);
       final schedule = item['schedule'] as Map;
       expect(schedule['units_per_dose'], 1);
+      if (mode == 'precision' && !variant.narrow) {
+        expect(schedule['dose_amounts'], {'22:00': 0.5});
+      }
       expect(schedule['start_at'], endsWith('+07:00'));
       expect(
           schedule['times'],
           switch (mode) {
             '2x' => ['08:00', '20:00'],
             '3x' => ['08:00', '14:00', '20:00'],
-            'precision' => ['08:00', '12:00', '16:00', '20:00'],
-            'weekdays' => ['08:00', '20:00'],
+            'precision' => ['06:00', '12:00', '18:00', '22:00'],
+            'weekdays' => ['08:00'],
             'flexible' => <String>[],
             _ => ['08:00']
           });
       expect(schedule['interval_hours'], mode == 'hours' ? 8 : 0);
-      expect(schedule['interval_days'], mode == 'days' ? 2 : 0);
+      expect(
+          schedule['interval_days'],
+          mode == 'days'
+              ? 2
+              : mode == 'weeks'
+                  ? 14
+                  : 0);
       expect(schedule['interval_months'], mode == 'months' ? 1 : 0);
-      expect(schedule['refill_enabled'], mode != 'flexible');
+      expect(schedule['refill_enabled'], true);
       expect(schedule['weekdays'],
-          mode == 'weekdays' ? [1, 3, 5] : [1, 2, 3, 4, 5, 6, 7]);
+          mode == 'weekdays' ? [1, 2, 5, 6, 7] : [1, 2, 3, 4, 5, 6, 7]);
       if (mode == 'flexible') {
         expect(schedule['start_at'], contains('T00:00:00'));
         final med = BackendMedication.fromJson({

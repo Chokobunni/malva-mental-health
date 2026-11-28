@@ -12,7 +12,7 @@ Seratus lencana Apresiasi Diri dihitung otomatis dari data diari dan aktivitas y
 
 Pasien menulis diary di halaman penuh bertanggal WIB, dengan judul, tulisan, pengaturan tipografi, foto opsional dari kamera/galeri dan kanvas gambar. Mood tetap dicatat melalui Mood Tracker. Foto diary bersifat privat; profesional hanya dapat melihat gambar dalam diary yang dibagikan dengan relasi dan consent yang berlaku.
 
-Konsumsi obat yang sama dibatasi minimal 24 jam sejak dosis terakhir. Catatan konsumsi memperbarui riwayat, waktu terakhir dan stok sesuai dosis satu kali, termasuk saat pengiriman diulang atau koneksi terputus. Tidak ada perubahan skema database.
+Mulai 29 November 2026, satu ketukan Minum Sekarang mencatat satu dosis pada slot yang tersedia dalam jadwal WIB. Catatan konsumsi memperbarui riwayat dan stok sesuai takaran, termasuk saat pengiriman diulang atau koneksi terputus. Psikiater menerbitkan satu QR untuk beberapa obat dari draf. Pasien dan psikiater memakai dua layar untuk detail obat dan rutinitas.
 
 ### Ketentuan operasional pasien — 5 November 2026
 

@@ -211,7 +211,21 @@ String sharedMedicationSourceLabel(Object? value) {
   }
 }
 
-/// Persisted psychiatrist routine. Weekdays use Dart's Monday=1 convention.
+String medicationDoseUnit(String form) => switch (form) {
+      'Kapsul' => 'kapsul',
+      'Sirup' => 'sendok',
+      'Injeksi' => 'dosis',
+      _ => 'pil',
+    };
+
+String medicationStockUnit(String form) =>
+    form == 'Sirup' ? 'botol' : medicationDoseUnit(form);
+
+String medicationAmountLabel(num amount) => amount % 1 == 0
+    ? amount.toInt().toString()
+    : amount.toString().replaceFirst('.', ',');
+
+/// Persisted medication routine. Weekdays use Monday=1.
 class MedicationSchedule {
   const MedicationSchedule(
       {required this.times,
@@ -260,6 +274,21 @@ class MedicationSchedule {
   final String relationToMeal;
   final String instructions;
   final Map<String, dynamic> additional;
+  Map<String, double> get doseAmounts {
+    final raw = additional['dose_amounts'];
+    if (raw is! Map) return const {};
+    return {
+      for (final entry in raw.entries)
+        if (entry.key is String && entry.value is num)
+          entry.key as String: (entry.value as num).toDouble(),
+    };
+  }
+
+  double amountAt(String? time) => doseAmounts[time] ?? unitsPerDose.toDouble();
+
+  bool get usesDoseAmounts => additional.containsKey('dose_amounts');
+  bool get stockHalfUsed => additional['stock_half_used'] == true;
+
   Map<String, dynamic> toJson() => {
         ...additional,
         'relation_to_meal': relationToMeal,
@@ -284,8 +313,16 @@ class MedicationSchedule {
       ];
   String get label {
     if (times.isEmpty) return 'Fleksibel • tanpa jam minum';
-    if (intervalMonths > 0) return 'Setiap $intervalMonths bulan';
-    if (intervalHours > 0) return 'Setiap $intervalHours jam';
+    final interval = intervalMonths > 0
+        ? '$intervalMonths bulan'
+        : intervalHours > 0
+            ? '$intervalHours jam'
+            : intervalDays > 1
+                ? intervalDays % 7 == 0 && intervalDays <= 28
+                    ? '${intervalDays ~/ 7} minggu'
+                    : '$intervalDays hari'
+                : null;
+    if (interval != null) return 'Setiap $interval • ${times.join(', ')} WIB';
     final days = weekdays.length == 7
         ? 'Setiap hari'
         : weekdays
@@ -324,9 +361,25 @@ class Medication {
   final DateTime? createdAt;
   final MedicationSchedule? schedule;
   int get unitsPerDose => schedule?.unitsPerDose ?? 1;
+  double get availableStock =>
+      currentStock > 0 && schedule?.stockHalfUsed == true
+          ? currentStock - .5
+          : currentStock.toDouble();
+
+  Medication withAvailableStock(double amount) {
+    final rounded = amount.ceil();
+    final routine = schedule;
+    if (routine == null || routine.stockHalfUsed == (rounded != amount)) {
+      return copyWith(currentStock: rounded);
+    }
+    final json = routine.toJson()..remove('stock_half_used');
+    if (rounded != amount) json['stock_half_used'] = true;
+    return copyWith(
+        currentStock: rounded, schedule: MedicationSchedule.fromJson(json));
+  }
 
   bool get needsRefill =>
-      (schedule?.refillEnabled ?? true) && currentStock <= alertBelow;
+      (schedule?.refillEnabled ?? true) && availableStock <= alertBelow;
 
   /// Label sumber obat yang ramah pengguna (lihat [medicationSourceLabel]).
   String get sourceLabel => medicationSourceLabel(source);

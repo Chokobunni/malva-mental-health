@@ -292,7 +292,7 @@ class MedicationReminderService {
           id: id,
           title: 'Stok obat hampir habis',
           body:
-              '${med.name} tersisa ${med.currentStock} unit. Siapkan isi ulang.',
+              '${med.name} tersisa ${medicationAmountLabel(med.availableStock)} ${medicationStockUnit(med.form)}. Siapkan isi ulang.',
           notificationDetails: _notificationDetails(),
           payload: med.id);
     } on Object {
@@ -314,8 +314,12 @@ class MedicationReminderService {
         continue;
       final id = _notificationId(med.id, index++);
       final repeat = periodic ? null : DateTimeComponents.dayOfWeekAndTime;
+      final timerKey = routine.intervalHours > 0
+          ? routine.times.firstOrNull
+          : formatWibBubbleTime(date);
+      final quantity = medicationAmountLabel(routine.amountAt(timerKey));
       final body =
-          '${med.name} • ${med.dosage} • ${med.unitsPerDose} unit${med.reminders.firstOrNull?.relationToMeal.isNotEmpty == true ? ' • ${med.reminders.first.relationToMeal}' : ''}';
+          '${med.name} • ${med.dosage} • $quantity ${medicationDoseUnit(med.form)}${med.reminders.firstOrNull?.relationToMeal.isNotEmpty == true ? ' • ${med.reminders.first.relationToMeal}' : ''}';
       try {
         await _plugin.zonedSchedule(
             id: id,

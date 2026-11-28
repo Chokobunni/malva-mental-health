@@ -459,7 +459,9 @@ void main() {
     final api = _api(medicationLogStatus: 500);
     final container = _container(api, session: _session);
     final store = container.read(malvaStoreProvider.notifier);
-    store.replaceMedications([_med(_serverMedId, 'Sertraline')]);
+    store.replaceMedications([
+      _med(_serverMedId, 'Sertraline').copyWith(reminders: const []),
+    ]);
 
     final syncService = container.read(offlineSyncServiceProvider);
     expect(syncService.queue, isEmpty, reason: 'antrean awal harus kosong');
@@ -467,9 +469,10 @@ void main() {
     await tester.pumpWidget(_screenApp(container, api));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Minum Sekarang'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Minum Sekarang'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sudah diminum'));
     await tester.pumpAndSettle();
 
     expect(syncService.queue, hasLength(1),

@@ -3,8 +3,170 @@ import 'package:qr/qr.dart';
 
 import '../../models.dart';
 
-const prescriptionPurple = Color(0xff923ba5);
+const prescriptionPurple = Color(0xff863b90);
 const prescriptionGreen = Color(0xff299f88);
+const prescriptionBackground = Color(0xfff5f7f9);
+const prescriptionHeader = Color(0xff772f80);
+const prescriptionMuted = Color(0xff647486);
+const prescriptionTint = Color(0xfff4eaf6);
+
+AppBar prescriptionAppBar({
+  required String title,
+  String? subtitle,
+  bool detail = false,
+  VoidCallback? onBack,
+}) =>
+    AppBar(
+      centerTitle: true,
+      toolbarHeight: subtitle == null ? 72 : 80,
+      backgroundColor: prescriptionHeader,
+      foregroundColor: Colors.white,
+      titleTextStyle:
+          const TextStyle(fontFamily: 'Roboto', color: Colors.white),
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+      ),
+      leading: onBack == null ? null : BackButton(onPressed: onBack),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (detail && subtitle != null)
+            Text(subtitle,
+                style: const TextStyle(
+                    fontSize: 11, letterSpacing: .7, color: Color(0xfff0daee))),
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          if (!detail && subtitle != null)
+            Text(subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: Color(0xfff0daee))),
+        ],
+      ),
+    );
+
+class PrescriptionBottle extends StatelessWidget {
+  const PrescriptionBottle({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0xffefecfa),
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Image.asset('assets/prescription/bottle.png',
+            width: size * .62, height: size * .62),
+      );
+}
+
+class PrescriptionTag extends StatelessWidget {
+  const PrescriptionTag(
+      {super.key,
+      required this.label,
+      this.color = prescriptionHeader,
+      this.background = prescriptionTint});
+  final String label;
+  final Color color, background;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+            color: background, borderRadius: BorderRadius.circular(30)),
+        child: Text(label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: color, fontSize: 11, fontWeight: FontWeight.w800)),
+      );
+}
+
+class PrescriptionFooter extends StatelessWidget {
+  const PrescriptionFooter(
+      {super.key,
+      required this.label,
+      required this.icon,
+      this.onPressed,
+      this.error,
+      this.busy = false,
+      this.trailingIcon = false,
+      this.keyForButton});
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final String? error;
+  final bool busy, trailingIcon;
+  final Key? keyForButton;
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.white,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                15, 13, 15, 10 + MediaQuery.viewInsetsOf(context).bottom),
+            child: Align(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (error != null)
+                        Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(error!,
+                                style:
+                                    const TextStyle(color: Color(0xffa92338)))),
+                      FilledButton(
+                        key: keyForButton,
+                        onPressed: busy ? null : onPressed,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: prescriptionPurple,
+                          disabledBackgroundColor: const Color(0xffdfe6ee),
+                          disabledForegroundColor: const Color(0xff738398),
+                          minimumSize: const Size.fromHeight(48),
+                          textStyle: const TextStyle(fontFamily: 'Roboto'),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15)),
+                        ),
+                        child: busy
+                            ? const SizedBox.square(
+                                dimension: 19,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                    if (!trailingIcon) ...[
+                                      Icon(icon, size: 21),
+                                      const SizedBox(width: 8)
+                                    ],
+                                    Flexible(
+                                        child: Text(label,
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800))),
+                                    if (trailingIcon) ...[
+                                      const SizedBox(width: 8),
+                                      Icon(icon, size: 21)
+                                    ],
+                                  ]),
+                      ),
+                    ],
+                  ),
+                )),
+          ),
+        ),
+      );
+}
 
 /// Binds asynchronous prescription work to the account that opened the page.
 class PrescriptionAccountGuard {

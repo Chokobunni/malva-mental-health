@@ -439,13 +439,12 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('edit-medication-med-1')));
     await tester.tap(find.byKey(const Key('edit-medication-med-1')));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Obat'), findsOneWidget);
+    expect(find.text('Detail Obat'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('rx-name')), 'Obat diperbarui');
-    for (var i = 0; i < 3; i++) {
-      await tester.tap(find.byKey(const Key('rx-next')));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text('Simpan dan Kirim Perubahan'));
+    await tester.tap(find.byKey(const Key('rx-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Atur Rutinitas'), findsOneWidget);
+    await tester.tap(find.text('Simpan Obat ke Resep'));
     await tester.pumpAndSettle();
     final request = backend.requests.singleWhere(
         (r) => r.method == 'PUT' && r.url.path == '/v1/medications/med-1');
@@ -456,7 +455,6 @@ void main() {
       'form': 'Tablet',
       'reminder_time': '08:00',
       'relation_to_meal': 'Setelah makan',
-      'current_stock': 12,
       'alert_below': 3,
       'source': 'Resep dokter'
     });

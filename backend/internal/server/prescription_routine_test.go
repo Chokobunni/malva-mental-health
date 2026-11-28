@@ -59,7 +59,7 @@ func TestPrescriptionRoutineReachesPatientAndConsumesConfiguredUnits(t *testing.
 		t.Fatalf("lost routine %s", med.Schedule)
 	}
 	for _, status := range []string{"missed", "taken"} {
-		out = f.call(t, "POST", "/v1/medication-logs", "patient", f.patient.ID, map[string]any{"medication_id": med.ID, "medication_name": med.Name, "status": status})
+		out = f.call(t, "POST", "/v1/medication-logs", "patient", f.patient.ID, map[string]any{"medication_id": med.ID, "medication_name": med.Name, "status": status, "taken_at": "2026-11-10T08:00:00+07:00"})
 		if out.Code != 201 {
 			t.Fatalf("log %d %s", out.Code, out.Body)
 		}
@@ -179,7 +179,7 @@ func TestPrescriptionMonthlyInjectionRoundTripAndFlexibleUpdate(t *testing.T) {
 		t.Fatalf("invalid monthly update accepted: %d %s", out.Code, out.Body)
 	}
 	for _, status := range []string{"missed", "taken"} {
-		out := f.call(t, "POST", "/v1/medication-logs", "patient", f.patient.ID, map[string]any{"medication_id": medID, "medication_name": "Prescription CRUD", "status": status})
+		out := f.call(t, "POST", "/v1/medication-logs", "patient", f.patient.ID, map[string]any{"medication_id": medID, "medication_name": "Prescription CRUD", "status": status, "taken_at": "2027-02-28T09:00:00+07:00"})
 		if out.Code != 201 {
 			t.Fatalf("log %s: %d %s", status, out.Code, out.Body)
 		}

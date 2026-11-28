@@ -115,7 +115,7 @@ void main() {
     await tester.pump();
 
     await tester.enterText(find.byKey(const Key('rx-dose')), '10');
-    final submit = find.text('Lanjut Atur Jadwal Resep');
+    final submit = find.text('Lanjut Atur Rutinitas');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();

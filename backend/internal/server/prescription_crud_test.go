@@ -128,7 +128,7 @@ func TestPrescriptionCRUDPreservesConsumptionAndInvalidatesQR(t *testing.T) {
 	}
 	item := persisted.Items[0]
 	medID := *item.MedicationID
-	firstDoseAt := clock.Now().Add(-5 * 24 * time.Hour)
+	firstDoseAt := time.Date(2026, 11, 10, 8, 0, 0, 0, clock.Location())
 	for i := 0; i < 5; i++ {
 		if _, err := f.st.CreateMedicationLog(context.Background(), store.MedicationLog{PatientID: f.patient.ID, MedicationID: medID, MedicationName: item.Name, Status: "taken", TakenAt: firstDoseAt.Add(time.Duration(i) * 24 * time.Hour)}); err != nil {
 			t.Fatal(err)
@@ -220,7 +220,7 @@ func TestPrescriptionMultiItemEditsKeepHistoryAndRejectForeignItem(t *testing.T)
 	items := rx["items"].([]any)
 	removed := items[0].(map[string]any)
 	kept := items[1].(map[string]any)
-	if out := f.call(t, "POST", "/v1/medication-logs", "patient", f.patient.ID, map[string]any{"medication_id": removed["medication_id"], "medication_name": removed["name"], "status": "taken"}); out.Code != 201 {
+	if out := f.call(t, "POST", "/v1/medication-logs", "patient", f.patient.ID, map[string]any{"medication_id": removed["medication_id"], "medication_name": removed["name"], "status": "taken", "taken_at": "2026-11-10T08:00:00+07:00"}); out.Code != 201 {
 		t.Fatal(out.Body)
 	}
 	replacement := prescriptionCRUDPayload(f.patient.ID, 15)["items"].([]any)[0].(map[string]any)
@@ -296,7 +296,7 @@ func TestPrescriptionConcurrentDoseAndSupplyEditPreserveBoth(t *testing.T) {
 	body["items"] = []any{item}
 	start := make(chan struct{})
 	results := make(chan error, 11)
-	firstDoseAt := clock.Now().Add(-10 * 24 * time.Hour)
+	firstDoseAt := time.Date(2026, 11, 10, 8, 0, 0, 0, clock.Location())
 	for i := 0; i < 10; i++ {
 		go func() {
 			<-start

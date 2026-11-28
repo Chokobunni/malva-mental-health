@@ -59,7 +59,7 @@ void main() {
     expect(scheduled, isNotEmpty);
     await service.scheduleAll([med(3)]);
     expect(shows, hasLength(1));
-    expect(shows.single['body'], contains('tersisa 3 unit'));
+    expect(shows.single['body'], contains('tersisa 3 pil'));
     expect(shows.single['id'], isNot(scheduled.first['id']));
     await service.scheduleAll([med(2)]);
     expect(shows, hasLength(1));

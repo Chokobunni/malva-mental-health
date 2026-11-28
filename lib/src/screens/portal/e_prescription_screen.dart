@@ -82,7 +82,8 @@ class _EPrescriptionScreenState extends ConsumerState<EPrescriptionScreen> {
         _prescriptions = results[0] as List<BackendEPrescription>;
         _links = results[1] as List<BackendPatientProfessionalLink>;
         _psychiatrist = credential != null &&
-            isPsychiatristSpecialization(credential.specialization);
+            isPsychiatristSpecialization(credential.specialization) &&
+            credential.verificationStatus.toUpperCase() == 'VERIFIED';
         _loading = false;
       });
     } on Object catch (e) {
@@ -148,8 +149,8 @@ class _EPrescriptionScreenState extends ConsumerState<EPrescriptionScreen> {
                 .any((s) => s.toLowerCase().contains(query))))
         .toList();
     return Scaffold(
-        backgroundColor: _prescriptionBackground,
-        appBar: _prescriptionAppBar(
+        backgroundColor: prescriptionBackground,
+        appBar: prescriptionAppBar(
           title: 'E-Prescription',
           subtitle: 'Manajemen Resep Digital',
         ),
@@ -159,12 +160,14 @@ class _EPrescriptionScreenState extends ConsumerState<EPrescriptionScreen> {
                 backgroundColor: prescriptionPurple,
                 foregroundColor: Colors.white,
                 icon: const Icon(Icons.add),
-                label: const Text('Resep Baru'),
+                label: const Text('Resep Baru',
+                    style: TextStyle(
+                        fontFamily: 'Roboto', fontWeight: FontWeight.w800)),
                 onPressed: () async {
                   await Navigator.push(
                       context,
                       MaterialPageRoute(
-                          builder: (_) => EPrescriptionFormScreen(
+                          builder: (_) => EPrescriptionDraftScreen(
                               session: _session,
                               apiClient: widget.apiClient,
                               links: _links,
@@ -188,16 +191,16 @@ class _EPrescriptionScreenState extends ConsumerState<EPrescriptionScreen> {
                         decoration: InputDecoration(
                           hintText: 'Cari nama pasien, obat, atau kode QR…',
                           prefixIcon: const Icon(Icons.search,
-                              color: _prescriptionAccent),
+                              color: prescriptionHeader),
                           filled: true,
                           fillColor: Colors.white,
                           enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(28),
                             borderSide: const BorderSide(
                                 color: Color(0xffa778ae), width: 1.5),
                           ),
                           border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16)),
+                              borderRadius: BorderRadius.circular(28)),
                         ),
                       ),
                       const SizedBox(height: 18),
@@ -239,44 +242,393 @@ class _EPrescriptionScreenState extends ConsumerState<EPrescriptionScreen> {
   }
 }
 
-const _prescriptionBackground = Color(0xfff6f7f9);
-const _prescriptionAccent = Color(0xff783087);
-const _prescriptionTint = Color(0xfffaf2fc);
-const _prescriptionMuted = Color(0xff677482);
-const _prescriptionGradient =
-    LinearGradient(colors: [_prescriptionAccent, Color(0xff692477)]);
+class EPrescriptionDraftScreen extends ConsumerStatefulWidget {
+  const EPrescriptionDraftScreen({
+    super.key,
+    this.session,
+    this.apiClient,
+    this.links = const [],
+    this.preselectedPatientId = '',
+    this.preselectedPatientName = '',
+  });
 
-AppBar _prescriptionAppBar({
-  required String title,
-  required String subtitle,
-  bool detail = false,
-}) {
-  const radius = BorderRadius.vertical(bottom: Radius.circular(26));
-  return AppBar(
-    centerTitle: true,
-    toolbarHeight: 72,
-    backgroundColor: _prescriptionAccent,
-    foregroundColor: Colors.white,
-    elevation: 3,
-    shape: const RoundedRectangleBorder(borderRadius: radius),
-    flexibleSpace: const DecoratedBox(
-      decoration:
-          BoxDecoration(gradient: _prescriptionGradient, borderRadius: radius),
-    ),
-    title: Column(
-      children: [
-        if (detail)
-          Text(subtitle,
-              style: const TextStyle(
-                  fontSize: 11, letterSpacing: .7, color: Color(0xffedd9f0))),
-        Text(title,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-        if (!detail)
-          Text(subtitle,
-              style: const TextStyle(fontSize: 13, color: Color(0xffedd9f0))),
-      ],
-    ),
-  );
+  final AuthSession? session;
+  final MalvaApiClient? apiClient;
+  final List<BackendPatientProfessionalLink> links;
+  final String preselectedPatientId, preselectedPatientName;
+
+  @override
+  ConsumerState<EPrescriptionDraftScreen> createState() =>
+      _EPrescriptionDraftState();
+}
+
+class _EPrescriptionDraftState extends ConsumerState<EPrescriptionDraftScreen> {
+  late final PrescriptionAccountGuard _account;
+  late final Map<String, String> _patients;
+  late String? _patient;
+  final _items = <BackendEPrescriptionItem>[];
+  bool _saving = false;
+  String? _error;
+
+  AuthSession? get _session =>
+      _account.session(ref.read(authStateProvider).session);
+
+  @override
+  void initState() {
+    super.initState();
+    _account = PrescriptionAccountGuard(
+        widget.session, ref.read(authStateProvider).session);
+    _patients = {
+      for (final link in widget.links)
+        if (link.status == 'active')
+          link.patientId: link.patientDisplayName.isEmpty
+              ? 'Pasien terhubung'
+              : link.patientDisplayName,
+    };
+    if (widget.preselectedPatientId.isNotEmpty) {
+      _patients.putIfAbsent(
+          widget.preselectedPatientId,
+          () => widget.preselectedPatientName.isEmpty
+              ? 'Pasien terhubung'
+              : widget.preselectedPatientName);
+    }
+    _patient = widget.preselectedPatientId.isNotEmpty
+        ? widget.preselectedPatientId
+        : _patients.length == 1
+            ? _patients.keys.single
+            : null;
+  }
+
+  Future<void> _edit([int? index]) async {
+    final patient = _patient;
+    if (patient == null || _saving) return;
+    final item = await Navigator.of(context).push<BackendEPrescriptionItem>(
+      MaterialPageRoute(
+          builder: (_) => EPrescriptionFormScreen(
+                session: _session,
+                preselectedPatientId: patient,
+                sessionDraft: true,
+                draftItem: index == null ? null : _items[index],
+              )),
+    );
+    if (!mounted || _session == null || item == null) return;
+    setState(() {
+      _error = null;
+      if (index == null) {
+        _items.add(item);
+      } else {
+        _items[index] = item;
+      }
+    });
+  }
+
+  Future<void> _issue() async {
+    final patient = _patient;
+    final session = _session;
+    final api = widget.apiClient;
+    final token = session?.accessToken;
+    if (_saving ||
+        patient == null ||
+        _items.isEmpty ||
+        token == null ||
+        api == null) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final rx = await api.createEPrescription(
+          accessToken: token, patientId: patient, items: List.of(_items));
+      if (!mounted || _session == null) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => EPrescriptionDetailScreen(
+          session: _session,
+          apiClient: api,
+          prescriptionId: rx.id,
+          patientName: _patients[patient]!,
+          initial: rx,
+        ),
+      ));
+    } on Object catch (e) {
+      if (mounted && _session != null)
+        setState(() => _error = friendlyErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = _account.current(ref.watch(authStateProvider).session);
+    final patientName = _patients[_patient];
+    return PopScope(
+        canPop: !_saving,
+        child: Scaffold(
+          backgroundColor: prescriptionBackground,
+          appBar: prescriptionAppBar(
+              title: 'Buat Resep Baru',
+              subtitle: '1 QR Code untuk banyak obat'),
+          bottomNavigationBar: valid
+              ? PrescriptionFooter(
+                  busy: _saving,
+                  error: _error,
+                  icon: Icons.qr_code_rounded,
+                  label: 'Terbitkan Resep (${_items.length} Obat)',
+                  onPressed:
+                      _items.isNotEmpty && _patient != null ? _issue : null,
+                )
+              : null,
+          body: !valid
+              ? const Center(
+                  child: Text('Sesi akun berubah. Buka kembali halaman resep.'))
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(19, 16, 19, 22),
+                  children: [
+                      PrescriptionPanel(
+                          padding: const EdgeInsets.all(15),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text('PASIEN PENERIMA RESEP',
+                                  style: _sectionStyle),
+                              const SizedBox(height: 8),
+                              DropdownButtonFormField<String>(
+                                initialValue: _patient,
+                                hint: const Text('Pilih pasien'),
+                                isExpanded: true,
+                                style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xff1d2939)),
+                                decoration: InputDecoration(
+                                  filled: true,
+                                  fillColor: prescriptionBackground,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 15, vertical: 10),
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(15),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xffdce2e8))),
+                                ),
+                                items: [
+                                  for (final p in _patients.entries)
+                                    DropdownMenuItem(
+                                        value: p.key,
+                                        child: Text(p.value,
+                                            overflow: TextOverflow.ellipsis)),
+                                ],
+                                onChanged: _saving || _patients.isEmpty
+                                    ? null
+                                    : (value) => setState(() {
+                                          _patient = value;
+                                          _error = null;
+                                        }),
+                              ),
+                              if (_patients.isEmpty)
+                                const Padding(
+                                    padding: EdgeInsets.only(top: 8),
+                                    child: Text('Belum ada pasien terhubung.')),
+                            ],
+                          )),
+                      const SizedBox(height: 18),
+                      _PrescriptionHeading(
+                          label: 'DAFTAR OBAT DALAM RESEP',
+                          count: _items.length),
+                      const SizedBox(height: 18),
+                      if (_items.isEmpty)
+                        PrescriptionPanel(
+                            padding: const EdgeInsets.all(22),
+                            child: Column(children: [
+                              Container(
+                                  width: 46,
+                                  height: 46,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                      color: prescriptionTint,
+                                      borderRadius: BorderRadius.circular(16)),
+                                  child: const Icon(Icons.assignment_add,
+                                      color: prescriptionHeader, size: 24)),
+                              const SizedBox(height: 10),
+                              const Text('Belum ada obat ditambahkan',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 8),
+                              Text(
+                                  patientName == null
+                                      ? 'Pilih pasien untuk menambahkan obat.'
+                                      : 'Tambahkan satu atau beberapa obat untuk pasien $patientName dalam 1 QR Code.',
+                                  style:
+                                      const TextStyle(color: prescriptionMuted),
+                                  textAlign: TextAlign.center),
+                            ])),
+                      for (var i = 0; i < _items.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 10),
+                        _PrescriptionDrugCard(
+                            item: _items[i],
+                            onEdit: _saving ? null : () => _edit(i),
+                            onDelete: _saving
+                                ? null
+                                : () => setState(() {
+                                      _items.removeAt(i);
+                                      _error = null;
+                                    })),
+                      ],
+                      const SizedBox(height: 16),
+                      CustomPaint(
+                        foregroundPainter: const _DashedPrescriptionBorder(),
+                        child: FilledButton.icon(
+                          onPressed:
+                              _patient == null || _saving || _items.length >= 50
+                                  ? null
+                                  : _edit,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xfff5eef8),
+                            foregroundColor: prescriptionHeader,
+                            textStyle: const TextStyle(fontFamily: 'Roboto'),
+                            minimumSize: const Size(0, 49),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(15)),
+                          ),
+                          icon: const Icon(Icons.add_circle_outline, size: 21),
+                          label: Text(
+                              _items.isEmpty
+                                  ? 'Tambah Obat Pertama'
+                                  : 'Tambah Obat Lain',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    ]),
+        ));
+  }
+}
+
+const _sectionStyle = TextStyle(
+    color: prescriptionMuted,
+    fontSize: 12,
+    fontWeight: FontWeight.w800,
+    letterSpacing: .45);
+
+class _PrescriptionHeading extends StatelessWidget {
+  const _PrescriptionHeading({required this.label, required this.count});
+  final String label;
+  final int count;
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(child: Text(label, style: _sectionStyle)),
+        const SizedBox(width: 8),
+        Text('$count Item',
+            style: const TextStyle(
+                color: prescriptionHeader, fontWeight: FontWeight.w800)),
+      ]);
+}
+
+class _DashedPrescriptionBorder extends CustomPainter {
+  const _DashedPrescriptionBorder();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frame = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(1), const Radius.circular(15)));
+    final border = Paint()
+      ..color = const Color(0xffbe98c5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    for (final edge in frame.computeMetrics()) {
+      for (var at = 0.0; at < edge.length; at += 6) {
+        canvas.drawPath(
+            edge.extractPath(at, (at + 3.7).clamp(0, edge.length)), border);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedPrescriptionBorder oldDelegate) => false;
+}
+
+class _PrescriptionDrugCard extends StatelessWidget {
+  const _PrescriptionDrugCard({required this.item, this.onEdit, this.onDelete});
+  final BackendEPrescriptionItem item;
+  final VoidCallback? onEdit, onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final schedule = item.schedule;
+    final note = schedule?.instructions.trim() ?? '';
+    final daily = schedule != null &&
+        schedule.times.isNotEmpty &&
+        schedule.intervalHours == 0 &&
+        schedule.intervalDays <= 1 &&
+        schedule.intervalMonths == 0;
+    final timing = daily
+        ? '${schedule.times.length}x sehari (${schedule.label.replaceFirst(' • ', ') • ')}'
+        : schedule?.label ?? item.frequency;
+    return PrescriptionPanel(
+        padding: const EdgeInsets.all(15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const PrescriptionBottle(size: 43),
+              const SizedBox(width: 11),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text.rich(TextSpan(
+                        text: item.name,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 15),
+                        children: [
+                          if (item.dosage.isNotEmpty)
+                            TextSpan(
+                                text:
+                                    ' (${item.dosage.replaceFirst(RegExp(r'\s+'), '')})',
+                                style:
+                                    const TextStyle(color: prescriptionHeader)),
+                        ])),
+                    const SizedBox(height: 4),
+                    Text(timing,
+                        style: const TextStyle(
+                            color: prescriptionMuted, fontSize: 13)),
+                  ])),
+              if (onEdit != null)
+                IconButton(
+                    tooltip: 'Edit Obat',
+                    onPressed: onEdit,
+                    constraints:
+                        const BoxConstraints(minWidth: 34, minHeight: 42),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.edit_outlined,
+                        size: 19, color: Color(0xff8292a4))),
+              if (onDelete != null)
+                IconButton(
+                    tooltip: 'Hapus obat',
+                    onPressed: onDelete,
+                    constraints:
+                        const BoxConstraints(minWidth: 34, minHeight: 42),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.delete_outline_rounded,
+                        size: 19, color: Color(0xff8292a4))),
+            ]),
+            const Divider(height: 18, color: Color(0xffebedf1)),
+            Row(children: [
+              Expanded(
+                  child: Text(note.isEmpty ? 'Tanpa catatan' : 'Catatan: $note',
+                      style: const TextStyle(
+                          color: prescriptionMuted, fontSize: 12))),
+              const SizedBox(width: 8),
+              PrescriptionTag(
+                  label:
+                      '${item.currentStock} ${medicationStockUnit(item.form)}',
+                  color: const Color(0xff0d725c),
+                  background: const Color(0xffe6fbf3)),
+            ]),
+          ],
+        ));
+  }
 }
 
 class _PrescriptionCode extends StatelessWidget {
@@ -289,8 +641,7 @@ class _PrescriptionCode extends StatelessWidget {
     final copy = IconButton(
       tooltip: 'Salin kode QR',
       onPressed: () => Clipboard.setData(ClipboardData(text: token)),
-      icon:
-          const Icon(Icons.copy_outlined, color: _prescriptionMuted, size: 18),
+      icon: const Icon(Icons.copy_outlined, color: prescriptionMuted, size: 18),
     );
     const codeStyle = TextStyle(
         fontFamily: 'monospace',
@@ -300,29 +651,22 @@ class _PrescriptionCode extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       decoration: BoxDecoration(
-        color: _prescriptionBackground,
+        color: prescriptionBackground,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xffe8ebef)),
       ),
-      child: detail
-          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: SelectableText(token, style: codeStyle)),
-              Align(alignment: Alignment.centerRight, child: copy),
-            ])
-          : Row(children: [
-              const Text('QR',
-                  style: TextStyle(
-                      color: _prescriptionMuted, fontWeight: FontWeight.w700)),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: Text(token,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: codeStyle)),
-              copy,
-            ]),
+      child: Row(children: [
+        if (!detail) ...[
+          const Text('QR', style: _sectionStyle),
+          const SizedBox(width: 8)
+        ],
+        Expanded(
+            child: Text(token,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: codeStyle)),
+        copy,
+      ]),
     );
   }
 }
@@ -353,150 +697,84 @@ class _PrescriptionCard extends StatelessWidget {
   final VoidCallback onDetail, onEdit, onDelete;
   @override
   Widget build(BuildContext context) => PrescriptionPanel(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onLongPress: () async {
+            final action = await showModalBottomSheet<String>(
+              context: context,
+              builder: (sheet) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (rx.items.isNotEmpty)
+                  ListTile(
+                      leading: const Icon(Icons.edit_outlined),
+                      title: const Text('Edit resep'),
+                      onTap: () => Navigator.pop(sheet, 'edit')),
+                ListTile(
+                    leading: const Icon(Icons.delete_outline),
+                    title: const Text('Hapus resep'),
+                    onTap: () => Navigator.pop(sheet, 'delete')),
+              ])),
+            );
+            if (!context.mounted) return;
+            if (action == 'edit') onEdit();
+            if (action == 'delete') onDelete();
+          },
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-              padding: const EdgeInsets.all(12),
-              decoration: const BoxDecoration(
-                  color: Color(0xffe3f8f3),
-                  borderRadius: BorderRadius.all(Radius.circular(14))),
-              child: const Icon(Icons.medication_rounded,
-                  color: prescriptionGreen, size: 25)),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(patientName,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 17)),
-                const SizedBox(height: 4),
-                Text('${rx.items.length} item obat',
-                    style: const TextStyle(color: _prescriptionMuted)),
-              ])),
-          const SizedBox(width: 5),
-          PrescriptionStatus(status: rx.status)
-        ]),
-        const SizedBox(height: 10),
-        if (rx.status == 'issued' && rx.qrToken.isNotEmpty) ...[
-          _PrescriptionCode(token: rx.qrToken),
-          const SizedBox(height: 10),
-        ],
-        PrescriptionPanel(
-            color: const Color(0xfff8f9fb),
-            padding: const EdgeInsets.all(10),
-            child: Column(children: [
-              for (var i = 0; i < rx.items.length && i < 2; i++) ...[
-                _MedicationPreview(item: rx.items[i], index: i + 1),
-                if (i < rx.items.length - 1 && i < 1) const SizedBox(height: 8),
-              ],
-              if (rx.items.length > 2)
-                Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(
-                        '+${rx.items.length - 2} obat lainnya (${rx.items.skip(2).map((i) => i.name).join(', ')})',
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: const BoxDecoration(
+                      color: Color(0xffe3f8f3),
+                      borderRadius: BorderRadius.all(Radius.circular(14))),
+                  child: const Icon(Icons.medication_rounded,
+                      color: prescriptionGreen, size: 25)),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(patientName,
                         style: const TextStyle(
-                            color: prescriptionPurple,
-                            fontWeight: FontWeight.w700)))
-            ])),
-        const Divider(height: 20),
-        if (rx.createdAt != null)
-          Row(children: [
-            const Icon(Icons.calendar_today_outlined,
-                size: 15, color: Colors.grey),
-            const SizedBox(width: 7),
-            Text(formatWibDateTime(rx.createdAt!),
-                style: const TextStyle(fontSize: 12, color: Color(0xff7c8794)))
-          ]),
-        const SizedBox(height: 6),
-        Wrap(
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
+                            fontWeight: FontWeight.w800, fontSize: 17)),
+                    const SizedBox(height: 4),
+                    Text('${rx.items.length} item obat',
+                        style: const TextStyle(color: prescriptionMuted)),
+                  ])),
+              const SizedBox(width: 5),
+              PrescriptionStatus(status: rx.status)
+            ]),
+            const SizedBox(height: 10),
+            if (rx.status == 'issued' && rx.qrToken.isNotEmpty) ...[
+              _PrescriptionCode(token: rx.qrToken),
+              const SizedBox(height: 10),
+            ],
+            const SizedBox(height: 11),
+            Row(children: [
+              Expanded(
+                  child: Row(children: [
+                const Icon(Icons.calendar_today_outlined,
+                    size: 14, color: prescriptionMuted),
+                const SizedBox(width: 6),
+                if (rx.createdAt case final created?)
+                  Flexible(
+                      child: Text(formatWibDateTime(created),
+                          style: const TextStyle(
+                              fontSize: 12, color: prescriptionMuted))),
+              ])),
               TextButton.icon(
                   key: Key('rx-detail-${rx.id}'),
                   style: TextButton.styleFrom(
-                    backgroundColor: _prescriptionTint,
-                    foregroundColor: _prescriptionAccent,
-                  ),
+                      backgroundColor: prescriptionTint,
+                      foregroundColor: prescriptionHeader),
                   onPressed: onDetail,
-                  icon: const Icon(Icons.qr_code, size: 18),
-                  label: const Text('QR & Detail')),
-              IconButton(
-                  key: Key('rx-edit-${rx.id}'),
-                  tooltip: 'Edit resep',
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 20)),
-              IconButton(
-                  key: Key('rx-delete-${rx.id}'),
-                  tooltip: 'Hapus resep',
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline, size: 20))
+                  icon: const Icon(Icons.qr_code, size: 16),
+                  label: const Text('QR & Detail',
+                      style: TextStyle(fontWeight: FontWeight.w800))),
             ]),
-      ]));
-}
-
-class _MedicationPreview extends StatelessWidget {
-  const _MedicationPreview(
-      {required this.item, required this.index, this.detail = false});
-  final BackendEPrescriptionItem item;
-  final int index;
-  final bool detail;
-  @override
-  Widget build(BuildContext context) => Container(
-      padding: EdgeInsets.all(detail ? 0 : 10),
-      decoration: detail
-          ? null
-          : BoxDecoration(
-              color: _prescriptionBackground,
-              border: Border.all(color: const Color(0xffedeef2)),
-              borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [
-        Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-            decoration: BoxDecoration(
-                color: const Color(0xfff5e9fa),
-                borderRadius: BorderRadius.circular(6)),
-            child: Text('$index',
-                style: const TextStyle(
-                    color: prescriptionPurple, fontWeight: FontWeight.w800))),
-        const SizedBox(width: 8),
-        Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${item.name}  ${item.dosage}',
-              style: const TextStyle(fontWeight: FontWeight.w700), maxLines: 2),
-          const SizedBox(height: 3),
-          Text(
-              [
-                item.frequency,
-                if (item.schedule?.relationToMeal.isNotEmpty == true)
-                  item.schedule!.relationToMeal
-              ].join(' • '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Color(0xff7b8491)))
-        ])),
-        const SizedBox(width: 6),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Container(
-            decoration: BoxDecoration(
-              color: const Color(0xffe7f9f6),
-              borderRadius: BorderRadius.circular(7),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-            child: Text('${item.currentStock} ${item.form}',
-                style: const TextStyle(
-                    color: Color(0xff126e66),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800)),
-          ),
-          if (item.remainingStock != null)
-            Text('Sisa ${item.remainingStock}',
-                style: const TextStyle(color: Color(0xff7b8491), fontSize: 11))
-        ])
-      ]));
+          ]),
+        ),
+      );
 }
 
 class EPrescriptionDetailScreen extends ConsumerStatefulWidget {
@@ -505,11 +783,13 @@ class EPrescriptionDetailScreen extends ConsumerStatefulWidget {
       this.session,
       this.apiClient,
       required this.prescriptionId,
-      this.patientName = 'Pasien terhubung'});
+      this.patientName = 'Pasien terhubung',
+      this.initial});
   final AuthSession? session;
   final MalvaApiClient? apiClient;
   final String prescriptionId;
   final String patientName;
+  final BackendEPrescription? initial;
   @override
   ConsumerState<EPrescriptionDetailScreen> createState() =>
       _EPrescriptionDetailScreenState();
@@ -528,7 +808,12 @@ class _EPrescriptionDetailScreenState
     super.initState();
     _account = PrescriptionAccountGuard(
         widget.session, ref.read(authStateProvider).session);
-    _load();
+    _rx = widget.initial;
+    if (_rx == null) {
+      _load();
+    } else {
+      _loading = false;
+    }
   }
 
   Future<void> _load() async {
@@ -559,19 +844,63 @@ class _EPrescriptionDetailScreenState
     }
   }
 
-  Future<void> _delete() async {
-    if (!await confirmPrescriptionDelete(context) || !mounted) return;
+  Future<void> _edit(BackendEPrescription rx, int index) async {
+    if (_busy) return;
+    final changed = await _openPrescriptionEditor(
+        context, _session, widget.apiClient, rx,
+        itemIndex: index);
+    if (changed == true && mounted && _session != null) await _load();
+  }
+
+  Future<void> _removeItem(BackendEPrescription rx, int index) async {
+    if (_busy) return;
+    final removePrescription = rx.items.length == 1 && rx.status == 'issued';
+    final confirmed = removePrescription
+        ? await confirmPrescriptionDelete(context)
+        : await showDialog<bool>(
+              context: context,
+              builder: (dialog) => AlertDialog(
+                title: const Text('Hapus obat dari resep?'),
+                content: Text(
+                    '${rx.items[index].name} akan dihapus. Riwayat dosis tetap tersimpan.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('Batal')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('Hapus Obat')),
+                ],
+              ),
+            ) ==
+            true;
+    if (!confirmed || !mounted || _busy || _rx?.qrToken != rx.qrToken) return;
     final token = _session?.accessToken;
-    if (token == null || widget.apiClient == null) return;
+    final api = widget.apiClient;
+    if (token == null || api == null) return;
     setState(() => _busy = true);
     try {
-      await widget.apiClient!.deleteEPrescription(
-          accessToken: token, prescriptionId: widget.prescriptionId);
-      if (mounted && _session != null) Navigator.pop(context, true);
+      if (removePrescription) {
+        await api.deleteEPrescription(
+            accessToken: token, prescriptionId: rx.id);
+        if (mounted && _session != null) Navigator.pop(context, true);
+      } else {
+        final updated = await api.updateEPrescription(
+            accessToken: token,
+            prescriptionId: rx.id,
+            patientId: rx.patientId,
+            status: rx.status,
+            notes: rx.notes,
+            diagnosis: rx.diagnosis,
+            instructions: rx.instructions,
+            items: [...rx.items]..removeAt(index));
+        if (mounted && _session != null) setState(() => _rx = updated);
+      }
     } on Object catch (e) {
-      if (mounted && _session != null)
+      if (mounted && _session != null) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(friendlyErrorMessage(e))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -586,298 +915,147 @@ class _EPrescriptionDetailScreenState
         _session?.role == UserRole.professional &&
         _session?.backendUserId == rx.professionalId;
     return Scaffold(
-        backgroundColor: _prescriptionBackground,
-        appBar: _prescriptionAppBar(
+      backgroundColor: prescriptionBackground,
+      appBar: prescriptionAppBar(
           title: valid ? widget.patientName : 'Detail Resep',
           subtitle: 'DETAIL E-PRESCRIPTION',
-          detail: true,
-        ),
-        bottomNavigationBar: canEdit
-            ? SafeArea(
-                top: false,
-                child: Material(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 18, vertical: 12),
-                    child: Row(children: [
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : _delete,
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: const Text('Hapus'),
-                        style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.red.shade700),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                          child: FilledButton.icon(
-                        onPressed: _busy || rx.items.isEmpty
-                            ? null
-                            : () async {
-                                await _openPrescriptionEditor(
-                                    context, _session, widget.apiClient, rx);
-                                if (mounted && _session != null) await _load();
-                              },
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('Edit Resep'),
-                        style: FilledButton.styleFrom(
-                            backgroundColor: _prescriptionAccent,
-                            minimumSize: const Size(0, 45)),
-                      )),
-                    ]),
-                  ),
-                ),
-              )
-            : null,
-        body: !valid
-            ? const Center(
-                child: Text('Sesi akun berubah. Buka kembali halaman resep.'))
-            : _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                    ? Center(
-                        child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                            Text(_error!),
-                            TextButton(
-                                onPressed: _load,
-                                child: const Text('Coba Lagi'))
-                          ]))
-                    : rx == null
-                        ? const Center(child: Text('Resep tidak ditemukan.'))
-                        : ListView(
-                            padding: const EdgeInsets.all(20),
-                            children: [
+          detail: true),
+      bottomNavigationBar: canEdit
+          ? PrescriptionFooter(
+              busy: _busy,
+              label: 'Tambah Obat',
+              icon: Icons.add_rounded,
+              onPressed: rx.items.length >= 50 ? null : () => _edit(rx, -1),
+            )
+          : null,
+      body: !valid
+          ? const Center(
+              child: Text('Sesi akun berubah. Buka kembali halaman resep.'))
+          : _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(_error!),
+                      TextButton(
+                          onPressed: _load, child: const Text('Coba Lagi')),
+                    ]))
+                  : rx == null
+                      ? const Center(child: Text('Resep tidak ditemukan.'))
+                      : ListView(
+                          padding: const EdgeInsets.fromLTRB(19, 16, 19, 22),
+                          children: [
+                              _issuedPanel(rx),
+                              const SizedBox(height: 20),
+                              _PrescriptionHeading(
+                                  label: 'RINCIAN OBAT DIRESEPKAN',
+                                  count: rx.items.length),
+                              const SizedBox(height: 18),
+                              for (var i = 0; i < rx.items.length; i++) ...[
+                                _PrescriptionDrugCard(
+                                    item: rx.items[i],
+                                    onEdit: canEdit && !_busy
+                                        ? () => _edit(rx, i)
+                                        : null,
+                                    onDelete: canEdit && !_busy
+                                        ? () => _removeItem(rx, i)
+                                        : null),
+                                const SizedBox(height: 12),
+                              ],
+                              if (rx.diagnosis.isNotEmpty ||
+                                  rx.notes.isNotEmpty ||
+                                  rx.instructions.isNotEmpty)
                                 PrescriptionPanel(
                                     child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                      Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            if (rx.status == 'issued' &&
-                                                rx.qrToken.isNotEmpty) ...[
-                                              PrescriptionQr(
-                                                  value: widget
-                                                      .apiClient!.baseUri
-                                                      .replace(
-                                                          path:
-                                                              '/v1/e-prescriptions/verify',
-                                                          queryParameters: {
-                                                        'token': rx.qrToken
-                                                      }).toString(),
-                                                  size: 100),
-                                              const SizedBox(width: 12)
-                                            ],
-                                            Expanded(
-                                                child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                  PrescriptionStatus(
-                                                      status: rx.status),
-                                                  if (rx.createdAt != null)
-                                                    Padding(
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                                vertical: 8),
-                                                        child: Text(
-                                                            formatWibDateTime(
-                                                                rx.createdAt!),
-                                                            style:
-                                                                const TextStyle(
-                                                                    fontSize:
-                                                                        12,
-                                                                    color: Colors
-                                                                        .grey))),
-                                                  if (rx.status == 'issued' &&
-                                                      rx.qrToken.isNotEmpty)
-                                                    _PrescriptionCode(
-                                                        token: rx.qrToken,
-                                                        detail: true)
-                                                  else
-                                                    const Padding(
-                                                        padding:
-                                                            EdgeInsets.only(
-                                                                top: 10),
-                                                        child: Text(
-                                                            'Draft belum memiliki QR yang berlaku.'))
-                                                ]))
-                                          ]),
-                                      if (rx.status == 'issued') ...[
-                                        const Divider(height: 26),
-                                        Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              const Icon(
-                                                  Icons.verified_user_outlined,
-                                                  color: _prescriptionAccent,
-                                                  size: 20),
-                                              const SizedBox(width: 9),
-                                              Expanded(
-                                                  child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                    const Text(
-                                                        'Ditandatangani secara digital',
-                                                        style: TextStyle(
-                                                            fontWeight:
-                                                                FontWeight
-                                                                    .w700)),
-                                                    const SizedBox(height: 4),
-                                                    Text(
-                                                        "STR/SIP: ${rx.signatureData['str_number'] ?? rx.signatureData['sip_number'] ?? 'Belum tersedia'}",
-                                                        style: const TextStyle(
-                                                            fontSize: 12,
-                                                            color:
-                                                                _prescriptionMuted)),
-                                                  ])),
-                                            ]),
+                                      if (rx.diagnosis.isNotEmpty) ...[
+                                        const Text('Diagnosis Klinis',
+                                            style: _sectionStyle),
+                                        Text(rx.diagnosis)
+                                      ],
+                                      if (rx.notes.isNotEmpty) ...[
+                                        const Text('Catatan Psikiater',
+                                            style: _sectionStyle),
+                                        Text(rx.notes)
+                                      ],
+                                      if (rx.instructions.isNotEmpty &&
+                                          rx.notes != rx.instructions) ...[
+                                        const Text('Instruksi umum',
+                                            style: _sectionStyle),
+                                        Text(rx.instructions)
                                       ],
                                     ])),
-                                const SizedBox(height: 18),
-                                if (rx.diagnosis.isNotEmpty ||
-                                    rx.notes.isNotEmpty ||
-                                    rx.instructions.isNotEmpty)
-                                  PrescriptionPanel(
-                                      color: const Color(0xfffcf8ff),
-                                      child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            if (rx.diagnosis.isNotEmpty) ...[
-                                              const Text('Diagnosis Klinis',
-                                                  style: TextStyle(
-                                                      color:
-                                                          Color(0xff7c8794))),
-                                              const SizedBox(height: 5),
-                                              Text(rx.diagnosis,
-                                                  style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700)),
-                                              const Divider(height: 24)
-                                            ],
-                                            if (rx.notes.isNotEmpty) ...[
-                                              const Text('Catatan Psikiater',
-                                                  style: TextStyle(
-                                                      color:
-                                                          Color(0xff7c8794))),
-                                              const SizedBox(height: 5),
-                                              Text(rx.notes)
-                                            ],
-                                            if (rx.instructions.isNotEmpty &&
-                                                rx.instructions !=
-                                                    rx.notes) ...[
-                                              const SizedBox(height: 10),
-                                              const Text('Instruksi umum',
-                                                  style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700)),
-                                              Text(rx.instructions)
-                                            ]
-                                          ])),
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                      top: 18, bottom: 12),
-                                  child: Row(children: [
-                                    const Expanded(
-                                        child: Text('RINCIAN OBAT DIRESEPKAN',
-                                            style: TextStyle(
-                                                color: _prescriptionMuted,
-                                                fontWeight: FontWeight.w700))),
-                                    Text('${rx.items.length} Item',
-                                        style: const TextStyle(
-                                            color: _prescriptionAccent,
-                                            fontWeight: FontWeight.w700)),
-                                  ]),
-                                ),
-                                for (var i = 0; i < rx.items.length; i++) ...[
-                                  PrescriptionPanel(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        _MedicationPreview(
-                                            item: rx.items[i],
-                                            index: i + 1,
-                                            detail: true),
-                                        if (rx.items[i].schedule
-                                            case final schedule?) ...[
-                                          const Divider(height: 18),
-                                          DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: _prescriptionTint,
-                                              borderRadius:
-                                                  BorderRadius.circular(14),
-                                            ),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 9,
-                                                      vertical: 7),
-                                              child: Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    const Icon(Icons.schedule,
-                                                        size: 16,
-                                                        color:
-                                                            _prescriptionAccent),
-                                                    const SizedBox(width: 6),
-                                                    Flexible(
-                                                        child: Text(
-                                                            schedule.label,
-                                                            style: const TextStyle(
-                                                                fontSize: 12,
-                                                                color:
-                                                                    _prescriptionAccent))),
-                                                  ]),
-                                            ),
-                                          ),
-                                          if (schedule.instructions.isNotEmpty)
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.only(top: 8),
-                                              child: Text(
-                                                  'Catatan: ${schedule.instructions}'),
-                                            ),
-                                        ],
-                                        if (canEdit && rx.items.length > 1)
-                                          Align(
-                                            alignment: Alignment.centerRight,
-                                            child: TextButton.icon(
-                                              onPressed: _busy
-                                                  ? null
-                                                  : () async {
-                                                      await _openPrescriptionEditor(
-                                                          context,
-                                                          _session,
-                                                          widget.apiClient,
-                                                          rx,
-                                                          itemIndex: i);
-                                                      if (mounted &&
-                                                          _session != null)
-                                                        await _load();
-                                                    },
-                                              icon: const Icon(
-                                                  Icons.edit_outlined),
-                                              label: const Text('Edit Obat'),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12)
-                                ],
-                              ]));
+                            ]),
+    );
+  }
+
+  Widget _issuedPanel(BackendEPrescription rx) {
+    final token = rx.qrToken;
+    final verify = token.isNotEmpty && rx.status == 'issued'
+        ? widget.apiClient?.baseUri.replace(
+            path: '/v1/e-prescriptions/verify',
+            queryParameters: {'token': token}).toString()
+        : null;
+    final credentials = [
+      rx.signatureData['str_number'],
+      rx.signatureData['sip_number']
+    ].whereType<String>().where((value) => value.isNotEmpty).join(' / ');
+    return PrescriptionPanel(
+        padding: const EdgeInsets.all(15),
+        child: Column(children: [
+          Row(children: [
+            if (verify != null) ...[
+              Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                      color: prescriptionBackground,
+                      border: Border.all(color: const Color(0xffdfe4ea)),
+                      borderRadius: BorderRadius.circular(15)),
+                  child: PrescriptionQr(value: verify, size: 82)),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  PrescriptionStatus(status: rx.status),
+                  if (rx.createdAt case final created?)
+                    Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Text(formatWibDateTime(created),
+                            style: const TextStyle(color: prescriptionMuted))),
+                  if (verify != null)
+                    _PrescriptionCode(token: token, detail: true)
+                  else if (rx.status != 'issued')
+                    const Text('Draft belum memiliki QR yang berlaku.'),
+                ])),
+          ]),
+          if (rx.status == 'issued') ...[
+            const Divider(height: 24, color: Color(0xffebedf1)),
+            Row(children: [
+              Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                      color: prescriptionTint,
+                      borderRadius: BorderRadius.circular(30)),
+                  child: const Icon(Icons.verified_user_outlined,
+                      size: 18, color: prescriptionHeader)),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    const Text('Ditandatangani secara digital',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    Text(
+                        'STR/SIP ${credentials.isEmpty ? 'Belum tersedia' : credentials}',
+                        style: const TextStyle(
+                            color: prescriptionMuted, fontSize: 12)),
+                  ])),
+            ]),
+          ],
+        ]));
   }
 }

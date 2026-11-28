@@ -129,7 +129,7 @@ type medicationRequest struct {
 	Form           string          `json:"form"`
 	ReminderTime   string          `json:"reminder_time"`
 	RelationToMeal string          `json:"relation_to_meal"`
-	CurrentStock   int             `json:"current_stock"`
+	CurrentStock   *int            `json:"current_stock,omitempty"`
 	AlertBelow     int             `json:"alert_below"`
 	Source         string          `json:"source"`
 	PatientID      string          `json:"patient_id"`
@@ -1385,7 +1385,11 @@ func (s *Server) createMedication(w http.ResponseWriter, r *http.Request, claims
 	if req.Source == "" {
 		req.Source = "Profesional"
 	}
-	if req.CurrentStock < 0 || req.AlertBelow < 0 {
+	stock := 0
+	if req.CurrentStock != nil {
+		stock = *req.CurrentStock
+	}
+	if stock < 0 || req.AlertBelow < 0 {
 		writeError(w, http.StatusBadRequest, errors.New("medication stock values cannot be negative"))
 		return
 	}
@@ -1405,7 +1409,7 @@ func (s *Server) createMedication(w http.ResponseWriter, r *http.Request, claims
 		Form:           req.Form,
 		ReminderTime:   req.ReminderTime,
 		RelationToMeal: req.RelationToMeal,
-		CurrentStock:   req.CurrentStock,
+		CurrentStock:   stock,
 		AlertBelow:     req.AlertBelow,
 		Source:         req.Source,
 		Schedule:       req.Schedule,
@@ -1484,7 +1488,11 @@ func (s *Server) updateMedication(w http.ResponseWriter, r *http.Request, claims
 		writeError(w, http.StatusBadRequest, errors.New("nama obat wajib diisi"))
 		return
 	}
-	if req.CurrentStock < 0 || req.AlertBelow < 0 {
+	stock := 0
+	if req.CurrentStock != nil {
+		stock = *req.CurrentStock
+	}
+	if stock < 0 || req.AlertBelow < 0 {
 		writeError(w, http.StatusBadRequest, errors.New("medication stock values cannot be negative"))
 		return
 	}
@@ -1495,7 +1503,8 @@ func (s *Server) updateMedication(w http.ResponseWriter, r *http.Request, claims
 		Form:           req.Form,
 		ReminderTime:   req.ReminderTime,
 		RelationToMeal: req.RelationToMeal,
-		CurrentStock:   req.CurrentStock,
+		CurrentStock:   stock,
+		KeepStock:      req.CurrentStock == nil,
 		AlertBelow:     req.AlertBelow,
 		Source:         req.Source,
 		Schedule:       req.Schedule,

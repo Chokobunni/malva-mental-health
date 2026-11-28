@@ -252,16 +252,19 @@ void main() {
     });
   }
 
-  testWidgets('prescribe from patient detail opens the new medicine wizard',
+  testWidgets('prescribe from patient detail opens a draft with its patient',
       (tester) async {
     final responses = _Responses()..psychiatrist = true;
     await _pump(tester, responses);
     await tester.tap(find.text('Resepkan obat'));
     await tester.pumpAndSettle();
-    expect(find.text('Detail Obat'), findsWidgets);
+    expect(find.text('Buat Resep Baru'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('Pasien'), findsWidgets);
-    expect(find.text('Lanjut Atur Jadwal Resep'), findsOneWidget);
+    expect(find.text('PASIEN PENERIMA RESEP'), findsOneWidget);
+    await tester.tap(find.text('Tambah Obat Pertama'));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail Obat'), findsOneWidget);
+    expect(find.text('Lanjut Atur Rutinitas'), findsOneWidget);
   });
   testWidgets(
       'package sessions remain grouped with real progress and no-show date',

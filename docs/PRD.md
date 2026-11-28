@@ -14,7 +14,8 @@ Diary 0.1.30 (16 November 2026): tujuh koreksi gambar pengguna diterapkan pada V
 - Tambah/edit diary membuka halaman penuh dengan tanggal WIB, judul dan tulisan, tanpa input emoticon. Tombol bawah membuka media, halaman kanvas dan pengaturan font; kegagalan simpan mempertahankan draft.
 - Font menyediakan Roboto/Jakarta, ukuran H1–H4, warna, perataan dan jarak baris. Media opsional maksimal enam gambar; kamera/galeri dinormalisasi PNG maksimal 1600 piksel dan 5 MiB per unggahan.
 - Kanvas menyediakan pena, marker, pensil, penghapus, ukuran, opasitas, warna preset/HSV, kertas, stiker transparan, rotasi, undo/redo dan selesai menjadi PNG. Pergantian akun menutup akses visual editor/kanvas lama.
-- Riwayat dan kartu obat menampilkan konsumsi taken/partial terakhir. Pengiriman ulang obat yang sama dalam 24 jam memakai dosis tersimpan dan tidak mengurangi stok lagi; tepat 24 jam diperbolehkan. Antrean offline mempertahankan waktu percobaan dan dapat dicoba lagi saat penyimpanan lokal gagal.
+- Riwayat dan kartu obat menampilkan konsumsi taken/partial terakhir. Mulai 29 November 2026, pengiriman ulang pada slot WIB yang sama mengembalikan dosis tersimpan. Slot berikutnya membuka pencatatan sesuai waktu dan hari konsumsi. Antrean offline menyimpan waktu percobaan asli.
+- Detail Obat dan Atur Rutinitas dipakai pada Tambah/Edit pasien dan profesional. Psikiater memilih pasien di draf resep atau menggunakan pasien yang terikat sesi, menyusun beberapa item, lalu menerbitkan satu QR. Atur Rutinitas memuat jam, takaran, stok, dan batas isi ulang.
 - Diary lama tetap terbaca. Pembaca dan ekspor teks memisahkan tulisan dari metadata; akses gambar memakai otorisasi API.
 
 ### Kriteria penerimaan perbaikan pasien — 5 November 2026

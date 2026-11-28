@@ -839,10 +839,9 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
   bool canTakeMedication(String medicationId) {
     final med =
         state.medications.where((m) => m.id == medicationId).firstOrNull;
-    if (med == null || pendingDosesFor(medicationId) > 0) return false;
-    final last = _lastTakenFor(med, state.medicationLogs);
-    return last == null ||
-        ServerClock.now().difference(last) >= const Duration(hours: 24);
+    return med != null &&
+        medicationDoseWindow(med, ServerClock.now(), logs: state.medicationLogs)
+            .available;
   }
 
   bool takeMedication(String medicationId, {String status = 'taken'}) {
@@ -856,13 +855,19 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
     // Hanya dosis yang benar-benar masuk (utuh atau sebagian) yang mengurangi
     // stok dan memperbarui penanda "terakhir diminum".
     final consumed = status == 'taken' || status == 'partial';
-    if (consumed && !canTakeMedication(medicationId)) return false;
+    final window = medicationDoseWindow(med, now, logs: state.medicationLogs);
+    if (consumed && !window.available) return false;
+    final routine = med.schedule;
+    final debit = routine == null
+        ? 1.0
+        : med.form == 'Sirup' && routine.usesDoseAmounts
+            ? 0.0
+            : routine.amountAt(medicationDoseTime(routine, window.due));
     final updatedMed = consumed
-        ? med.copyWith(
-            currentStock:
-                (med.currentStock - med.unitsPerDose).clamp(0, 999).toInt(),
-            lastTakenAt: now,
-          )
+        ? med
+            .withAvailableStock(
+                (med.availableStock - debit).clamp(0.0, med.availableStock))
+            .copyWith(lastTakenAt: now)
         : med;
     final newMeds = [...state.medications]..[index] = updatedMed;
     final newLog = MedicationLog(
@@ -876,7 +881,7 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
       // Sampai konfirmasi sukses datang, pemotongan ini harus "diingat" agar
       // refresh dari server (yang stoknya belum terpotong) tidak mengembalikan
       // angka stok ke nilai lama — bug "stok 2 kembali jadi 3".
-      _pendingDoses[medicationId] = (_pendingDoses[medicationId] ?? 0) + 1;
+      (_pendingDoses[medicationId] ??= {})[now] = debit;
     }
     state = state.copyWith(
       medications: newMeds,
@@ -962,15 +967,14 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
   void replaceMedications(List<Medication> meds) {
     final adjusted = <Medication>[];
     for (final med in meds) {
-      final pending = _pendingDoses[med.id] ?? 0;
-      adjusted.add(med.copyWith(
-        lastTakenAt: _lastTakenFor(med, state.medicationLogs),
-        currentStock: pending <= 0
-            ? med.currentStock
-            : (med.currentStock - pending * med.unitsPerDose)
-                .clamp(0, 999)
-                .toInt(),
-      ));
+      final pending = _pendingDoses[med.id]
+              ?.values
+              .fold(0.0, (sum, value) => sum + value) ??
+          0.0;
+      adjusted.add(med
+          .withAvailableStock(
+              (med.availableStock - pending).clamp(0.0, med.availableStock))
+          .copyWith(lastTakenAt: _lastTakenFor(med, state.medicationLogs)));
     }
     state = state.copyWith(medications: adjusted);
   }
@@ -998,9 +1002,7 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
   /// Timestamp eksak tidak bisa dipakai: server bisa menyimpan/mengembalikan
   /// `taken_at` yang sedikit berbeda dari waktu optimistis di perangkat (jam
   /// server di belakang, normalisasi zona waktu, atau pembulatan detik).
-  /// Dua dosis obat yang SAMA tidak mungkin diminum dalam rentang 2 menit,
-  /// jadi jendela ini aman untuk menggabungkan pasangan "optimistis + server"
-  /// tanpa menelan dosis yang benar-benar berbeda.
+  /// Dua dosis yang berada pada slot berbeda dipertahankan meski berdekatan.
   static const _doseMatchWindow = Duration(minutes: 2);
 
   /// True bila id belum berupa id server: kosong atau id sementara
@@ -1016,7 +1018,7 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
   /// berbeda (mis. "Lamictal" 20mg dan 50mg) — tidak boleh dianggap satu dosis
   /// walau namanya sama, karena akan menghilangkan satu dosis dari riwayat dan
   /// menurunkan adherence secara palsu.
-  static bool _isSameDose(MedicationLog a, MedicationLog b) {
+  bool _isSameDose(MedicationLog a, MedicationLog b) {
     if (a.status != b.status) return false;
     final idA = a.medicationId.trim();
     final idB = b.medicationId.trim();
@@ -1026,7 +1028,14 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
     final bridgedByName =
         sameName && (_isTemporaryId(idA) || _isTemporaryId(idB));
     if (!sameId && !bridgedByName) return false;
-    return a.takenAt.difference(b.takenAt).abs() <= _doseMatchWindow;
+    if (a.takenAt.difference(b.takenAt).abs() > _doseMatchWindow) return false;
+    final med = state.medications
+        .where((med) => med.id == a.medicationId || med.id == b.medicationId)
+        .firstOrNull;
+    if (med?.schedule == null) return true;
+    final first = medicationDoseWindow(med!, a.takenAt).due;
+    final second = medicationDoseWindow(med, b.takenAt).due;
+    return first == null || second == null || first == second;
   }
 
   /// GABUNGKAN log dari server ke log lokal (bukan menimpa buta).
@@ -1130,10 +1139,11 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
   // ============================================================
 
   /// Jumlah dosis yang sudah dipotong lokal tetapi belum dikonfirmasi server.
-  final Map<String, int> _pendingDoses = <String, int>{};
+  final _pendingDoses = <String, Map<DateTime, double>>{};
 
   /// Berapa dosis yang masih pending untuk satu obat.
-  int pendingDosesFor(String medicationId) => _pendingDoses[medicationId] ?? 0;
+  int pendingDosesFor(String medicationId) =>
+      _pendingDoses[medicationId]?.length ?? 0;
 
   /// Replace the optimistic attempt with the dose actually accepted by the server.
   void confirmMedicationLog(String medicationId, DateTime attemptedAt,
@@ -1142,8 +1152,6 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
         log.medicationId == medicationId &&
         log.takenAt.difference(attemptedAt).abs() <
             const Duration(milliseconds: 1);
-    final consumed = state.medicationLogs.any((log) =>
-        isAttempt(log) && (log.status == 'taken' || log.status == 'partial'));
     final at = accepted.takenAt ?? accepted.createdAt;
     if (at != null) {
       final logs =
@@ -1162,17 +1170,22 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
       ]);
       replaceMedicationLogs(const []);
     }
-    if (consumed) confirmDose(medicationId);
+    confirmDose(medicationId, attemptedAt);
   }
 
   /// Tandai satu dosis pending sudah diterima server.
-  void confirmDose(String medicationId) {
-    final pending = _pendingDoses[medicationId] ?? 0;
-    if (pending <= 1) {
-      _pendingDoses.remove(medicationId);
-    } else {
-      _pendingDoses[medicationId] = pending - 1;
-    }
+  void confirmDose(String medicationId, [DateTime? attemptedAt]) {
+    final pending = _pendingDoses[medicationId];
+    if (pending == null || pending.isEmpty) return;
+    final matching = attemptedAt == null
+        ? pending.keys.first
+        : pending.keys
+            .where((at) =>
+                at.difference(attemptedAt).abs() <
+                const Duration(milliseconds: 1))
+            .firstOrNull;
+    pending.remove(matching);
+    if (pending.isEmpty) _pendingDoses.remove(medicationId);
   }
 
   /// Buang semua catatan dosis pending (logout / ganti akun).

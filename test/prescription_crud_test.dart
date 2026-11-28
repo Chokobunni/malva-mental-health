@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -59,6 +63,142 @@ Map<String, dynamic> rx(String id, String status) => {
       'items': [item()]
     };
 void main() {
+  setUpAll(() async {
+    if (Platform.environment['MALVA_RX_QA'] == null) return;
+    await (FontLoader('Roboto')
+          ..addFont(rootBundle.load('assets/fonts/roboto-regular.ttf'))
+          ..addFont(rootBundle.load('assets/fonts/roboto-bold.ttf')))
+        .load();
+    await (FontLoader('MaterialIcons')
+          ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
+        .load();
+  });
+  testWidgets('new prescription publishes two draft medicines in one QR',
+      (tester) async {
+    tester.view.physicalSize = const Size(393, 840);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    List<dynamic>? published;
+    final api = MalvaApiClient(
+      baseUrl: 'https://backend.test',
+      httpClient: MockClient((request) async {
+        if (request.method == 'POST') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['patient_id'], 'p1');
+          published = body['items'] as List;
+          return http.Response(
+              jsonEncode({
+                'prescription': {
+                  ...rx('published', 'issued'),
+                  'items': published,
+                }
+              }),
+              201);
+        }
+        return http.Response(
+            jsonEncode(switch (request.url.path) {
+              '/v1/patient-professional-links' => {
+                  'links': [
+                    {
+                      'patient_id': 'p1',
+                      'patient_display_name': 'Pasien Uji',
+                      'professional_user_id': 'pro',
+                      'status': 'active'
+                    },
+                  ]
+                },
+              '/v1/credentials/me' => {
+                  'credential': {
+                    'specialization': 'Sp.KJ',
+                    'verification_status': 'VERIFIED',
+                  }
+                },
+              _ => {
+                  'prescriptions': [
+                    rx('rx1', 'issued'),
+                    rx('rx2', 'issued'),
+                    rx('rx3', 'issued')
+                  ]
+                },
+            }),
+            200);
+      }),
+    );
+    final capture = GlobalKey();
+    await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+      theme: buildMalvaTheme(),
+      builder: (_, child) => RepaintBoundary(key: capture, child: child),
+      home: EPrescriptionScreen(session: pro, apiClient: api),
+    )));
+    Future<void> snapshot(String name) async {
+      expect(tester.takeException(), isNull);
+      final folder = Platform.environment['MALVA_RX_QA'];
+      if (folder == null) return;
+      await tester.runAsync(() async {
+        final boundary =
+            capture.currentContext!.findRenderObject() as RenderRepaintBoundary;
+        final bitmap = await boundary.toImage(pixelRatio: 2);
+        final bytes = await bitmap.toByteData(format: ui.ImageByteFormat.png);
+        await File('$folder/$name.png')
+            .writeAsBytes(bytes!.buffer.asUint8List());
+        bitmap.dispose();
+      });
+    }
+
+    Future<void> tap(String label) async {
+      final target = find.text(label).first;
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> enter(String name, String dose,
+        {bool periodic = false}) async {
+      expect(find.text('Detail Obat'), findsOneWidget);
+      expect(find.text('Pasien Uji'), findsNothing);
+      await tester.enterText(find.byKey(const Key('rx-name')), name);
+      await tester.enterText(find.byKey(const Key('rx-dose')), dose);
+      if (periodic) await tap('Injeksi');
+      await tap('Lanjut Atur Rutinitas');
+      if (periodic) {
+        await tap('Pola Berkala');
+        await tap('Tiap X bulan');
+      } else {
+        await tap('Frekuensi Tinggi');
+      }
+      await tap('Simpan Obat ke Resep');
+    }
+
+    await tester.pumpAndSettle();
+    await snapshot('02-prescription-list');
+    await tap('Resep Baru');
+    expect(find.text('Buat Resep Baru'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.ancestor(
+              of: find.text('Terbitkan Resep (0 Obat)'),
+              matching: find.byType(FilledButton),
+            ))
+            .onPressed,
+        isNull);
+    await snapshot('03-empty-draft');
+    await tap('Tambah Obat Pertama');
+    await enter('Obat Uji A', '500');
+    expect(published, isNull);
+    await snapshot('14-one-item');
+    await tap('Tambah Obat Lain');
+    await enter('Obat Uji B', '100', periodic: true);
+    await snapshot('15-two-items');
+    await tap('Terbitkan Resep (2 Obat)');
+    expect(published, hasLength(2));
+    expect(find.text('DETAIL E-PRESCRIPTION'), findsOneWidget);
+    expect(find.byType(PrescriptionQr), findsOneWidget);
+    expect(find.text('Tambah Obat'), findsOneWidget);
+    await snapshot('16-issued-detail');
+  });
+
   testWidgets('editor shows and preserves calendar monthly injection interval',
       (tester) async {
     tester.view.physicalSize = const Size(430, 2600);
@@ -243,58 +383,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ami'), findsWidgets);
     expect(find.byType(ChoiceChip), findsNothing);
-    expect(find.text('30 Tablet'), findsWidgets);
-    expect(find.text('Sisa 27'), findsWidgets);
     await tester.enterText(
         find.widgetWithText(TextField, 'Cari nama pasien, obat, atau kode QR…'),
         'Sertraline');
     await tester.pumpAndSettle();
     expect(find.text('QR & Detail'), findsNWidgets(2));
-    await tester.tap(find.byKey(const Key('rx-edit-rx1')));
+    final detail = find.byKey(const Key('rx-detail-rx1'));
+    await tester.ensureVisible(detail);
+    await tester.tap(detail);
     await tester.pumpAndSettle();
-    expect(find.text('Edit Obat'), findsOneWidget);
-    expect(find.text('Tambah Obat'), findsNothing);
-    expect(find.text('Diagnosis ICD-10 / Indikasi'), findsNothing);
-    expect(find.text('Status penerbitan'), findsNothing);
+    expect(find.text('F41.1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Edit Obat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail Obat'), findsOneWidget);
+    expect(find.text('Pilih pasien'), findsNothing);
     await tester.enterText(find.byKey(const Key('rx-name')), 'Sertraline baru');
-    for (final title in [
-      'Edit Rutinitas',
-      'Edit Pengingat',
-      'Edit Pengingat Stok'
-    ]) {
-      await tester.tap(find.byKey(const Key('rx-next')));
-      await tester.pumpAndSettle();
-      expect(find.text(title), findsOneWidget);
-    }
-    final save = find.text('Simpan dan Kirim Perubahan');
-    await tester.ensureVisible(save);
-    await tester.tap(save);
+    await tester.tap(find.byKey(const Key('rx-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Atur Rutinitas'), findsOneWidget);
+    await tester.tap(find.text('Simpan Obat ke Resep'));
     await tester.pumpAndSettle();
     expect(saved!['diagnosis'], 'F41.1');
     expect(saved!['status'], 'issued');
     final changed = (saved!['items'] as List).single as Map;
     expect(changed['name'], 'Sertraline baru');
     expect(changed['id'], 'i1');
-    expect(changed['current_stock'], 30,
-        reason: 'remaining27 must not replace supplied30');
+    expect(changed['current_stock'], 30);
     expect((changed['schedule'] as Map)['custom_preserved'], 'original');
     expect((changed['schedule'] as Map)['times'], ['08:00']);
-    final detail = find.byKey(const Key('rx-detail-rx1'));
-    await tester.ensureVisible(detail);
-    await tester.tap(detail);
-    await tester.pumpAndSettle();
-    expect(find.text('F41.1'), findsOneWidget);
-    await tester.tap(find.text('Edit Resep'));
-    await tester.pumpAndSettle();
-    expect(find.text('Edit Obat'), findsOneWidget);
-    expect(find.byKey(const Key('rx-name')), findsOneWidget);
-    await tester.tap(find.byTooltip('Kembali'));
-    await tester.pumpAndSettle();
-    expect(find.text('Jadikan Draft'), findsNothing);
-    expect(find.text('Kelola Isi Resep'), findsNothing);
-    final delete = find.text('Hapus');
-    await tester.ensureVisible(delete);
-    await tester.tap(delete);
+    expect(find.text('Tambah Obat'), findsOneWidget);
+    await tester.tap(find.byTooltip('Hapus obat'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hapus Resep'));
     await tester.pumpAndSettle();

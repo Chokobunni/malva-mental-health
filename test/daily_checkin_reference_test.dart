@@ -360,7 +360,7 @@ void main() {
     expect(find.text('Selamat datang, Dina!'), findsOneWidget);
     expect(find.text('Bagaimana tingkat energimu?'), findsNothing);
   });
-  testWidgets('daily medication selection respects confirmed rolling cooldown',
+  testWidgets('daily medication selection respects a completed WIB day target',
       (tester) async {
     await mount(tester, [], meds: [
       Medication(
@@ -372,7 +372,7 @@ void main() {
           alertBelow: 2,
           reminders: [],
           source: 'patient',
-          lastTakenAt: ServerClock.now().subtract(const Duration(hours: 23)))
+          lastTakenAt: ServerClock.now())
     ]);
     await tester.tap(find.text('Baik'));
     await tester.pumpAndSettle();

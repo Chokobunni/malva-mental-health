@@ -310,7 +310,7 @@ Repo ini memakai tiga alat bantu. **Semuanya aktif default**, dan semuanya berad
 - Kamera/galeri memakai FilePickerPort dan normalisasi PNG. Media diary disimpan privat di sibling UploadDir `-diary-private`; GET memerlukan pemilik atau profesional terhubung dengan consent dan referensi pada diary yang dibagikan. Bukan public uploads. Ekspor PDF/CSV menampilkan tulisan dan jumlah lampiran, bukan metadata atau foto privat.
 - Editor menyediakan Edit gambar untuk membuka kembali PNG draw sebagai dasar kanvas yang dapat digambar/dihapus; rasio dan transparansi dipertahankan, undo/redo berlaku pada sesi edit berjalan. Ganti foto memakai galeri. Penggantian hanya mengubah referensi pada slot yang sama setelah unggah berhasil, termasuk saat enam slot penuh; batal/gagal mempertahankan lampiran lama. Pembacaan untuk edit memvalidasi origin/path privat tanpa mengikuti redirect dan menolak respons akun lama. Tidak menimpa berkas lama di server.
 - Kanvas menyediakan pena/marker/pensil/penghapus, warna HSV, ukuran/opasitas, kertas/stiker transparan, rotasi dan undo/redo, lalu mengembalikan PNG. Draft/editor/kanvas lama ditutup secara visual saat akun berubah, termasuk A→B→A.
-- Taken/partial obat yang sama memiliki jeda minimal24jam sejak dosis terakhir. Store memproyeksikan waktu terakhir dari seluruh riwayat consumed; server mengunci baris obat dan mengembalikan dosis otoritatif untuk duplikat/retry dalam jendela24jam. Stok berkurang sekali sesuai units_per_dose. Skipped/missed tidak mengurangi stok. Konfirmasi menyelaraskan timestamp dan memuat stok server; kegagalan antrean durable dapat dicoba lagi dengan intent/waktu lama, tanpa konsumsi ulang.
+- Mulai 29 November 2026, taken/partial mengikuti slot jadwal WIB. Server mengunci baris obat dan mengembalikan dosis otoritatif untuk duplikat pada slot yang sama. Dosis lama tanpa rutinitas terstruktur dibatasi satu kali per tanggal WIB. Stok berkurang sekali menurut takaran jam. Skipped/missed tidak mengurangi stok dan retry mempertahankan waktu asli.
 - Rujukan: [check-in](skills/health_checkin_module.md), [rencana](../docs/superpowers/plans/2026-11-15-patient-diary-medication.md).
 
 ## Kontrak referensi chat/MyCare (2026-11-11)
@@ -469,7 +469,13 @@ Repo ini memakai tiga alat bantu. **Semuanya aktif default**, dan semuanya berad
 - Migrasi 036 (durasi/default), 037 (jadwal/stok resep) dan 038 (relasi pembatalan lama) wajib diterapkan sebelum rilis backend ini; sudah diterapkan dan diverifikasi di produksi pada rilis 0.1.14+15. Memanjangkan sesi legacy tidak menggeser waktu mulainya: jadwal berdekatan perlu diperiksa karena dapat menjadi tumpang tindih.
 - Rujukan: [sesi](skills/care_session_module.md), [obat/check-in](skills/health_checkin_module.md), [skema](../docs/DATABASE_SCHEMA.md).
 
-## Kontrak Tambah Resep sesuai referensi (2026-11-10)
+## Kontrak Tambah dan Edit Obat (2026-11-29)
+
+- Pasien dan psikiater memakai Detail Obat lalu Atur Rutinitas. Pasien resep dipilih pada Buat Resep Baru atau berasal dari sesi klinis. Draf dapat memuat beberapa obat dan satu penerbitan menghasilkan satu QR.
+- Rutinitas 1–3 kali dan 4/5/6/8 kali dapat digabung dengan hari konsumsi. Pola Berkala mendukung jam, hari, minggu, dan bulan. Minggu disimpan sebagai kelipatan tujuh hari dalam jadwal yang sudah ada.
+- Pengingat & Stok menyimpan edit jam, takaran per jam dan batas isi ulang. Takaran pecahan dan setengah unit stok disimpan sebagai metadata jadwal. Sirup memakai stok botol yang diperbarui manual. Stok lama tetap kompatibel dengan takaran bilangan bulat.
+
+## Riwayat kontrak Tambah Resep (2026-11-10)
 
 - Empat tahap: Detail Obat → Atur Rutinitas → pengingat konsumsi → pengingat isi ulang. Stok hanya di pengingat isi ulang; toggle isi ulang tidak membuang stok. Frekuensi harian dan pola khusus saling menggantikan.
 - Fleksibel melewati pengingat konsumsi: `times: []`, semua interval0, tanggal mulai tengah malam WIB. Editor, obat pasien dan scheduler mempertahankan tanpa jam; pengingat stok tetap terpisah.

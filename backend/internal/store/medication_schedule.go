@@ -5,8 +5,110 @@ import (
 	"errors"
 	"fmt"
 	"malva/backend/internal/clock"
+	"math"
 	"time"
 )
+
+// medicationDoseWindow identifies the single dose that can be recorded at at.
+// Calendar routines close at midnight WIB. Hourly intervals can span midnight.
+func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Time, dailyLimit int) {
+	var routine struct {
+		Times          []string `json:"times"`
+		Weekdays       []int    `json:"weekdays"`
+		StartAt        string   `json:"start_at"`
+		IntervalHours  int      `json:"interval_hours"`
+		IntervalDays   int      `json:"interval_days"`
+		IntervalMonths int      `json:"interval_months"`
+	}
+	_ = json.Unmarshal(raw, &routine)
+	at = at.In(clock.Location())
+	day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
+	end = day.AddDate(0, 0, 1)
+	anchor, _ := time.ParseInLocation(time.RFC3339, routine.StartAt, at.Location())
+	if !anchor.IsZero() && at.Before(anchor) {
+		return time.Time{}, end, 0
+	}
+	dueWeekday := func(t time.Time) bool {
+		weekday := (int(t.Weekday())+6)%7 + 1
+		for _, allowed := range routine.Weekdays {
+			if weekday == allowed {
+				return true
+			}
+		}
+		return len(routine.Weekdays) == 0
+	}
+	if len(routine.Times) == 0 {
+		if !dueWeekday(day) {
+			return time.Time{}, end, 0
+		}
+		return day, end, 1
+	}
+	if routine.IntervalHours > 0 && !anchor.IsZero() {
+		step := time.Duration(routine.IntervalHours) * time.Hour
+		candidate := anchor.Add(at.Sub(anchor) / step * step)
+		if dueWeekday(candidate) {
+			return candidate, candidate.Add(step), 0
+		}
+		return time.Time{}, end, 0
+	}
+	anchor = anchor.In(at.Location())
+	if !dueWeekday(day) {
+		return time.Time{}, end, 0
+	}
+	if routine.IntervalDays > 1 {
+		anchorDay := time.Date(anchor.Year(), anchor.Month(), anchor.Day(), 0, 0, 0, 0, at.Location())
+		if int(day.Sub(anchorDay).Hours()/24)%routine.IntervalDays != 0 {
+			return time.Time{}, end, 0
+		}
+	}
+	if routine.IntervalMonths > 0 {
+		elapsed := (day.Year()-anchor.Year())*12 + int(day.Month()-anchor.Month())
+		lastDay := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, at.Location()).Day()
+		if elapsed < 0 || elapsed%routine.IntervalMonths != 0 || day.Day() != min(anchor.Day(), lastDay) {
+			return time.Time{}, end, 0
+		}
+	}
+	for _, label := range routine.Times {
+		wallTime, err := time.ParseInLocation("15:04", label, at.Location())
+		if err != nil {
+			continue
+		}
+		due := day.Add(time.Duration(wallTime.Hour())*time.Hour + time.Duration(wallTime.Minute())*time.Minute)
+		if !anchor.IsZero() && due.Before(anchor) {
+			continue
+		}
+		if due.After(at) {
+			if due.Before(end) {
+				end = due
+			}
+		} else if due.After(start) {
+			start = due
+		}
+	}
+	return start, end, len(routine.Times)
+}
+
+func medicationStockDebit(raw json.RawMessage, form string, due time.Time) float64 {
+	var routine struct {
+		Times         []string           `json:"times"`
+		IntervalHours int                `json:"interval_hours"`
+		UnitsPerDose  int                `json:"units_per_dose"`
+		Amounts       map[string]float64 `json:"dose_amounts"`
+	}
+	_ = json.Unmarshal(raw, &routine)
+	// New syrup schedules track bottles. A spoon cannot be converted without volume.
+	if routine.Amounts != nil && form == "Sirup" {
+		return 0
+	}
+	label := due.In(clock.Location()).Format("15:04")
+	if routine.IntervalHours > 0 && len(routine.Times) != 0 {
+		label = routine.Times[0]
+	}
+	if amount := routine.Amounts[label]; amount > 0 {
+		return amount
+	}
+	return float64(max(routine.UnitsPerDose, 1))
+}
 
 // ValidateMedicationSchedule keeps legacy daily reminders compatible while rejecting malformed clinical routines.
 func ValidateMedicationSchedule(raw json.RawMessage) error {
@@ -14,14 +116,16 @@ func ValidateMedicationSchedule(raw json.RawMessage) error {
 		return nil
 	}
 	var v struct {
-		Times          []string        `json:"times"`
-		Weekdays       []int           `json:"weekdays"`
-		StartAt        string          `json:"start_at"`
-		IntervalHours  int             `json:"interval_hours"`
-		IntervalDays   int             `json:"interval_days"`
-		IntervalMonths json.RawMessage `json:"interval_months"`
-		UnitsPerDose   int             `json:"units_per_dose"`
-		RefillEnabled  bool            `json:"refill_enabled"`
+		Times          []string           `json:"times"`
+		Weekdays       []int              `json:"weekdays"`
+		StartAt        string             `json:"start_at"`
+		IntervalHours  int                `json:"interval_hours"`
+		IntervalDays   int                `json:"interval_days"`
+		IntervalMonths json.RawMessage    `json:"interval_months"`
+		UnitsPerDose   int                `json:"units_per_dose"`
+		RefillEnabled  bool               `json:"refill_enabled"`
+		Amounts        map[string]float64 `json:"dose_amounts"`
+		HalfUsed       bool               `json:"stock_half_used"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return errors.New("jadwal obat tidak valid")
@@ -48,6 +152,11 @@ func ValidateMedicationSchedule(raw json.RawMessage) error {
 			return errors.New("jam obat tidak valid atau berulang")
 		}
 		seen[t] = true
+	}
+	for label, amount := range v.Amounts {
+		if !seen[label] || amount < .5 || amount > 1000 || math.Mod(amount, .5) != 0 {
+			return errors.New("takaran minum wajib sesuai jam dan kelipatan 0,5")
+		}
 	}
 	days := map[int]bool{}
 	for _, d := range v.Weekdays {
