@@ -188,7 +188,7 @@ func saveEPrescriptionTx(ctx context.Context, tx *sql.Tx, rx EPrescription, item
 		} else {
 			// Delta supply preserves consumption and explicit patient stock adjustments.
 			var result sql.Result
-			result, err = tx.ExecContext(ctx, `UPDATE medications SET name=$3,dosage=$4,form=$5,reminder_time=$6,relation_to_meal=$7,current_stock=GREATEST(current_stock+$8,0),alert_below=$9,schedule=$10,active=$11,updated_at=now() WHERE id=$1 AND patient_id=$2`, medID, rx.PatientID, item.Name, item.Dosage, item.Form, reminder, meal, item.CurrentStock-old.CurrentStock, item.AlertBelow, schedule, rx.Status == "issued")
+			result, err = tx.ExecContext(ctx, `UPDATE medications SET name=$3,dosage=$4,form=$5,reminder_time=$6,relation_to_meal=$7,current_stock=GREATEST(current_stock+$8,0),alert_below=$9,schedule=CASE WHEN current_stock+$8>0 AND schedule->'stock_half_used'='true'::jsonb AND form=$5 THEN jsonb_set($10::jsonb,'{stock_half_used}','true'::jsonb) ELSE $10::jsonb-'stock_half_used' END,active=$11,updated_at=now() WHERE id=$1 AND patient_id=$2`, medID, rx.PatientID, item.Name, item.Dosage, item.Form, reminder, meal, item.CurrentStock-old.CurrentStock, item.AlertBelow, schedule, rx.Status == "issued")
 			if err == nil {
 				n, _ := result.RowsAffected()
 				if n != 1 {

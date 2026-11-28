@@ -397,6 +397,8 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
             relationToMeal:
                 reminder?.relationToMeal ?? medication.relationToMeal,
             currentStock: value.currentStock,
+            preserveStock: value.currentStock == medication.currentStock &&
+                value.form == medication.form,
             alertBelow: value.alertBelow,
             source: medication.source,
             schedule: value.schedule,

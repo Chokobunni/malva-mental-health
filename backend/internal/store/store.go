@@ -193,6 +193,7 @@ type Medication struct {
 	ReminderTime   string          `json:"reminder_time"`
 	RelationToMeal string          `json:"relation_to_meal"`
 	CurrentStock   int             `json:"current_stock"`
+	KeepStock      bool            `json:"-"`
 	AlertBelow     int             `json:"alert_below"`
 	Source         string          `json:"source"`
 	Active         bool            `json:"active"`
@@ -1609,14 +1610,18 @@ func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID st
 	err := s.db.QueryRowContext(ctx, `
 		UPDATE medications
 		SET name = $1, dosage = $2, form = $3, reminder_time = $4,
-		    relation_to_meal = $5, current_stock = $6, alert_below = $7,
-		    source = COALESCE(NULLIF($8, ''), source), schedule = CASE WHEN $11::jsonb = '{}'::jsonb THEN schedule ELSE $11::jsonb END, updated_at = now()
+		    relation_to_meal = $5, current_stock = CASE WHEN $12 THEN current_stock ELSE $6 END,
+		    alert_below = $7, source = COALESCE(NULLIF($8, ''), source),
+		    schedule = (CASE WHEN $11::jsonb = '{}'::jsonb THEN schedule ELSE $11::jsonb END) - 'stock_half_used'
+		        || CASE WHEN $12 AND form = $3 AND schedule->'stock_half_used' = 'true'::jsonb
+		           THEN '{"stock_half_used":true}'::jsonb ELSE '{}'::jsonb END,
+		    updated_at = now()
 		WHERE id = $9 AND patient_id = $10 AND active
 		RETURNING id, patient_id, name, dosage, form, reminder_time, relation_to_meal,
 		          current_stock, alert_below, source, active, created_at, updated_at, schedule
 	`, input.Name, input.Dosage, input.Form, input.ReminderTime,
 		input.RelationToMeal, input.CurrentStock, input.AlertBelow,
-		input.Source, medicationID, patientID, input.Schedule).
+		input.Source, medicationID, patientID, input.Schedule, input.KeepStock).
 		Scan(&saved.ID, &saved.PatientID, &saved.Name, &saved.Dosage,
 			&saved.Form, &saved.ReminderTime, &saved.RelationToMeal,
 			&saved.CurrentStock, &saved.AlertBelow, &saved.Source,
@@ -1717,34 +1722,39 @@ func (s *Store) CreateMedicationLog(ctx context.Context, input MedicationLog) (M
 
 	var saved MedicationLog
 	var medicationIDOut sql.NullString
+	var debit float64
 	if input.MedicationID != "" {
 		// Serialize every writer for this medication before checking its history.
 		// The existing row lock covers retries and simultaneous devices without a new schema.
-		var ownedID string
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM medications WHERE id=$1 AND patient_id=$2 AND active FOR UPDATE`, input.MedicationID, input.PatientID).Scan(&ownedID); err != nil {
+		var schedule json.RawMessage
+		var form string
+		if err := tx.QueryRowContext(ctx, `SELECT schedule, form FROM medications WHERE id=$1 AND patient_id=$2 AND active FOR UPDATE`, input.MedicationID, input.PatientID).Scan(&schedule, &form); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return MedicationLog{}, ErrMedicationNotFound
 			}
 			return MedicationLog{}, err
 		}
 		if input.Status == "taken" || input.Status == "partial" {
-			// Return the authoritative dose for retries, including lost responses.
-			// Check both directions so delayed, out-of-order offline logs cannot consume twice.
+			start, end := medicationDoseWindow(schedule, input.TakenAt)
+			// Include exact retries even if the schedule has since changed.
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, patient_id, medication_id, medication_name, status, taken_at, created_at
 				FROM medication_logs
 				WHERE patient_id=$1 AND medication_id=$2 AND status IN ('taken','partial')
-				  AND taken_at > $3::timestamptz - interval '24 hours'
-				  AND taken_at < $3::timestamptz + interval '24 hours'
-				ORDER BY abs(extract(epoch FROM (taken_at - $3::timestamptz))), taken_at DESC
+				  AND (taken_at = $3 OR ($4::boolean AND taken_at >= $5 AND taken_at < $6))
+				ORDER BY (taken_at = $3) DESC, taken_at DESC
 				LIMIT 1
-			`, input.PatientID, input.MedicationID, input.TakenAt).Scan(&saved.ID, &saved.PatientID, &saved.MedicationID, &saved.MedicationName, &saved.Status, &saved.TakenAt, &saved.CreatedAt)
+			`, input.PatientID, input.MedicationID, input.TakenAt, !start.IsZero(), start, end).Scan(&saved.ID, &saved.PatientID, &saved.MedicationID, &saved.MedicationName, &saved.Status, &saved.TakenAt, &saved.CreatedAt)
 			if err == nil {
 				return saved, nil
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
 				return MedicationLog{}, err
 			}
+			if start.IsZero() {
+				return MedicationLog{}, errors.New("Belum ada jadwal minum obat pada waktu ini.")
+			}
+			debit = medicationStockDebit(schedule, form, start)
 		}
 	}
 	err = tx.QueryRowContext(ctx, `
@@ -1764,12 +1774,19 @@ func (s *Store) CreateMedicationLog(ctx context.Context, input MedicationLog) (M
 	// GREATEST(... , 0) mencegah stok negatif saat log dicatat melebihi sisa
 	// stok. Filter patient_id memastikan log tidak bisa memotong stok obat
 	// milik pasien lain.
-	if (input.Status == "taken" || input.Status == "partial") && input.MedicationID != "" {
+	if debit > 0 {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE medications
-			SET current_stock = GREATEST(current_stock - COALESCE((schedule->>'units_per_dose')::int,1), 0), updated_at = now()
+			SET current_stock = ceil(remaining),
+			    schedule = CASE WHEN remaining <> ceil(remaining)
+			        THEN jsonb_set(schedule, '{stock_half_used}', 'true'::jsonb)
+			        ELSE schedule - 'stock_half_used' END,
+			    updated_at = now()
+			FROM (SELECT GREATEST(current_stock - $3::numeric -
+			  CASE WHEN schedule->'stock_half_used' = 'true'::jsonb THEN 0.5 ELSE 0 END, 0) AS remaining
+			  FROM medications WHERE id = $1) balance
 			WHERE id = $1 AND patient_id = $2 AND active
-		`, input.MedicationID, input.PatientID); err != nil {
+		`, input.MedicationID, input.PatientID, debit); err != nil {
 			return MedicationLog{}, err
 		}
 	}

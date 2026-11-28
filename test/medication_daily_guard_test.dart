@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/providers/providers.dart';
 import 'package:malva_mental_health/src/services/server_clock.dart';
+import 'package:malva_mental_health/src/services/medication_adherence.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 import 'package:malva_mental_health/src/time/wib.dart';
 
@@ -65,11 +66,12 @@ void main() {
     expect(store.state.medications.single.currentStock, 9);
   });
 
-  for (final hoursAgo in [23, 25]) {
-    test('server history ${hoursAgo}h ago enforces rolling 24 hour interval',
+  for (final yesterday in [false, true]) {
+    test('legacy medication restarts at midnight WIB (yesterday: $yesterday)',
         () {
       final store = container().read(malvaStoreProvider.notifier);
-      final at = ServerClock.now().subtract(Duration(hours: hoursAgo));
+      final at = medicationDay(ServerClock.now())
+          .subtract(Duration(minutes: yesterday ? 1 : 0));
       store.replaceMedications([_med]);
       store.replaceMedicationLogs([
         MedicationLog(
@@ -85,11 +87,36 @@ void main() {
       ]);
       expect(store.state.medications.single.lastTakenAt, at);
       store.takeMedication(_med.id);
-      expect(store.state.medicationLogs, hasLength(hoursAgo < 24 ? 2 : 3));
-      expect(
-          store.state.medications.single.currentStock, hoursAgo < 24 ? 10 : 9);
+      expect(store.state.medicationLogs, hasLength(yesterday ? 3 : 2));
+      expect(store.state.medications.single.currentStock, yesterday ? 9 : 10);
     });
   }
+
+  test('the next scheduled dose opens at its own time in WIB', () {
+    final noon = wibFromParts(2026, 11, 29, 12);
+    final med = _med.copyWith(
+      lastTakenAt: noon,
+      schedule: MedicationSchedule(
+        times: const ['12:00', '20:00'],
+        weekdays: const [1, 2, 3, 4, 5, 6, 7],
+        startAt: noon,
+      ),
+    );
+    expect(
+        medicationDoseWindow(med, noon.add(const Duration(hours: 7))).available,
+        isFalse);
+    expect(
+        medicationDoseWindow(med, noon.add(const Duration(hours: 8))).available,
+        isTrue);
+    final both = med.copyWith(lastTakenAt: noon.add(const Duration(hours: 8)));
+    expect(
+        medicationDoseWindow(both, noon.add(const Duration(hours: 13)))
+            .available,
+        isFalse);
+    expect(
+        medicationDoseWindow(both, noon.add(const Duration(days: 1))).available,
+        isTrue);
+  });
 
   test('skipped does not consume or prevent the first taken dose', () {
     final store = container().read(malvaStoreProvider.notifier);

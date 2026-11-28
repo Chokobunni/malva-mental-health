@@ -90,13 +90,17 @@ void main() {
         child: MaterialApp(
             home: MedicationScreen(apiClient: api, session: session))));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Minum Sekarang'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Minum Sekarang'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sudah diminum'));
     await tester.pumpAndSettle();
     expect(queue.queue, isEmpty);
     expect(find.text('Coba simpan'), findsOneWidget);
     storage.failWrite = false;
+    ScaffoldMessenger.of(tester.element(find.text('Coba simpan')))
+        .removeCurrentSnackBar();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Coba simpan'));
     await tester.pumpAndSettle();
     expect(attempts, hasLength(2));
@@ -161,9 +165,10 @@ void main() {
         child: MaterialApp(
             home: MedicationScreen(apiClient: api, session: session))));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Minum Sekarang'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Minum Sekarang'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sudah diminum'));
     await tester.pumpAndSettle();
     expect(container.read(malvaStoreProvider).medicationLogs, hasLength(1));
     expect(container.read(malvaStoreProvider).medications.single.lastTakenAt,
@@ -226,19 +231,21 @@ void main() {
         child: MaterialApp(
             home: MedicationScreen(apiClient: api, session: session))));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Minum Sekarang'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Minum Sekarang'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sudah diminum'));
     await tester.pumpAndSettle();
     expect(posts, 1);
     expect(find.text('Belum pernah diminum'), findsNothing);
     expect(
         container.read(malvaStoreProvider).medications.single.currentStock, 9);
-    expect(find.text('Tunggu 24 jam'), findsOneWidget);
+    expect(find.textContaining('Dosis berikutnya'), findsOneWidget);
     expect(
         tester
-            .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Tunggu 24 jam'))
+            .widget<FilledButton>(find.ancestor(
+                of: find.textContaining('Dosis berikutnya'),
+                matching: find.bySubtype<FilledButton>()))
             .onPressed,
         isNull);
   });
@@ -313,7 +320,7 @@ void main() {
         form: 'Tablet',
         reminders: [
           MedicationReminder(
-              time: TimeOfDay(hour: 8, minute: 0),
+              time: TimeOfDay(hour: 0, minute: 0),
               relationToMeal: 'Setelah makan')
         ],
         currentStock: 10,
@@ -326,9 +333,10 @@ void main() {
         child: MaterialApp(
             home: MedicationScreen(apiClient: api, session: session))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Minum Sekarang'));
+    await tester.ensureVisible(find.text('Minum Sekarang'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sudah diminum'));
+    await tester.tap(find.text('Minum Sekarang'));
+    await tester.pump();
     await tester.pump();
     container.read(authStateProvider.notifier).updateTokens('new', 'refresh');
     pending.complete(http.Response('{"medication_log":{}}', 200));
@@ -354,7 +362,7 @@ void main() {
           form: 'Tablet',
           reminders: [
             MedicationReminder(
-                time: TimeOfDay(hour: 8, minute: 0),
+                time: TimeOfDay(hour: 0, minute: 0),
                 relationToMeal: 'Setelah makan')
           ],
           currentStock: 10,
@@ -365,11 +373,11 @@ void main() {
         container: container,
         child: const MaterialApp(home: MedicationScreen())));
     await tester.pumpAndSettle();
-    expect(find.text('Menunggu sync'), findsOneWidget);
+    expect(find.text('Menunggu sinkronisasi'), findsOneWidget);
     expect(
         tester
             .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Menunggu sync'))
+                find.widgetWithText(FilledButton, 'Menunggu sinkronisasi'))
             .onPressed,
         isNull);
     expect(
@@ -408,7 +416,7 @@ void main() {
             form: 'Tablet',
             reminders: const [
               MedicationReminder(
-                  time: TimeOfDay(hour: 8, minute: 0),
+                  time: TimeOfDay(hour: 0, minute: 0),
                   relationToMeal: 'Setelah makan')
             ],
             currentStock: 10,
@@ -432,9 +440,8 @@ void main() {
     await tester.scrollUntilVisible(find.text('Minum Sekarang').first, 250);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Minum Sekarang').first);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Sudah diminum'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(posts, 1);

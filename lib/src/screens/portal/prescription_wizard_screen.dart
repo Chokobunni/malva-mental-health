@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +28,7 @@ class EPrescriptionFormScreen extends ConsumerStatefulWidget {
       this.itemIndex = 0,
       this.onSaveMedication,
       this.sessionDraft = false,
+      this.draftItem,
       this.personal = false});
   final AuthSession? session;
   final MalvaApiClient? apiClient;
@@ -39,21 +42,21 @@ class EPrescriptionFormScreen extends ConsumerStatefulWidget {
   final int itemIndex;
   final Future<void> Function(Medication)? onSaveMedication;
   final bool sessionDraft;
+  final BackendEPrescriptionItem? draftItem;
   final bool personal;
   @override
   ConsumerState<EPrescriptionFormScreen> createState() =>
       _PrescriptionWizardState();
 }
 
-enum _Routine { daily, flexible, periodic, precision, weekdays }
+enum _Routine { daily, flexible, periodic, high }
 
 class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
-  static const _purple = Color(0xff91479e);
-  static const _teal = Color(0xff39b49e);
+  static const _purple = prescriptionPurple;
+  static const _teal = Color(0xff30ac97);
   static const _ink = Color(0xff222e3a);
   static const _muted = Color(0xff8190a0);
   static const _line = Color(0xffe6eaf0);
-  static const _pale = Color(0xfff8f9fc);
   late final PrescriptionAccountGuard _account;
   final _name = TextEditingController();
   final _dose = TextEditingController();
@@ -66,15 +69,21 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
   _Routine _mode = _Routine.daily;
   int _step = 0, _dailyCount = 1, _precisionCount = 4, _interval = 8;
   int _stock = 30, _threshold = 3, _units = 1;
+  bool _stockHalfUsed = false;
+  final _amounts = <String, double>{};
   bool _refill = true, _saving = false;
   DateTime _start = wibNow();
   final _times = <TimeOfDay>[const TimeOfDay(hour: 8, minute: 0)];
   final _weekdays = <int>{1, 2, 3, 4, 5, 6, 7};
-  static const _doseUnits = ['mg', 'mcg', 'g', 'ml', 'IU'];
-  bool get _editing =>
-      widget.initialMedication != null || widget.prescription != null;
+  static const _doseUnits = ['mg', 'ml', 'mcg', 'tab'];
+  static const _everyDay = [1, 2, 3, 4, 5, 6, 7];
+  static const _days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+  bool get _editing => widget.initialMedication != null || _item != null;
   BackendEPrescriptionItem? get _item =>
-      widget.prescription?.items[widget.itemIndex];
+      widget.draftItem ??
+      (widget.itemIndex < 0
+          ? null
+          : widget.prescription?.items[widget.itemIndex]);
   int get _stockOffset {
     final item = _item;
     // Prescription updates apply the supply difference to the patient's stock.
@@ -93,27 +102,23 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
   String? _initialUnit;
   bool _routineChanged = false;
   bool _timingChanged = false;
-  String get _stockUnit => switch (_form) {
-        'Sirup' => 'ml',
-        'Injeksi' => 'ampul',
-        'Tablet' when widget.personal => 'tablet',
-        'Kapsul' when widget.personal => 'kapsul',
-        _ => 'pil'
-      };
+
+  String get _stockUnit => medicationStockUnit(_form);
+  String get _stockLabel => medicationAmountLabel(
+      _stockHalfUsed && _stock > 0 ? _stock - .5 : _stock);
+  String get _doseUnit => medicationDoseUnit(_form);
+  bool get _usesDays => _mode == _Routine.daily || _mode == _Routine.high;
   String get _frequency => switch (_mode) {
         _Routine.flexible => 'Fleksibel',
         _Routine.periodic => 'Setiap $_interval $_intervalUnit',
-        _Routine.precision => '$_precisionCount kali sehari',
-        _Routine.weekdays => 'Hari tertentu',
-        _Routine.daily => '${_dailyCount}x sehari'
+        _Routine.daily || _Routine.high => '${_times.length}x sehari',
       };
-  String get _badge => switch (_mode) {
-        _Routine.periodic => 'Minum setiap $_interval $_intervalUnit',
-        _Routine.precision => 'Minum $_precisionCount kali sehari',
-        _Routine.weekdays => 'Minum di hari tertentu',
-        _Routine.daily when widget.personal => '$_dailyCount kali sehari',
-        _ => _frequency
-      };
+  String get _dayLabel => _weekdays.length == 7
+      ? 'Setiap hari'
+      : [
+          for (var day = 1; day <= 7; day++)
+            if (_weekdays.contains(day)) _days[day - 1],
+        ].join(', ');
 
   @override
   void initState() {
@@ -139,6 +144,7 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
     _form = medication?.form ?? item!.form;
     _stock =
         medication?.currentStock ?? (item!.remainingStock ?? item.currentStock);
+    _stockHalfUsed = medication?.schedule?.stockHalfUsed == true;
     _threshold = medication?.alertBelow ?? item!.alertBelow;
     final schedule = _initialSchedule;
     final reminders = schedule?.reminders(_meal) ?? medication?.reminders;
@@ -151,13 +157,16 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
         ..clear()
         ..addAll(schedule.weekdays);
       _units = schedule.unitsPerDose;
+      _amounts.addAll(schedule.doseAmounts);
       _refill = schedule.refillEnabled;
       _notes.text = schedule.instructions;
       if (schedule.intervalHours > 0) {
         _interval = schedule.intervalHours;
       } else if (schedule.intervalDays > 0) {
-        _interval = schedule.intervalDays;
-        _intervalUnit = 'hari';
+        final weeks =
+            schedule.intervalDays % 7 == 0 && schedule.intervalDays <= 28;
+        _interval = weeks ? schedule.intervalDays ~/ 7 : schedule.intervalDays;
+        _intervalUnit = weeks ? 'minggu' : 'hari';
       } else if (schedule.intervalMonths > 0) {
         _interval = schedule.intervalMonths;
         _intervalUnit = 'bulan';
@@ -172,16 +181,11 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
       )
           when intervalHours > 0 || intervalDays > 0 || intervalMonths > 0 =>
         _Routine.periodic,
-      _ when _weekdays.length < 7 || item?.frequency == 'Hari tertentu' =>
-        _Routine.weekdays,
-      _
-          when _times.length > 3 ||
-              (item?.frequency.contains(' kali sehari') ?? false) =>
-        _Routine.precision,
+      _ when _times.length > 3 => _Routine.high,
       _ => _Routine.daily,
     };
     if (_mode == _Routine.daily) _dailyCount = _times.length;
-    if (_mode == _Routine.precision) _precisionCount = _times.length;
+    if (_mode == _Routine.high) _precisionCount = _times.length;
   }
 
   @override
@@ -208,279 +212,119 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
       Navigator.maybePop(context);
       return;
     }
-    _go(_step == 3 && _mode == _Routine.flexible ? 1 : _step - 1);
+    _go(0);
   }
 
   String _timeLabel(TimeOfDay t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
   void _setCount(int count) {
-    _times.clear();
-    for (var i = 0; i < count; i++) {
-      _times.add(TimeOfDay(
-          hour: 8 + (count == 1 ? 0 : (i * 12 / (count - 1)).round()),
-          minute: 0));
-    }
+    const defaults = <int, List<int>>{
+      1: [8],
+      2: [8, 20],
+      3: [8, 14, 20],
+      4: [6, 12, 18, 22],
+      5: [6, 10, 14, 18, 22],
+      6: [6, 9, 12, 15, 18, 22],
+      8: [6, 8, 10, 12, 14, 16, 19, 22],
+    };
+    _times
+      ..clear()
+      ..addAll(defaults[count]!.map((h) => TimeOfDay(hour: h, minute: 0)));
+    _amounts.clear();
   }
 
-  void _select(_Routine mode, [int? count]) => setState(() {
-        if (_editing &&
-            mode == _mode &&
-            (count == null || count == _dailyCount)) return;
-        _routineChanged = true;
-        _mode = mode;
-        _error = null;
-        if (count != null) _dailyCount = count;
-        if (mode == _Routine.flexible) {
-          _times.clear();
-        } else {
-          _setCount(mode == _Routine.daily
-              ? _dailyCount
-              : mode == _Routine.precision
-                  ? _precisionCount
-                  : 1);
+  void _select(_Routine mode, [int? count]) {
+    if (mode == _mode && (count == null || count == _dailyCount)) return;
+    setState(() {
+      _routineChanged = true;
+      _mode = mode;
+      _error = null;
+      if (count != null) _dailyCount = count;
+      if (mode == _Routine.flexible) {
+        _times.clear();
+        _amounts.clear();
+      } else {
+        if (mode == _Routine.high && ![4, 5, 6, 8].contains(_precisionCount)) {
+          _precisionCount = 4;
         }
-        if (mode != _Routine.weekdays) {
-          _weekdays.clear();
-          _weekdays.addAll([1, 2, 3, 4, 5, 6, 7]);
+        if (mode == _Routine.periodic) {
+          _weekdays
+            ..clear()
+            ..addAll(_everyDay);
         }
-      });
+        _setCount(switch (mode) {
+          _Routine.daily => _dailyCount,
+          _Routine.high => _precisionCount,
+          _ => 1,
+        });
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     if (!_account.current(ref.watch(authStateProvider).session)) {
       return const Scaffold(
           body: Center(
-              child: Text('Sesi akun berubah. Buka kembali halaman resep.')));
+        child: Text('Sesi akun berubah. Buka kembali halaman obat.'),
+      ));
     }
-    final clinical = _step < 2;
-    final purpleHeader = clinical || _editing;
-    return Theme(
-        data: Theme.of(context).copyWith(
-          textTheme: Theme.of(context)
-              .textTheme
-              .apply(bodyColor: _ink, displayColor: _ink),
-          appBarTheme: const AppBarTheme(
-              titleTextStyle: TextStyle(fontFamily: 'Roboto')),
-          filledButtonTheme: FilledButtonThemeData(
-              style: FilledButton.styleFrom(
-                  textStyle: const TextStyle(fontFamily: 'Roboto'))),
-          outlinedButtonTheme: OutlinedButtonThemeData(
-              style: OutlinedButton.styleFrom(
-                  textStyle: const TextStyle(fontFamily: 'Roboto'))),
-          textButtonTheme: TextButtonThemeData(
-              style: TextButton.styleFrom(
-                  textStyle: const TextStyle(fontFamily: 'Roboto'))),
-          dividerColor: _line,
+    return PopScope(
+      canPop: _step == 0 && !_saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _step == 1) _back();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        appBar: prescriptionAppBar(
+          title: _step == 0 ? 'Detail Obat' : 'Atur Rutinitas',
+          onBack: _saving ? null : _back,
         ),
-        child: PopScope(
-          canPop: _step == 0 && !_saving,
-          onPopInvokedWithResult: (didPop, result) {
-            if (!didPop) _back();
-          },
-          child: Scaffold(
-            backgroundColor: clinical ? Colors.white : _pale,
-            appBar: AppBar(
-              title: Text(
-                  switch (_step) {
-                    0 when _editing => 'Edit Obat',
-                    1 when _editing => 'Edit Rutinitas',
-                    2 when _editing && !widget.personal => 'Edit Pengingat',
-                    2 when _editing => 'Edit Pengingat Obat',
-                    3 when _editing => 'Edit Pengingat Stok',
-                    0 => widget.personal ? 'Tambah Obat' : 'Detail Obat',
-                    1 => 'Atur Rutinitas',
-                    2 when widget.personal => 'Pengingat Obat',
-                    3 when widget.personal => 'Pengingat Isi Ulang Obat',
-                    _ => 'Atur Pengingat',
-                  },
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: purpleHeader ? Colors.white : _ink)),
-              centerTitle: true,
-              toolbarHeight: _step == 0
-                  ? 88
-                  : _step == 1
-                      ? 66
-                      : 60,
-              backgroundColor: purpleHeader ? _purple : Colors.white,
-              foregroundColor: purpleHeader ? Colors.white : _muted,
-              surfaceTintColor: Colors.transparent,
-              elevation: purpleHeader ? 3 : 0,
-              shadowColor: purpleHeader ? Colors.black26 : Colors.transparent,
-              shape: purpleHeader
-                  ? RoundedRectangleBorder(
-                      borderRadius: BorderRadius.vertical(
-                          bottom: Radius.circular(_step == 0 ? 38 : 12)))
-                  : const Border(bottom: BorderSide(color: _line)),
-              leading: IconButton(
-                  tooltip: 'Kembali',
-                  onPressed: _saving ? null : _back,
-                  icon: const Icon(Icons.arrow_back_rounded, size: 24)),
-            ),
-            body: SafeArea(
-                bottom: false,
-                child: LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                          controller: _scroll,
-                          padding: EdgeInsets.fromLTRB(_step == 0 ? 24 : 16, 22,
-                              _step == 0 ? 24 : 16, 24),
-                          child: Align(
-                              alignment: Alignment.topCenter,
-                              child: ConstrainedBox(
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 620),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: switch (_step) {
-                                      0 => _details(),
-                                      1 => _routine(),
-                                      2 => _timing(),
-                                      _ => _refillSettings()
-                                    },
-                                  ))),
-                        ))),
-            bottomNavigationBar: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      _step == 0 ? 24 : 16,
-                      8,
-                      _step == 0 ? 24 : 16,
-                      12 + MediaQuery.viewInsetsOf(context).bottom),
-                  child: Align(
-                      heightFactor: 1,
-                      child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 620),
-                          child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (_error != null)
-                                  Padding(
-                                      padding:
-                                          const EdgeInsets.only(bottom: 12),
-                                      child: Text(_error!,
-                                          style: const TextStyle(
-                                              color: MalvaColors.danger,
-                                              fontWeight: FontWeight.w600))),
-                                Container(
-                                    decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(16),
-                                        boxShadow: [
-                                          BoxShadow(
-                                              color: _purple.withValues(
-                                                  alpha: .18),
-                                              blurRadius: 12,
-                                              offset: const Offset(0, 5))
-                                        ]),
-                                    child: FilledButton(
-                                      key: const Key('rx-next'),
-                                      onPressed: _saving ? null : _next,
-                                      style: FilledButton.styleFrom(
-                                          backgroundColor: _purple,
-                                          foregroundColor: Colors.white,
-                                          minimumSize:
-                                              const Size.fromHeight(56),
-                                          padding: const EdgeInsets.symmetric(
-                                              vertical: 18, horizontal: 12),
-                                          shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(16))),
-                                      child: _saving
-                                          ? const SizedBox(
-                                              width: 20,
-                                              height: 20,
-                                              child: CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: Colors.white))
-                                          : Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                  Flexible(
-                                                      child: Text(
-                                                          switch (_step) {
-                                                            3
-                                                                when widget
-                                                                        .sessionDraft &&
-                                                                    widget.onSaveMedication !=
-                                                                        null =>
-                                                              'Simpan Obat',
-                                                            3 when _editing =>
-                                                              widget.personal
-                                                                  ? 'Simpan perubahan'
-                                                                  : 'Simpan dan Kirim Perubahan',
-                                                            0
-                                                                when widget
-                                                                    .personal =>
-                                                              'Lanjut atur jadwal',
-                                                            2
-                                                                when widget
-                                                                    .personal =>
-                                                              'Lanjut ke pengingat stok',
-                                                            3
-                                                                when widget
-                                                                    .personal =>
-                                                              'Simpan obat',
-                                                            0
-                                                                when _editing &&
-                                                                    !widget
-                                                                        .personal =>
-                                                              'Lanjut Edit Rutinitas',
-                                                            1
-                                                                when _editing &&
-                                                                    !widget
-                                                                        .personal =>
-                                                              'Lanjut Edit Pengingat',
-                                                            2
-                                                                when _editing &&
-                                                                    !widget
-                                                                        .personal =>
-                                                              'Lanjut Edit Pengingat Stok',
-                                                            0 =>
-                                                              'Lanjut Atur Jadwal Resep',
-                                                            1 =>
-                                                              'Lanjutkan Kebiasaan',
-                                                            2 =>
-                                                              'Lanjut Atur Pengingat Stok',
-                                                            _ =>
-                                                              'Simpan dan Kirim Resep'
-                                                          },
-                                                          textAlign:
-                                                              TextAlign.center,
-                                                          style: const TextStyle(
-                                                              fontSize: 16,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700))),
-                                                  const SizedBox(width: 8),
-                                                  const Icon(
-                                                      Icons
-                                                          .arrow_forward_rounded,
-                                                      size: 23)
-                                                ]),
-                                    )),
-                              ]))),
-                )),
+        body: SafeArea(
+          bottom: false,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(19, 21, 19, 24),
+            child: Center(
+                child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _step == 0 ? _details() : _routine(),
+              ),
+            )),
           ),
-        ));
+        ),
+        bottomNavigationBar: PrescriptionFooter(
+          error: _error,
+          busy: _saving,
+          keyForButton: const Key('rx-next'),
+          onPressed: _next,
+          label: _step == 0
+              ? 'Lanjut Atur Rutinitas'
+              : widget.personal
+                  ? 'Simpan Jadwal Obat'
+                  : 'Simpan Obat ke Resep',
+          icon: _step == 0 ? Icons.arrow_forward_rounded : Icons.check_rounded,
+          trailingIcon: _step == 0,
+        ),
+      ),
+    );
   }
 
-  Widget _heading(String text) => Text.rich(
-      TextSpan(children: [
-        TextSpan(text: '$text '),
-        WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: Image.asset('assets/prescription/pill.png',
-                width: 27, height: 27))
-      ]),
-      style: const TextStyle(
-          fontSize: 24,
-          fontWeight: FontWeight.w700,
-          height: 1.15,
-          letterSpacing: -.35));
+  Widget _heading(String text) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(text,
+            style: const TextStyle(
+                color: _ink,
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
+                letterSpacing: -.35)),
+        const SizedBox(height: 6),
+        Image.asset('assets/prescription/pill.png', width: 23, height: 23),
+      ]);
   Widget _label(String text, {double top = 22}) => Padding(
       padding: EdgeInsets.only(top: top, bottom: 10),
       child: Text(text,
@@ -505,83 +349,40 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
             const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       );
   List<Widget> _details() {
-    final patients = {
-      for (final p in widget.links)
-        p.patientId: p.patientDisplayName.isEmpty
-            ? 'Pasien terhubung'
-            : p.patientDisplayName
-    };
-    if (widget.preselectedPatientId.isNotEmpty)
-      patients.putIfAbsent(
-          widget.preselectedPatientId,
-          () => widget.preselectedPatientName.isEmpty
-              ? 'Pasien terpilih'
-              : widget.preselectedPatientName);
     return [
-      _heading(_editing
-          ? 'Detail Obat'
-          : widget.personal
-              ? 'Obat apa yang ingin\nkamu catat?'
-              : 'Obat apa yang ingin\nkamu resepkan?'),
-      if (!widget.personal && !_editing) ...[
-        _label('Pasien'),
-        DropdownButtonFormField<String>(
-            initialValue: _patientId,
-            style: const TextStyle(
-                fontFamily: 'Roboto', fontSize: 16, height: 1.25, color: _ink),
-            isExpanded: true,
-            decoration: _decoration('Pilih pasien'),
-            icon: const Icon(Icons.arrow_drop_down_rounded,
-                color: Color(0xff9ca5b2)),
-            items: [
-              for (final p in patients.entries)
-                DropdownMenuItem(
-                    value: p.key,
-                    child: Text(p.value, overflow: TextOverflow.ellipsis))
-            ],
-            onChanged: widget.lockPatient
-                ? null
-                : (v) => setState(() => _patientId = v)),
-        if (patients.isEmpty)
-          const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('Belum ada pasien terhubung.')),
-      ],
-      _label(widget.personal ? 'Nama obat' : 'Nama Obat'),
+      _heading(widget.personal
+          ? 'Obat apa yang ingin kamu catat?'
+          : 'Obat apa yang ingin kamu resepkan?'),
+      _label('Nama Obat'),
       TextField(
           key: const Key('rx-name'),
           controller: _name,
           style: const TextStyle(fontSize: 16, height: 1.25),
           decoration: _decoration(
-              widget.personal
-                  ? 'Masukkan nama obat'
-                  : 'Contoh: Aripiprazole, Paracetamol',
-              prefix: Padding(
-                  padding: const EdgeInsets.all(15),
-                  child: Image.asset('assets/prescription/capsule.png',
-                      width: 20, height: 20, color: const Color(0xffa0a8b4)))),
+              'Contoh: Quetiapine, Sertraline, Lorazepam...',
+              prefix: const Icon(CupertinoIcons.capsule,
+                  size: 20, color: Color(0xff91a2b2))),
           textCapitalization: TextCapitalization.words),
-      _label(widget.personal ? 'Bentuk obat' : 'Bentuk Obat'),
+      _label('Bentuk Obat'),
       LayoutBuilder(
           builder: (context, c) => Wrap(spacing: 12, runSpacing: 12, children: [
                 for (final form in [
-                  ('Tablet', 'tablet'),
-                  ('Kapsul', 'capsule'),
-                  ('Sirup', 'syrup'),
-                  ('Injeksi', 'injection')
+                  ('Tablet', CupertinoIcons.capsule),
+                  ('Kapsul', CupertinoIcons.capsule),
+                  ('Sirup', Icons.science_outlined),
+                  ('Injeksi', Icons.vaccines_outlined)
                 ])
                   SizedBox(
                       width: (c.maxWidth - 12) / 2,
                       child: OutlinedButton.icon(
                           onPressed: () => setState(() => _form = form.$1),
-                          icon: Image.asset(
-                              'assets/prescription/${form.$2}.png',
-                              width: 21,
-                              height: 21,
-                              fit: BoxFit.contain,
-                              color: _form == form.$1
-                                  ? _purple
-                                  : const Color(0xff717d87)),
+                          icon: Transform.rotate(
+                              angle: form.$1 == 'Kapsul' ? -.7 : 0,
+                              child: Icon(form.$2,
+                                  size: 20,
+                                  color: _form == form.$1
+                                      ? _purple
+                                      : const Color(0xff475564))),
                           label: Text(form.$1),
                           style: OutlinedButton.styleFrom(
                               foregroundColor: _form == form.$1
@@ -605,8 +406,7 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                                   fontSize: 16,
                                   fontWeight: FontWeight.w600))))
               ])),
-      _label(widget.personal ? 'Dosis per penggunaan' : 'Dosis per minum',
-          top: 32),
+      _label('Dosis per minum'),
       Row(children: [
         Expanded(
             flex: 2,
@@ -641,12 +441,9 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                 ],
                 onChanged: (v) => setState(() => _unit = v!)))
       ]),
-      _label(
-          widget.personal
-              ? 'Catatan penggunaan (opsional)'
-              : 'Catatan (opsional)',
-          top: 32),
+      _label('Catatan (opsional)'),
       TextField(
+          key: const Key('rx-notes'),
           controller: _notes,
           style: const TextStyle(fontSize: 15, height: 1.3),
           maxLines: 3,
@@ -654,64 +451,28 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
     ];
   }
 
-  Widget _summary() => Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-          gradient:
-              const LinearGradient(colors: [Color(0xfff3ebf6), Colors.white]),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xffe8dfed)),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x08000000), blurRadius: 3, offset: Offset(0, 2))
-          ]),
+  Widget _summary() => PrescriptionPanel(
+      color: prescriptionBackground,
+      padding: const EdgeInsets.all(13),
       child: Row(children: [
-        SizedBox(
-            width: 48,
-            height: 48,
-            child: IconButton.filledTonal(
-                onPressed: () => _go(0),
-                style: IconButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13))),
-                tooltip: 'Ubah obat',
-                icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                    color: _purple))),
-        const SizedBox(width: 16),
+        const PrescriptionBottle(size: 44),
+        const SizedBox(width: 12),
         Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_name.text,
-              style:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-          const SizedBox(height: 7),
-          Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                  color: const Color(0xffdceeea),
-                  borderRadius: BorderRadius.circular(6)),
-              child: Text(
+            child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_name.text,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w800, fontSize: 16, color: _ink)),
+            const SizedBox(height: 6),
+            PrescriptionTag(
+              label:
                   '${_form.toUpperCase()} • ${_dose.text}${_unit.toUpperCase()}',
-                  style: const TextStyle(
-                      color: Color(0xff3e9c91),
-                      fontSize: 10,
-                      height: 1.15,
-                      fontWeight: FontWeight.w700)))
-        ])),
-        const SizedBox(width: 8),
-        SizedBox(
-            width: 34,
-            height: 34,
-            child: IconButton.outlined(
-                onPressed: () => _go(0),
-                tooltip: 'Edit detail obat',
-                style: IconButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: _line),
-                    padding: EdgeInsets.zero),
-                icon: const Icon(Icons.edit_rounded,
-                    size: 16, color: Color(0xff9aa9b8))))
+              color: const Color(0xff0c604c),
+              background: const Color(0xffcdf7e7),
+            ),
+          ],
+        )),
       ]));
   Widget _frequencyRow(String label, bool selected, VoidCallback tap) =>
       Padding(
@@ -733,7 +494,7 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                             border: Border.all(
                                 color: selected ? _purple : _line,
                                 width: selected ? 1.8 : 1.3),
-                            borderRadius: BorderRadius.circular(40),
+                            borderRadius: BorderRadius.circular(15),
                             boxShadow: selected
                                 ? const [
                                     BoxShadow(
@@ -749,7 +510,10 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                                       fontWeight: FontWeight.w700,
                                       fontSize: 15))),
                           const SizedBox(width: 12),
-                          Icon(selected ? Icons.circle : Icons.circle_outlined,
+                          Icon(
+                              selected
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
                               color:
                                   selected ? _purple : const Color(0xffced7e3),
                               size: 21)
@@ -776,7 +540,7 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                                 color:
                                     selected ? _teal : const Color(0xffedf2f7),
                                 width: selected ? 1.7 : 1.3),
-                            borderRadius: BorderRadius.circular(23)),
+                            borderRadius: BorderRadius.circular(16)),
                         child: Column(children: [
                           Container(
                               width: 38,
@@ -803,12 +567,10 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                           const SizedBox(height: 10),
                           Text(title,
                               textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected
-                                      ? const Color(0xff3c9e8f)
-                                      : _ink)),
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: _ink)),
                           const SizedBox(height: 3),
                           Text(subtitle,
                               textAlign: TextAlign.center,
@@ -819,513 +581,839 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
 
   List<Widget> _routine() => [
         _summary(),
-        const SizedBox(height: 24),
+        const SizedBox(height: 22),
         _heading(widget.personal
-            ? 'Seberapa sering kamu menggunakan obat ini?'
-            : 'Bagaimana rutinitas minum\nobat pasien?'),
-        const SizedBox(height: 24),
+            ? 'Bagaimana rutinitas minum obatmu?'
+            : 'Bagaimana rutinitas minum obat pasien?'),
+        const SizedBox(height: 17),
         for (var n = 1; n <= 3; n++)
           _frequencyRow(
               '${n}x sehari',
               _mode == _Routine.daily && _dailyCount == n,
               () => _select(_Routine.daily, n)),
-        _frequencyRow('Fleksibel', _mode == _Routine.flexible,
+        _frequencyRow('Fleksibel (Bila perlu)', _mode == _Routine.flexible,
             () => _select(_Routine.flexible)),
         const Padding(
-            padding: EdgeInsets.only(top: 18, bottom: 26),
-            child: Row(children: [
-              Expanded(child: Divider(color: _line)),
-              Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('POLA KHUSUS',
-                      style: TextStyle(
-                          fontSize: 11,
-                          color: Color(0xff93a3b8),
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1))),
-              Expanded(child: Divider(color: _line))
-            ])),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _pattern(_Routine.periodic, 'Pola Berkala', 'Tiap X jam/hari',
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Row(children: [
+            Expanded(child: Divider(color: _line)),
+            Padding(
+                padding: EdgeInsets.symmetric(horizontal: 11),
+                child: Text('POLA KHUSUS',
+                    style: TextStyle(
+                        color: _muted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800))),
+            Expanded(child: Divider(color: _line)),
+          ]),
+        ),
+        Row(children: [
+          _pattern(_Routine.periodic, 'Pola Berkala', 'Tiap X waktu',
               CupertinoIcons.hourglass),
-          const SizedBox(width: 12),
-          _pattern(_Routine.precision, 'Jam Presisi', 'Jam spesifik',
+          const SizedBox(width: 9),
+          _pattern(_Routine.high, 'Frekuensi Tinggi', '4x – 8x sehari',
               CupertinoIcons.clock),
-          const SizedBox(width: 12),
-          _pattern(_Routine.weekdays, 'Pilih Hari', 'Hari tertentu',
-              CupertinoIcons.calendar),
         ]),
-        if (_mode == _Routine.periodic)
-          _optionPanel(Column(children: [
-            SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  for (final unit in ['jam', 'hari', 'bulan']) ...[
-                    SizedBox(
-                        width: unit == 'jam'
-                            ? 136
-                            : unit == 'hari'
-                                ? 118
-                                : 148,
-                        child: OutlinedButton(
-                            onPressed: () => setState(() {
-                                  _intervalUnit = unit;
-                                  _interval = unit == 'jam'
-                                      ? 8
-                                      : unit == 'hari'
-                                          ? 2
-                                          : 1;
-                                }),
-                            style: OutlinedButton.styleFrom(
-                                backgroundColor: _intervalUnit == unit
-                                    ? const Color(0xffe2f4f1)
-                                    : Colors.white,
-                                foregroundColor: _intervalUnit == unit
-                                    ? const Color(0xff3b9c90)
-                                    : _muted,
-                                side: BorderSide(
-                                    color: _intervalUnit == unit
-                                        ? const Color(0xffb8dfda)
-                                        : _line),
-                                padding: const EdgeInsets.symmetric(
-                                    vertical: 12, horizontal: 4),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(13))),
-                            child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  if (_intervalUnit == unit) ...[
-                                    const Icon(Icons.check_rounded, size: 16),
-                                    const SizedBox(width: 4)
-                                  ],
-                                  Flexible(
-                                      child: Text('Tiap X $unit',
-                                          style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600)))
-                                ]))),
-                    if (unit != 'bulan') const SizedBox(width: 8)
-                  ]
-                ])),
-            const SizedBox(height: 14),
-            _settingsCard([
-              _setting('Ingatkan setiap', '$_interval $_intervalUnit',
+        if (_mode == _Routine.periodic) ...[
+          const SizedBox(height: 11),
+          PrescriptionPanel(
+            color: prescriptionBackground,
+            padding: const EdgeInsets.all(12),
+            child: Column(children: [
+              SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    for (final unit in const ['jam', 'hari', 'minggu', 'bulan'])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 7),
+                        child: ChoiceChip(
+                          label: Text('Tiap X $unit'),
+                          selected: _intervalUnit == unit,
+                          selectedColor: const Color(0xffe0f6f0),
+                          side: BorderSide(
+                              color: _intervalUnit == unit ? _teal : _line),
+                          onSelected: (_) {
+                            if (_intervalUnit == unit) return;
+                            setState(() {
+                              _routineChanged = true;
+                              _intervalUnit = unit;
+                              _interval = unit == 'jam'
+                                  ? 8
+                                  : unit == 'hari'
+                                      ? 2
+                                      : 1;
+                              if (unit == 'jam' && _times.length > 1) {
+                                _times.removeRange(1, _times.length);
+                                _timingChanged = true;
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                  ])),
+              const SizedBox(height: 9),
+              _choiceRow('Ingatkan setiap', '$_interval $_intervalUnit',
                   () async {
-                final n = await _pickNumber(
-                    'Ingatkan setiap ($_intervalUnit)', _interval,
-                    max: _intervalUnit == 'jam'
-                        ? 168
-                        : _intervalUnit == 'bulan'
-                            ? 12
-                            : 365);
-                if (n != null && mounted) setState(() => _interval = n);
-              })
-            ])
-          ])),
-        if (_mode == _Routine.precision)
-          _optionPanel(_settingsCard([
-            _setting('Jumlah konsumsi', '$_precisionCount kali sehari',
+                final range = switch (_intervalUnit) {
+                  'jam' => (2, 12),
+                  'hari' => (2, 6),
+                  'minggu' => (1, 4),
+                  _ => (1, 6),
+                };
+                final value = await _choose(
+                    _interval,
+                    [for (var i = range.$1; i <= range.$2; i++) i],
+                    (n) => '$n $_intervalUnit');
+                if (value != null && mounted)
+                  setState(() {
+                    _routineChanged = _routineChanged || _interval != value;
+                    _interval = value;
+                  });
+              }),
+            ]),
+          ),
+        ],
+        if (_mode == _Routine.high) ...[
+          const SizedBox(height: 11),
+          PrescriptionPanel(
+            color: prescriptionBackground,
+            padding: const EdgeInsets.all(12),
+            child: _choiceRow('Jumlah konsumsi', '$_precisionCount kali sehari',
                 () async {
-              final n = await _pickNumber(
-                  'Jumlah konsumsi per hari', _precisionCount,
-                  max: 10);
-              if (n != null && mounted)
+              final value = await _choose(
+                  _precisionCount, const [4, 5, 6, 8], (n) => '$n kali sehari');
+              if (value != null && value != _precisionCount && mounted)
                 setState(() {
-                  _precisionCount = n;
-                  _setCount(n);
+                  _precisionCount = value;
+                  _routineChanged = true;
+                  _setCount(value);
                 });
-            })
-          ])),
-        if (_mode == _Routine.weekdays)
-          _optionPanel(Row(children: [
+            }),
+          ),
+        ],
+        if (_usesDays) ...[
+          const SizedBox(height: 17),
+          _consumptionDays(),
+        ],
+        const SizedBox(height: 17),
+        _reminderSummary(),
+      ];
+
+  Widget _choiceRow(String label, String value, VoidCallback onTap) => Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: _line)),
+        child: ListTile(
+          title: Text(label,
+              style: const TextStyle(fontSize: 13, color: prescriptionMuted)),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(value,
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+            const SizedBox(width: 4),
+            const Icon(Icons.keyboard_arrow_down, size: 17),
+          ]),
+          onTap: onTap,
+        ),
+      );
+
+  Future<int?> _choose(
+          int selection, List<int> options, String Function(int) label) =>
+      showDialog<int>(
+          context: context,
+          builder: (dialog) => Dialog(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(3)),
+                backgroundColor: const Color(0xff414141),
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(dialog).height * .65),
+                  child: ListView.separated(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: options.length,
+                    separatorBuilder: (_, index) =>
+                        const Divider(height: 1, color: Color(0xff626262)),
+                    itemBuilder: (context, index) {
+                      final option = options[index];
+                      return ListTile(
+                        minTileHeight: 58,
+                        title: Text(label(option),
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 20)),
+                        trailing: Icon(
+                            option == selection
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            color: option == selection
+                                ? const Color(0xff89d1ca)
+                                : Colors.white70),
+                        selected: option == selection,
+                        onTap: () => Navigator.pop(dialog, option),
+                      );
+                    },
+                  ),
+                ),
+              ));
+
+  Widget _consumptionDays() => PrescriptionPanel(
+        color: prescriptionBackground,
+        padding: const EdgeInsets.all(13),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(CupertinoIcons.calendar, color: _teal, size: 17),
+            const SizedBox(width: 7),
+            const Expanded(
+                child: Text('Hari Konsumsi',
+                    style: TextStyle(fontWeight: FontWeight.w800))),
+            TextButton(
+              onPressed: _weekdays.length == 7
+                  ? null
+                  : () => setState(() {
+                        _weekdays.addAll(_everyDay);
+                        _routineChanged = true;
+                      }),
+              style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero, minimumSize: const Size(0, 43)),
+              child: PrescriptionTag(
+                label: _weekdays.length == 7 ? 'Setiap Hari' : 'Pilih Semua',
+                color: _weekdays.length == 7
+                    ? const Color(0xff247d6c)
+                    : prescriptionMuted,
+                background: _weekdays.length == 7
+                    ? const Color(0xffe4f7f2)
+                    : Colors.white,
+              ),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Row(children: [
             for (var day = 1; day <= 7; day++) ...[
+              if (day > 1) const SizedBox(width: 4),
               Expanded(
                   child: Semantics(
-                      selected: _weekdays.contains(day),
-                      button: true,
-                      child: Material(
-                          color: _weekdays.contains(day) ? _teal : Colors.white,
-                          borderRadius: BorderRadius.circular(11),
-                          child: InkWell(
-                              onTap: () => setState(() {
-                                    if (!_weekdays.add(day))
-                                      _weekdays.remove(day);
-                                  }),
-                              borderRadius: BorderRadius.circular(11),
-                              child: Container(
-                                  constraints:
-                                      const BoxConstraints(minHeight: 50),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                      border: Border.all(
-                                          color: _weekdays.contains(day)
-                                              ? _teal
-                                              : _line),
-                                      borderRadius: BorderRadius.circular(11)),
-                                  child: Text(
-                                      const [
-                                        'Sen',
-                                        'Sel',
-                                        'Rab',
-                                        'Kam',
-                                        'Jum',
-                                        'Sab',
-                                        'Min'
-                                      ][day - 1],
-                                      style: TextStyle(
-                                          fontSize: 10,
-                                          color: _weekdays.contains(day)
-                                              ? Colors.white
-                                              : _muted,
-                                          fontWeight: FontWeight.w600))))))),
-              if (day < 7) const SizedBox(width: 7)
-            ]
-          ])),
-      ];
-
-  Widget _optionPanel(Widget child) => Container(
-      margin: const EdgeInsets.only(top: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-          color: _pale,
-          border: Border.all(color: _line),
-          borderRadius: BorderRadius.circular(24)),
-      child: child);
-  Widget _settingsCard(List<Widget> children) => Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: _line),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x04000000), blurRadius: 2, offset: Offset(0, 1))
+                selected: _weekdays.contains(day),
+                button: true,
+                child: Material(
+                  color: _weekdays.contains(day) ? _teal : Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                      side: BorderSide(
+                          color: _weekdays.contains(day) ? _teal : _line)),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: () => setState(() {
+                      if (!_weekdays.add(day)) _weekdays.remove(day);
+                      _routineChanged = true;
+                      _error = null;
+                    }),
+                    child: SizedBox(
+                        height: 44,
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(_days[day - 1],
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: _weekdays.contains(day)
+                                        ? Colors.white
+                                        : prescriptionMuted)),
+                          ),
+                        )),
+                  ),
+                ),
+              )),
+            ],
           ]),
-      child: Column(children: [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0)
-            const Divider(height: 1, thickness: 1, color: Color(0xfff1f3f6)),
-          children[i]
-        ]
-      ]));
-  Widget _value(String text) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Flexible(
-            child: Text(text,
-                style:
-                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                textAlign: TextAlign.end)),
-        const SizedBox(width: 4),
-        const Icon(Icons.keyboard_arrow_down_rounded,
-            size: 17, color: Color(0xffacb9c8))
-      ]);
-  Widget _setting(String label, String value, VoidCallback tap,
-          {Key? key, bool enabled = true}) =>
-      InkWell(
-          key: key,
-          onTap: enabled ? tap : null,
-          child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              child: Row(children: [
-                Expanded(
-                    child: Text(label,
-                        style: TextStyle(
-                            fontSize: 14,
-                            color:
-                                enabled ? const Color(0xff526173) : _muted))),
-                const SizedBox(width: 12),
-                ConstrainedBox(
-                    constraints: BoxConstraints(
-                        maxWidth: MediaQuery.sizeOf(context).width * .45),
-                    child: _value(value))
-              ])));
-  List<Widget> _reminderHeading(String title) => [
-        Text('${_name.text} $_form',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-                fontSize: 13, color: _muted, fontWeight: FontWeight.w500)),
-        const SizedBox(height: 4),
-        Text(title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-                fontSize: 22,
-                height: 1.2,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -.25)),
-      ];
-  Future<void> _pickDate() async {
-    final now = wibNow();
-    final first = _start.isBefore(now) ? _start : now;
-    final lastYear = _start.year > now.year + 5 ? _start.year : now.year + 5;
-    final date = await showDatePicker(
-        context: context,
-        initialDate: _start,
-        firstDate: wibFromParts(first.year, first.month, first.day),
-        lastDate: wibFromParts(lastYear, 12, 31));
-    if (date != null && mounted)
-      setState(() {
-        _start = wibFromParts(date.year, date.month, date.day);
-        _timingChanged = true;
-      });
+        ]),
+      );
+
+  Widget _reminderSummary() {
+    final times = _times.map(_timeLabel).toList()..sort();
+    final timing = switch (_mode) {
+      _Routine.flexible => 'Fleksibel • tanpa jam minum',
+      _Routine.periodic => '$_frequency • Mulai ${times.join(', ')} WIB',
+      _ => '$_dayLabel • ${times.join(', ')} WIB',
+    };
+    final doses = {
+      for (final time in times) _amounts[time] ?? _units.toDouble()
+    };
+    final amount = doses.length > 1
+        ? 'Bervariasi'
+        : '${medicationAmountLabel(doses.firstOrNull ?? _units)} $_doseUnit';
+    return PrescriptionPanel(
+        padding: const EdgeInsets.all(13),
+        child: Column(children: [
+          Row(children: [
+            const Icon(Icons.circle, color: _purple, size: 8),
+            const SizedBox(width: 6),
+            const Expanded(
+                child: Wrap(
+              spacing: 6,
+              runSpacing: 3,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Pengingat & Stok',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
+                PrescriptionTag(label: 'Otomatis'),
+              ],
+            )),
+            TextButton(
+              onPressed: _customize,
+              style: TextButton.styleFrom(
+                  foregroundColor: prescriptionHeader,
+                  padding: const EdgeInsets.symmetric(horizontal: 5)),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(CupertinoIcons.slider_horizontal_3, size: 15),
+                SizedBox(width: 4),
+                Text('Ubah'),
+              ]),
+            ),
+          ]),
+          PrescriptionPanel(
+            color: prescriptionBackground,
+            padding: const EdgeInsets.all(11),
+            child: Column(children: [
+              _summaryRow(CupertinoIcons.bell, 'Waktu Minum', timing,
+                  PrescriptionTag(label: amount)),
+              const Divider(height: 22, color: _line),
+              _summaryRow(
+                  CupertinoIcons.cube_box,
+                  'Stok & Isi Ulang',
+                  '$_stockLabel $_stockUnit',
+                  PrescriptionTag(
+                      label: _refill
+                          ? 'Ingatkan sisa $_threshold $_stockUnit'
+                          : 'Pengingat nonaktif',
+                      color: const Color(0xff0d725c),
+                      background: const Color(0xffe6fbf3)),
+                  stock: true),
+            ]),
+          ),
+        ]));
   }
 
-  Future<void> _pickTime(int index) async {
-    final time = await showTimePicker(
-        context: context,
-        initialTime: _times[index],
-        builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-            child: child!));
-    if (time != null && mounted)
-      setState(() {
-        _times[index] = time;
-        _timingChanged = true;
-      });
-  }
-
-  Future<void> _pickDose() async {
-    final n = await _pickNumber('Dosis per konsumsi ($_stockUnit)', _units,
-        max: 1000, help: 'Berlaku untuk setiap waktu minum obat ini.');
-    if (n != null && mounted)
-      setState(() {
-        _units = n;
-        _timingChanged = true;
-      });
-  }
-
-  List<Widget> _timing() => [
-        ..._reminderHeading(widget.personal
-            ? 'Kapan kamu ingin diingatkan?'
-            : 'Kapan pasien perlu diingatkan?'),
-        const SizedBox(height: 12),
-        Center(
-            child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                    color: const Color(0xffe5f4f3),
-                    border: Border.all(color: const Color(0xffc6e7e3)),
-                    borderRadius: BorderRadius.circular(8)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(CupertinoIcons.clock,
-                      size: 15, color: Color(0xff45a698)),
-                  const SizedBox(width: 6),
-                  Flexible(
-                      child: Text(_badge,
-                          style: const TextStyle(
-                              color: Color(0xff45a698),
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13)))
-                ]))),
-        const SizedBox(height: 24),
-        _settingsCard([
-          _setting(
-              widget.personal ? 'Tanggal mulai' : 'Mulai tanggal',
-              formatWibDate(_start) == formatWibDate(wibNow())
-                  ? 'Hari ini'
-                  : formatWibDate(_start),
-              _pickDate),
-          if (_times.length == 1 && _mode != _Routine.weekdays) ...[
-            _setting(widget.personal ? 'Jam pengingat' : 'Dimulai pada',
-                _timeLabel(_times.first), () => _pickTime(0),
-                key: const Key('rx-time-0')),
-            _setting(widget.personal ? 'Jumlah per penggunaan' : 'Dosis',
-                '$_units $_stockUnit', _pickDose)
-          ] else
-            for (var i = 0; i < _times.length; i++)
-              Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Row(children: [
+  Widget _summaryRow(
+          IconData icon, String label, String value, PrescriptionTag tag,
+          {bool stock = false}) =>
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  color: stock ? const Color(0xffe6fbf3) : prescriptionTint),
+              child: Icon(icon,
+                  color: stock ? prescriptionGreen : prescriptionHeader,
+                  size: 17)),
+          const SizedBox(width: 9),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                if (stock)
+                  Text(label,
+                      style: const TextStyle(
+                          color: prescriptionMuted, fontSize: 11))
+                else
+                  Row(children: [
                     Expanded(
-                        child: InkWell(
-                            key: Key('rx-time-$i'),
-                            onTap: () => _pickTime(i),
-                            child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 14),
-                                child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _value(_timeLabel(_times[i])))))),
-                    Expanded(
-                        child: InkWell(
-                            onTap: _pickDose,
-                            child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 14),
-                                child: Align(
-                                    alignment: Alignment.centerRight,
-                                    child: _value('$_units $_stockUnit'))))),
-                    if (_mode == _Routine.weekdays && _times.length > 1)
-                      IconButton(
-                          tooltip: 'Hapus waktu ${i + 1}',
-                          onPressed: () => setState(() => _times.removeAt(i)),
-                          icon:
-                              const Icon(Icons.close, size: 17, color: _muted))
-                  ])),
-          if (_mode == _Routine.weekdays && _times.length < 10)
-            Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                    onPressed: () => setState(() {
-                          var hour = _times.length == 1 ? 20 : 8;
-                          while (_times
-                              .any((t) => t.hour == hour && t.minute == 0)) {
-                            hour = (hour + 1) % 24;
-                          }
-                          _times.add(TimeOfDay(hour: hour, minute: 0));
-                        }),
-                    style: TextButton.styleFrom(
-                        foregroundColor: _purple,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 14)),
-                    child: const Text('+ Tambah waktu pengingat',
-                        style: TextStyle(fontSize: 14))))
-        ]),
-      ];
-  List<Widget> _refillSettings() => [
-        ..._reminderHeading(widget.personal
-            ? 'Mau diingatkan untuk isi ulang obatmu?'
-            : 'Apakah perlu pengingat isi ulang obat untuk pasien?'),
-        const SizedBox(height: 24),
-        _settingsCard([
-          Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 12, 2),
-              child: Row(children: [
-                Expanded(
-                    child: Text(
-                        widget.personal ? 'Ingatkan saya' : 'Ingatkan pasien',
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700))),
-                Transform.scale(
-                    scale: .85,
-                    child: Switch(
-                        value: _refill,
-                        activeThumbColor: Colors.white,
-                        activeTrackColor: _teal,
-                        inactiveTrackColor: const Color(0xffd8dfe8),
-                        inactiveThumbColor: Colors.white,
-                        trackOutlineColor:
-                            const WidgetStatePropertyAll(Colors.transparent),
-                        onChanged: (v) => setState(() => _refill = v)))
-              ]))
-        ]),
-        Padding(
-            padding: const EdgeInsets.only(top: 18, bottom: 10),
-            child: Text(
-                widget.personal ? 'Stok obat saat ini' : 'Stok saat ini',
-                style:
-                    const TextStyle(fontSize: 13, height: 1.2, color: _muted))),
-        _settingsCard([
-          _setting(widget.personal ? 'Jumlah yang tersisa' : 'Jumlah',
-              '$_stock $_stockUnit', () async {
-            final n = await _pickNumber('Stok saat ini ($_stockUnit)', _stock,
-                min: _stockOffset < 0 ? -_stockOffset : 0,
-                max: _stockOffset > 0 ? 1000000000 - _stockOffset : 1000000000);
-            if (n != null && mounted) setState(() => _stock = n);
-          }, key: const Key('rx-stock'))
-        ]),
-        Padding(
-            padding: const EdgeInsets.only(top: 18, bottom: 10),
-            child: Text(
-                widget.personal
-                    ? 'Ingatkan saat stok tersisa'
-                    : 'Ingatkan ketika:',
-                style:
-                    const TextStyle(fontSize: 13, height: 1.2, color: _muted))),
-        _settingsCard([
-          _setting('Batas minimum', '$_threshold $_stockUnit', () async {
-            final n = await _pickNumber(
-                'Batas minimum ($_stockUnit)', _threshold,
-                min: 0, max: 1000000000);
-            if (n != null && mounted) setState(() => _threshold = n);
-          }, enabled: _refill)
-        ]),
-      ];
-  Future<int?> _pickNumber(String title, int current,
-      {int min = 1, int max = 1000, String? help}) async {
-    final input = TextEditingController(text: '$current');
-    final form = GlobalKey<FormState>();
-    final result = await showDialog<int>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: Text(title),
-                content: Form(
-                    key: form,
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      if (help != null)
-                        Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            child: Text(help)),
-                      TextFormField(
-                          controller: input,
-                          autofocus: true,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Jumlah'),
-                          validator: (v) {
-                            final n = int.tryParse(v ?? '');
-                            return n == null || n < min || n > max
-                                ? 'Masukkan angka $min–$max.'
-                                : null;
+                        child: Text(label,
+                            style: const TextStyle(
+                                color: prescriptionMuted, fontSize: 11))),
+                    Flexible(child: tag),
+                  ]),
+                const SizedBox(height: 4),
+                Text(value,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w800)),
+              ])),
+          if (stock) ...[const SizedBox(width: 6), Flexible(child: tag)],
+        ],
+      );
+
+  Future<void> _customize() async {
+    final times = [..._times]
+      ..sort((a, b) => _timeLabel(a).compareTo(_timeLabel(b)));
+    final amounts = [
+      for (final time in times) _amounts[_timeLabel(time)] ?? _units.toDouble()
+    ];
+    var stock = _stock, threshold = _threshold;
+    var halfUsed = _stockHalfUsed;
+    String? error;
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      barrierColor: const Color(0x880d1727),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(29))),
+      builder: (sheet) => StatefulBuilder(
+          builder: (context, refresh) => SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                      bottom: MediaQuery.viewInsetsOf(context).bottom),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(19, 16, 19, 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: [
+                          const Expanded(
+                              child: Text('Sesuaikan Jam & Stok',
+                                  style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800))),
+                          IconButton.filledTonal(
+                              tooltip: 'Tutup',
+                              onPressed: () => Navigator.pop(sheet),
+                              icon: const Icon(Icons.close)),
+                        ]),
+                        if (_mode != _Routine.flexible) ...[
+                          const SizedBox(height: 6),
+                          Row(children: [
+                            const Expanded(
+                                child: Text('WAKTU & TAKARAN',
+                                    style: TextStyle(
+                                        color: prescriptionMuted,
+                                        fontWeight: FontWeight.w800))),
+                            TextButton.icon(
+                              onPressed: times.length >= 8 ||
+                                      (_mode == _Routine.periodic &&
+                                          _intervalUnit == 'jam' &&
+                                          times.isNotEmpty)
+                                  ? null
+                                  : () => refresh(() {
+                                        final used =
+                                            times.map(_timeLabel).toSet();
+                                        final hour = List.generate(
+                                                24, (hour) => (hour + 8) % 24)
+                                            .firstWhere((hour) => !used
+                                                .contains(_timeLabel(TimeOfDay(
+                                                    hour: hour, minute: 0))));
+                                        times.add(
+                                            TimeOfDay(hour: hour, minute: 0));
+                                        amounts.add(_units.toDouble());
+                                        error = null;
+                                      }),
+                              style: TextButton.styleFrom(
+                                  foregroundColor: prescriptionHeader),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Tambah Jam'),
+                            ),
+                          ]),
+                          PrescriptionPanel(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Column(children: [
+                              for (var i = 0; i < times.length; i++) ...[
+                                if (i > 0)
+                                  const Divider(height: 1, color: _line),
+                                Row(children: [
+                                  const SizedBox(width: 6),
+                                  const Icon(CupertinoIcons.clock,
+                                      color: prescriptionHeader, size: 16),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                      child: _sheetField(_timeLabel(times[i]),
+                                          Icons.expand_more, () async {
+                                    final value = await showTimePicker(
+                                      context: context,
+                                      initialTime: times[i],
+                                      helpText: 'Jam minum (WIB)',
+                                      builder: (context, child) => MediaQuery(
+                                        data: MediaQuery.of(context).copyWith(
+                                            alwaysUse24HourFormat: true),
+                                        child: child!,
+                                      ),
+                                    );
+                                    if (value != null && context.mounted)
+                                      refresh(() {
+                                        times[i] = value;
+                                        error = null;
+                                      });
+                                  })),
+                                  const Spacer(),
+                                  Flexible(
+                                      child: _sheetField(
+                                          '${medicationAmountLabel(amounts[i])} $_doseUnit',
+                                          Icons.edit_outlined, () async {
+                                    final value = await _pickNumber(
+                                        'Takaran minum ($_doseUnit)',
+                                        amounts[i],
+                                        help:
+                                            'Jadwal pukul ${_timeLabel(times[i])} WIB',
+                                        unit: _doseUnit,
+                                        icon: CupertinoIcons.capsule,
+                                        min: .5,
+                                        step: .5,
+                                        max: 1000);
+                                    if (value != null && context.mounted)
+                                      refresh(() => amounts[i] = value);
+                                  }, tinted: true)),
+                                  IconButton(
+                                      tooltip:
+                                          'Hapus jam ${_timeLabel(times[i])}',
+                                      color: const Color(0xff8899ac),
+                                      onPressed: () => refresh(() {
+                                            times.removeAt(i);
+                                            amounts.removeAt(i);
+                                            error = null;
+                                          }),
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 18)),
+                                ]),
+                              ],
+                            ]),
+                          ),
+                        ],
+                        const SizedBox(height: 17),
+                        Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                    const Text('STOK SAAT INI',
+                                        style: TextStyle(
+                                            color: prescriptionMuted,
+                                            fontWeight: FontWeight.w800)),
+                                    _sheetField(
+                                        '${medicationAmountLabel(halfUsed && stock > 0 ? stock - .5 : stock)} $_stockUnit',
+                                        Icons.edit_outlined, () async {
+                                      final value = await _pickNumber(
+                                          'Stok saat ini ($_stockUnit)',
+                                          stock.toDouble(),
+                                          help:
+                                              'Total obat yang tersedia saat ini',
+                                          unit: _stockUnit,
+                                          icon: CupertinoIcons.cube_box);
+                                      if (value != null && context.mounted) {
+                                        refresh(() {
+                                          stock = value.toInt();
+                                          halfUsed = false;
+                                        });
+                                      }
+                                    }),
+                                  ])),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                    const Text('BATAS MINIMUM',
+                                        style: TextStyle(
+                                            color: prescriptionMuted,
+                                            fontWeight: FontWeight.w800)),
+                                    _sheetField('$threshold $_stockUnit',
+                                        Icons.edit_outlined, () async {
+                                      final value = await _pickNumber(
+                                          'Batas minimum ($_stockUnit)',
+                                          threshold.toDouble(),
+                                          help:
+                                              'Ingatkan isi ulang saat stok tersisa',
+                                          unit: _stockUnit,
+                                          icon: CupertinoIcons.bell,
+                                          alert: true);
+                                      if (value != null && context.mounted)
+                                        refresh(
+                                            () => threshold = value.toInt());
+                                    }),
+                                  ])),
+                            ]),
+                        if (error != null)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(error!,
+                                  style: const TextStyle(
+                                      color: MalvaColors.danger))),
+                        const SizedBox(height: 13),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: _purple,
+                              minimumSize: const Size(0, 46),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15))),
+                          onPressed: () {
+                            final unchangedCount =
+                                times.length == _times.length;
+                            final message = _mode == _Routine.flexible
+                                ? null
+                                : times.isEmpty
+                                    ? 'Tambahkan minimal satu jam minum.'
+                                    : times.map(_timeLabel).toSet().length !=
+                                            times.length
+                                        ? 'Jam minum obat tidak boleh sama.'
+                                        : _usesDays &&
+                                                !unchangedCount &&
+                                                ![1, 2, 3, 4, 5, 6, 8]
+                                                    .contains(times.length)
+                                            ? 'Pilih 1, 2, 3, 4, 5, 6, atau 8 jam minum.'
+                                            : null;
+                            if (message != null) {
+                              refresh(() => error = message);
+                              return;
+                            }
+                            Navigator.pop(sheet, true);
                           },
-                          onFieldSubmitted: (_) {
-                            if (form.currentState!.validate())
-                              Navigator.pop(context, int.parse(input.text));
-                          })
-                    ])),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Batal')),
-                  FilledButton(
-                      onPressed: () {
-                        if (form.currentState!.validate())
-                          Navigator.pop(context, int.parse(input.text));
-                      },
-                      child: const Text('Simpan'))
-                ]));
-    // The closing route animates with its text field after the result completes.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    input.dispose();
+                          child: const Text('Terapkan Perubahan',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )),
+    );
+    if (applied != true || !mounted) return;
+    setState(() {
+      final labels = times.map(_timeLabel).toList()..sort();
+      final previous = _times.map(_timeLabel).toList()..sort();
+      _timingChanged = _timingChanged || labels.join(',') != previous.join(',');
+      _times
+        ..clear()
+        ..addAll(times);
+      _amounts
+        ..clear()
+        ..addEntries([
+          for (var i = 0; i < times.length; i++)
+            if (amounts[i] != _units)
+              MapEntry(_timeLabel(times[i]), amounts[i]),
+        ]);
+      _stock = stock;
+      _stockHalfUsed = halfUsed;
+      if (_threshold != threshold) _refill = true;
+      _threshold = threshold;
+      if (_usesDays) {
+        if (_times.length <= 3) {
+          _mode = _Routine.daily;
+          _dailyCount = _times.length;
+        } else {
+          _mode = _Routine.high;
+          _precisionCount = _times.length;
+        }
+      }
+    });
+  }
+
+  Widget _sheetField(String label, IconData icon, VoidCallback onTap,
+          {bool tinted = false}) =>
+      OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          backgroundColor: tinted ? prescriptionTint : prescriptionBackground,
+          side: BorderSide(color: tinted ? const Color(0xffd7bedc) : _line),
+          minimumSize: const Size(0, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        ),
+        child: Row(children: [
+          Expanded(
+              child: Text(label,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: tinted ? prescriptionHeader : _ink))),
+          Icon(icon, size: 15, color: prescriptionHeader),
+        ]),
+      );
+
+  Future<double?> _pickNumber(
+    String title,
+    double value, {
+    required String help,
+    required String unit,
+    required IconData icon,
+    bool alert = false,
+    double min = 0,
+    double step = 1,
+    double max = 999,
+  }) async {
+    final controller =
+        TextEditingController(text: medicationAmountLabel(value));
+    final form = GlobalKey<FormState>();
+    double? parsed() =>
+        double.tryParse(controller.text.trim().replaceAll(',', '.'));
+    final result = await showDialog<double>(
+      context: context,
+      barrierColor: const Color(0x99222d40),
+      builder: (dialog) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+        child: Dialog(
+          backgroundColor: Colors.white,
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 25, vertical: 16),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 355),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(19),
+              child: Form(
+                  key: form,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                  color: alert
+                                      ? const Color(0xfffdf7e4)
+                                      : prescriptionTint,
+                                  borderRadius: BorderRadius.circular(15)),
+                              child: Icon(icon,
+                                  size: 21,
+                                  color: alert
+                                      ? const Color(0xffb96e15)
+                                      : prescriptionHeader)),
+                          const SizedBox(width: 11),
+                          Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                Text(title,
+                                    style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w800)),
+                                Text(help,
+                                    style: const TextStyle(
+                                        color: prescriptionMuted,
+                                        fontSize: 12)),
+                              ])),
+                          IconButton(
+                              tooltip: 'Tutup',
+                              onPressed: () => Navigator.pop(dialog),
+                              color: prescriptionMuted,
+                              icon: const Icon(Icons.close, size: 19)),
+                        ]),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                          color: const Color(0xfffaf6fb),
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(color: _purple, width: 1.8)),
+                      child: Column(children: [
+                        Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text('JUMLAH',
+                                  style: TextStyle(
+                                      color: prescriptionHeader,
+                                      fontWeight: FontWeight.w800)),
+                              Text(unit,
+                                  style: const TextStyle(
+                                      color: prescriptionMuted)),
+                            ]),
+                        const SizedBox(height: 6),
+                        Row(children: [
+                          for (final delta in [-step, step]) ...[
+                            if (delta > 0)
+                              Expanded(
+                                  child: TextFormField(
+                                controller: controller,
+                                textAlign: TextAlign.center,
+                                keyboardType: TextInputType.numberWithOptions(
+                                    decimal: step < 1),
+                                decoration: const InputDecoration(
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    hintText: 'Jumlah'),
+                                style: const TextStyle(
+                                    fontSize: 22, fontWeight: FontWeight.w800),
+                                validator: (_) {
+                                  final n = parsed();
+                                  return n != null &&
+                                          n >= min &&
+                                          n <= max &&
+                                          n % step == 0
+                                      ? null
+                                      : 'Jumlah tidak valid';
+                                },
+                              )),
+                            IconButton.outlined(
+                              tooltip: delta < 0
+                                  ? 'Kurangi jumlah'
+                                  : 'Tambah jumlah',
+                              onPressed: () => controller.text =
+                                  medicationAmountLabel(
+                                      ((parsed() ?? value) + delta)
+                                          .clamp(min, max)),
+                              icon: Icon(delta < 0 ? Icons.remove : Icons.add,
+                                  size: 19),
+                            ),
+                          ],
+                        ]),
+                      ]),
+                    ),
+                    const SizedBox(height: 17),
+                    Row(children: [
+                      Expanded(
+                          child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: prescriptionTint,
+                                  foregroundColor: prescriptionHeader),
+                              onPressed: () => Navigator.pop(dialog),
+                              child: const Text('Batal'))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: _purple),
+                              onPressed: () {
+                                if (form.currentState!.validate())
+                                  Navigator.pop(dialog, parsed());
+                              },
+                              child: const Text('Simpan'))),
+                    ]),
+                  ])),
+            ),
+          ),
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 220));
+    controller.dispose();
     return result;
   }
 
   void _next() {
-    if (_step == 0) {
-      final dose = double.tryParse(_dose.text.replaceAll(',', '.'));
-      final error = !widget.personal &&
-              !_editing &&
-              (_patientId == null || _patientId!.isEmpty)
-          ? 'Pilih pasien terlebih dahulu.'
-          : _name.text.trim().isEmpty
-              ? 'Nama obat tidak boleh kosong.'
-              : !_doseUnchanged && (dose == null || !dose.isFinite || dose <= 0)
-                  ? 'Dosis harus lebih dari 0.'
-                  : null;
-      if (error != null) {
-        setState(() => _error = error);
-        return;
-      }
-      _go(1);
-      return;
-    }
     if (_step == 1) {
-      if (_mode == _Routine.weekdays && _weekdays.isEmpty) {
+      if (_usesDays && _weekdays.isEmpty) {
         setState(() => _error = 'Pilih minimal satu hari.');
         return;
       }
-      _go(_mode == _Routine.flexible ? 3 : 2);
+      _submit();
       return;
     }
-    if (_step == 2) {
-      if (_times.map(_timeLabel).toSet().length != _times.length) {
-        setState(() => _error = 'Jam minum obat tidak boleh sama.');
-        return;
-      }
-      _go(3);
-      return;
+    final dose = double.tryParse(_dose.text.replaceAll(',', '.'));
+    final error = !widget.personal &&
+            !_editing &&
+            widget.prescription == null &&
+            (_patientId == null || _patientId!.isEmpty)
+        ? 'Pilih pasien di draf resep terlebih dahulu.'
+        : _name.text.trim().isEmpty
+            ? 'Nama obat tidak boleh kosong.'
+            : !_doseUnchanged &&
+                    (dose == null || !dose.isFinite || dose <= 0 || dose > 1e9)
+                ? 'Dosis harus lebih dari 0 dan tidak melebihi 1 miliar.'
+                : null;
+    if (error == null) {
+      _go(1);
+    } else {
+      setState(() => _error = error);
     }
-    _submit();
   }
 
   bool get _doseUnchanged =>
@@ -1346,7 +1434,9 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
         times.join(',') == originalSchedule.times.join(',');
     final schedule = MedicationSchedule(
       times: times,
-      weekdays: _weekdays.toList()..sort(),
+      weekdays: _usesDays || (!_routineChanged && originalSchedule != null)
+          ? (_weekdays.toList()..sort())
+          : _everyDay,
       startAt: unchangedTiming
           ? originalSchedule.startAt
           : wibFromParts(
@@ -1357,8 +1447,13 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
               first == null ? 0 : int.parse(first[1])),
       intervalHours:
           _mode == _Routine.periodic && _intervalUnit == 'jam' ? _interval : 0,
-      intervalDays:
-          _mode == _Routine.periodic && _intervalUnit == 'hari' ? _interval : 0,
+      intervalDays: _mode != _Routine.periodic
+          ? 0
+          : switch (_intervalUnit) {
+              'hari' => _interval,
+              'minggu' => _interval * 7,
+              _ => 0,
+            },
       intervalMonths: _mode == _Routine.periodic && _intervalUnit == 'bulan'
           ? _interval
           : 0,
@@ -1366,7 +1461,18 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
       refillEnabled: _refill,
       relationToMeal: _meal,
       instructions: _notes.text.trim(),
-      additional: originalSchedule?.additional ?? const {},
+      additional: {
+        ...?originalSchedule?.additional,
+        if (_amounts.isNotEmpty ||
+            originalSchedule?.usesDoseAmounts == true ||
+            _form == 'Sirup')
+          'dose_amounts': {
+            for (final time in times)
+              if (_amounts.containsKey(time)) time: _amounts[time]
+          },
+      }
+        ..remove('stock_half_used')
+        ..addAll(_stockHalfUsed ? {'stock_half_used': true} : const {}),
     );
     final initialMedication = widget.initialMedication;
     final item = _item;
@@ -1428,7 +1534,8 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
     }
     final api = widget.apiClient;
     final token = _session?.accessToken;
-    if (api == null || token == null || token.isEmpty) {
+    if (!widget.sessionDraft &&
+        (api == null || token == null || token.isEmpty)) {
       setState(() => _error = 'Hubungkan ke server untuk menerbitkan resep.');
       return;
     }
@@ -1441,6 +1548,7 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
       final legacy = item != null &&
           item.schedule == null &&
           !_routineChanged &&
+          !_timingChanged &&
           _refill &&
           _notes.text.trim().isEmpty;
       final updated = BackendEPrescriptionItem(
@@ -1450,7 +1558,9 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
           dosage: dosage,
           form: _form,
           unit: legacy && _doseUnchanged ? item.unit : _unit,
-          frequency: legacy ? item.frequency : _frequency,
+          frequency: item != null && !_routineChanged && !_timingChanged
+              ? item.frequency
+              : _frequency,
           days: item?.days ?? 30,
           unitsPerDay: legacy
               ? item.unitsPerDay
@@ -1479,20 +1589,22 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
         return;
       }
       if (rx != null) {
-        await api.updateEPrescription(
-            accessToken: token,
+        await api!.updateEPrescription(
+            accessToken: token!,
             prescriptionId: rx.id,
             patientId: rx.patientId,
             status: rx.status == 'draft' ? 'draft' : 'issued',
             notes: rx.notes,
             instructions: rx.instructions,
             diagnosis: rx.diagnosis,
-            items: [...rx.items]..[widget.itemIndex] = updated);
+            items: widget.itemIndex < 0
+                ? [...rx.items, updated]
+                : ([...rx.items]..[widget.itemIndex] = updated));
         if (mounted && _session != null) Navigator.pop(context, true);
         return;
       }
-      final issued = await api.createEPrescription(
-          accessToken: token,
+      final issued = await api!.createEPrescription(
+          accessToken: token!,
           patientId: _patientId!,
           status: 'issued',
           instructions: _notes.text.trim(),

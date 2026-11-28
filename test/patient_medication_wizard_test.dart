@@ -52,20 +52,14 @@ void main() {
     ));
     await tester.tap(find.text('Buka'));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Obat'), findsOneWidget);
+    expect(find.text('Detail Obat'), findsOneWidget);
     expect(find.text('Obat tersimpan'), findsOneWidget);
     expect(find.text('Catatan tersimpan'), findsOneWidget);
-    for (final title in [
-      'Edit Rutinitas',
-      'Edit Pengingat Obat',
-      'Edit Pengingat Stok',
-    ]) {
-      await tester.tap(find.byKey(const Key('rx-next')));
-      await tester.pumpAndSettle();
-      expect(find.text(title), findsOneWidget);
-    }
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-    await tester.tap(find.text('Simpan perubahan'));
+    await tester.tap(find.byKey(const Key('rx-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Atur Rutinitas'), findsOneWidget);
+    expect(find.text('Pengingat nonaktif'), findsOneWidget);
+    await tester.tap(find.text('Simpan Jadwal Obat'));
     await tester.pumpAndSettle();
     expect(saved?.id, original.id);
     expect(saved?.source, original.source);
@@ -102,30 +96,24 @@ void main() {
     ));
     await tester.tap(find.text('Buka'));
     await tester.pumpAndSettle();
-    expect(find.text('Tambah Obat'), findsOneWidget);
+    expect(find.text('Detail Obat'), findsOneWidget);
     expect(find.text('Pilih pasien'), findsNothing);
     await tester.enterText(find.byKey(const Key('rx-name')), 'Aripi');
     await tester.enterText(find.byKey(const Key('rx-dose')), '5');
-    await tester.tap(find.text('Lanjut atur jadwal'));
+    await tester.tap(find.text('Lanjut Atur Rutinitas'));
     await tester.pumpAndSettle();
-    for (final label in ['Pola Berkala', 'Jam Presisi', 'Pilih Hari']) {
-      final option = find.text(label);
-      await tester.ensureVisible(option);
-      await tester.tap(option);
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text('Lanjutkan Kebiasaan'));
+    final option = find.text('Hari Konsumsi');
+    await tester.ensureVisible(option);
     await tester.pumpAndSettle();
-    expect(find.text('Pengingat Obat'), findsOneWidget);
-    await tester.tap(find.text('Lanjut ke pengingat stok'));
+    await tester.tap(find.text('Rab'));
     await tester.pumpAndSettle();
-    expect(find.text('Pengingat Isi Ulang Obat'), findsOneWidget);
-    await tester.tap(find.byType(Switch));
-    await tester.tap(find.text('Simpan obat'));
+    expect(find.text('Pilih Semua'), findsOneWidget);
+    await tester.tap(find.text('Simpan Jadwal Obat'));
     await tester.pumpAndSettle();
+    expect(saved?.schedule?.weekdays, [1, 2, 4, 5, 6, 7]);
     expect(saved?.name, 'Aripi');
     expect(saved?.dosage, '5 mg');
     expect(saved?.schedule?.times, ['08:00']);
-    expect(saved?.schedule?.refillEnabled, isFalse);
+    expect(saved?.schedule?.refillEnabled, isTrue);
   });
 }

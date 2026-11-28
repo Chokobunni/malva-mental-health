@@ -14,7 +14,7 @@ Aktivitas interaksi disimpan melalui port SecureStore dengan kunci akun, antrean
 
 Gambar dinormalisasi PNG melalui `dart:ui`; pilihan kamera/galeri melewati `FilePickerPort`. Handler menyimpan gambar valid bernama acak dalam sibling `UploadDir + "-diary-private"`, di luar mount publik. GET memeriksa pemilik atau relasi, consent dan referensi pada diary yang dibagikan. Klien hanya mengirim kredensial ke origin API dan path media yang sah. Unggahan draft yang ditinggalkan belum memiliki garbage collection.
 
-Store obat memproyeksikan consumed history lengkap ke `lastTakenAt`, menjaga cache dan timestamp intent offline. `CreateMedicationLog` mengambil row lock obat aktif milik pasien, mencari taken/partial dalam jendela simetris kurang dari 24 jam, lalu mengembalikan dosis yang sudah ada atau memasukkan dosis dan mengurangi stok secara atomik. Klien menyelaraskan timestamp/status respons dan selalu memuat stok server. Respons dan rute editor/kanvas milik generasi akun lama diabaikan, termasuk A→B→A.
+Store obat memproyeksikan riwayat konsumsi ke `lastTakenAt` dan menjaga timestamp intent offline. `CreateMedicationLog` mengunci baris obat aktif milik pasien, menentukan slot dari jadwal WIB, lalu mengembalikan dosis untuk pengiriman ulang atau memasukkan log dan mengurangi stok secara atomik. Takaran per jam dan setengah unit stok memakai metadata jadwal di kolom JSON yang sudah ada. Klien menyelaraskan konfirmasi dengan stok server dan mengabaikan respons dari generasi akun lama.
 
 ### Entitlement ulasan — 9 November 2026
 

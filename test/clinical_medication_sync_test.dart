@@ -82,7 +82,7 @@ void main() {
                   'alert_below': 3,
                   'source': 'prescription',
                   'schedule': {
-                    'times': ['08:00', '20:00'],
+                    'times': ['00:00', '20:00'],
                     'weekdays': [1, 2, 3, 4, 5, 6, 7],
                     'start_at': '2026-11-10T08:00:00+07:00',
                     'units_per_dose': 2,
@@ -94,7 +94,7 @@ void main() {
             200)));
     await store.loadMedications(api, 't1');
     expect(store.state.medications.single.reminders.map((r) => r.label),
-        ['08:00', '20:00']);
+        ['00:00', '20:00']);
     store.takeMedication('m1');
     expect(store.state.medications.single.currentStock, 3);
     expect(store.state.medications.single.needsRefill, isTrue);

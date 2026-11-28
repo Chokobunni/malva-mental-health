@@ -22,7 +22,7 @@ import '../widgets/malva_components.dart';
 import '../widgets/therapy_library.dart';
 import '../widgets/shared_record_detail.dart';
 import 'chat_screen.dart';
-import 'portal/prescription_wizard_screen.dart';
+import 'portal/e_prescription_screen.dart';
 import 'assessment_history_screen.dart';
 
 // ============================================================
@@ -1016,7 +1016,7 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
 
   Future<void> _openPrescribeMedication(BuildContext context) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => EPrescriptionFormScreen(
+      builder: (_) => EPrescriptionDraftScreen(
         session: widget.session,
         apiClient: _api,
         preselectedPatientId: widget.patientId,

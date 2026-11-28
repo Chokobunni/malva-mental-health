@@ -101,14 +101,13 @@ void main() {
       expect(find.text('Belum diatur'), findsOneWidget);
       final card = find.ancestor(
           of: find.text('Obat resep tanpa pengingat'),
-          matching: find.byType(Card));
+          matching: find.byKey(const ValueKey('medication-card')));
       final take =
           find.descendant(of: card, matching: find.text('Minum Sekarang'));
       await tester.ensureVisible(take);
       await tester.pumpAndSettle();
       await tester.tap(take);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sudah diminum'));
       await tester.pumpAndSettle();
       expect(logged, isTrue);
       expect(tester.takeException(), isNull);
@@ -119,14 +118,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(edit);
       await tester.pumpAndSettle();
-      expect(find.text('Edit Obat'), findsOneWidget);
+      expect(find.text('Detail Obat'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Lanjut atur jadwal'));
+      await tester.tap(find.text('Lanjut Atur Rutinitas'));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Rutinitas'), findsOneWidget);
-      await tester.tap(find.text('Lanjutkan Kebiasaan'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Simpan perubahan'));
+      expect(find.text('Atur Rutinitas'), findsOneWidget);
+      await tester.tap(find.text('Simpan Jadwal Obat'));
       await tester.pumpAndSettle();
       expect(saved?['reminder_time'], '');
       expect(tester.takeException(), isNull);

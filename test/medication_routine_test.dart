@@ -48,7 +48,7 @@ void main() {
       'units_per_dose': 1,
     });
     expect(routine.toJson()['interval_months'], 1);
-    expect(routine.label, 'Setiap 1 bulan');
+    expect(routine.label, 'Setiap 1 bulan • 08:00 WIB');
     expect(
         MedicationReminderService.routineOccurrences(routine,
                 now: wibFromParts(2027, 1, 31, 9), limit: 3)
