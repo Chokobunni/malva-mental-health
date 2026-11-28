@@ -9,6 +9,7 @@ import '../services/malva_api_client.dart';
 import '../services/client_intent_id.dart';
 import '../professional_role.dart';
 import 'goals/goal_editor.dart';
+import 'goals/goal_reference_widgets.dart';
 import 'portal/prescription_wizard_screen.dart';
 import '../time/wib.dart';
 import '../widgets/friendly_error.dart';
@@ -421,10 +422,12 @@ class _ProfessionalSessionNotesScreenState
                           );
                     if (!mounted || !_isOwner(ref.read(currentSessionProvider)))
                       return false;
-                    setState(() => _patientGoals = [
-                          ..._patientGoals.where((item) => item.id != goal.id),
-                          goal,
-                        ]);
+                    setState(() => _patientGoals = existing == null
+                        ? [..._patientGoals, goal]
+                        : [
+                            for (final item in _patientGoals)
+                              item.id == goal.id ? goal : item
+                          ]);
                     if (existing == null) {
                       _append(6, _goalLine(goal));
                     } else {
@@ -439,6 +442,160 @@ class _ProfessionalSessionNotesScreenState
                     return true;
                   },
                 )));
+  }
+
+  Future<void> _deleteGoal(BackendGoal goal) async {
+    if (_busy || !widget.session.canManageNoteResources) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hapus target?'),
+        content:
+            Text('“${goal.title}” akan dihapus dari daftar target pasien.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        confirmed != true ||
+        !widget.session.canManageNoteResources) {
+      return;
+    }
+    final owner = ref.read(currentSessionProvider);
+    final api = widget.apiClient ?? ref.read(apiClientProvider);
+    final token = owner?.accessToken ?? widget.accessToken;
+    if (!_isOwner(owner) || api == null || token == null || token.isEmpty)
+      return;
+    setState(() => _busy = true);
+    try {
+      await api.deleteGoal(
+        accessToken: token,
+        goalId: goal.id,
+        sessionId: widget.session.id,
+        patientId: widget.session.patientId,
+      );
+      if (!mounted || !_isOwner(ref.read(currentSessionProvider))) return;
+      setState(() {
+        _patientGoals.removeWhere((item) => item.id == goal.id);
+        _fields[6].text = _fields[6]
+            .text
+            .split('\n\n')
+            .where((line) => line != _goalLine(goal))
+            .join('\n\n');
+      });
+    } catch (error) {
+      if (mounted && _isOwner(ref.read(currentSessionProvider))) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(friendlyErrorMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _sessionGoal(BackendGoal goal) {
+    final details = goal.details;
+    final method = details?.method ?? 'yes_no';
+    final patient = goal.createdByRole == 'patient';
+    final (textColor, tint) = switch (method) {
+      'numeric' => (const Color(0xff8b6419), const Color(0xfffff3c9)),
+      'checklist' => (const Color(0xff8c3166), const Color(0xfff6e0ec)),
+      _ => (const Color(0xff6b378b), const Color(0xffede0f5)),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: GoalSurface(
+        color: patient ? const Color(0xfff5f9f7) : const Color(0xfff5f2f9),
+        radius: 18,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+                child: Wrap(spacing: 5, runSpacing: 5, children: [
+              GoalPill(goalMethodLabel(method).toUpperCase(),
+                  icon: goalMethodIcon(method),
+                  color: textColor,
+                  background: tint),
+              if (goal.createdByRole != null)
+                GoalSourcePill(goal.createdByRole),
+              if (details != null && details.time.isNotEmpty)
+                GoalPill(details.time.replaceAll(':', '.'),
+                    icon: Icons.notifications_none, background: Colors.white),
+              if (goal.streakDays > 0)
+                GoalPill('${goal.streakDays} hari',
+                    icon: Icons.local_fire_department_outlined,
+                    color: textColor,
+                    background: tint),
+            ])),
+            IconButton(
+              tooltip: 'Edit target',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              onPressed: _busy ? null : () => _addGoal(goal),
+            ),
+            IconButton(
+              tooltip: 'Hapus target',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.delete_outline, size: 18),
+              onPressed: _busy ? null : () => _deleteGoal(goal),
+            ),
+          ]),
+          const SizedBox(height: 7),
+          Text(goal.title,
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(details?.scheduleLabel ?? '${goal.targetPerWeek}x/minggu',
+              style: const TextStyle(color: Color(0xff657181))),
+          if (goal.doneToday == true)
+            const Text('Selesai hari ini',
+                style: TextStyle(color: Color(0xff187659))),
+          if (details != null &&
+              (details.note.isNotEmpty || details.steps.isNotEmpty)) ...[
+            const SizedBox(height: 10),
+            GoalSurface(
+              padding: const EdgeInsets.all(11),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (details.steps.isNotEmpty)
+                      Text(
+                          method == 'checklist'
+                              ? 'Daftar Langkah'
+                              : 'Rincian Aktivitas',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                    for (final step in details.steps)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(children: [
+                          Icon(
+                            method == 'checklist'
+                                ? goal.todayCompletedStepIds.contains(step.id)
+                                    ? Icons.check_box_outlined
+                                    : Icons.check_box_outline_blank
+                                : Icons.circle,
+                            color: _notesPurple,
+                            size: method == 'checklist' ? 17 : 7,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(step.label)),
+                        ]),
+                      ),
+                    if (details.note.isNotEmpty) Text(details.note),
+                  ]),
+            ),
+          ],
+        ]),
+      ),
+    );
   }
 
   Future<void> _editMedication(BackendMedication medication) async {
@@ -509,7 +666,7 @@ class _ProfessionalSessionNotesScreenState
         ));
   }
 
-  Future<void> _save({required bool publish}) async {
+  Future<void> _save() async {
     if (_busy || !widget.session.canWriteNotes) return;
     final owner = ref.read(currentSessionProvider);
     if (!_isOwner(owner)) return;
@@ -518,17 +675,14 @@ class _ProfessionalSessionNotesScreenState
     if (api == null || token.isEmpty) return;
     setState(() => _busy = true);
     try {
-      final values = _values;
-      final summary = publish ? formatSessionNotes(values) : null;
-      final privateNote = publish
-          ? _private.text
-          : '${_private.text}$_draftMarker${jsonEncode(values)}';
       final updated = await api.updateCareSession(
           accessToken: token,
           sessionId: widget.session.id,
-          summaryForPatient: summary,
-          privateNote: privateNote);
-      if (!mounted || !_isOwner(ref.read(currentSessionProvider))) return;
+          summaryForPatient: formatSessionNotes(_values),
+          privateNote: _private.text);
+      if (!mounted ||
+          !_isOwner(ref.read(currentSessionProvider)) ||
+          ModalRoute.of(context)?.isCurrent != true) return;
       Navigator.pop(context, updated);
     } catch (error) {
       if (mounted)
@@ -542,7 +696,7 @@ class _ProfessionalSessionNotesScreenState
   Widget _field(int index, String hint, {int minLines = 3}) => TextField(
         key: ValueKey(sessionNoteSections[index]),
         controller: _fields[index],
-        readOnly: !widget.session.canWriteNotes,
+        readOnly: _busy || !widget.session.canWriteNotes,
         minLines: minLines,
         maxLines: null,
         decoration: _noteInput(hint),
@@ -564,6 +718,8 @@ class _ProfessionalSessionNotesScreenState
     final goals = index == 6 && widget.session.canManageNoteResources
         ? _patientGoals
         : <BackendGoal>[];
+    final patientGoals =
+        goals.where((goal) => goal.createdByRole == 'patient').toList();
     final medications = index == 5 && widget.session.canManageNoteResources
         ? _patientMedications
         : <BackendMedication>[];
@@ -583,18 +739,19 @@ class _ProfessionalSessionNotesScreenState
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (lines.isEmpty && goals.isEmpty && medications.isEmpty)
           _noteInset(Center(child: Text(empty))),
-        for (final goal in goals)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.flag_outlined),
-            title: Text(goal.title),
-            subtitle:
-                goal.details == null ? null : Text(goal.details!.scheduleLabel),
-            trailing: IconButton(
-                tooltip: 'Edit target',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: _busy ? null : () => _addGoal(goal)),
+        for (final goal
+            in goals.where((goal) => goal.createdByRole != 'patient'))
+          _sessionGoal(goal),
+        if (patientGoals.isNotEmpty) ...[
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text('TARGET MANDIRI DARI PASIEN (${patientGoals.length})',
+                style: const TextStyle(
+                    color: Color(0xff657181), fontWeight: FontWeight.w700)),
           ),
+          for (final goal in patientGoals) _sessionGoal(goal),
+        ],
         for (final med in medications)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -644,168 +801,172 @@ class _ProfessionalSessionNotesScreenState
               child: Text('Catatan ini hanya tersedia untuk profesional.')));
     }
     final session = widget.session;
-    return Scaffold(
-      backgroundColor: const Color(0xfff7f7fa),
-      appBar: AppBar(
-        toolbarHeight: 78,
-        foregroundColor: Colors.white,
-        backgroundColor: _notesPurple,
-        shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(25))),
-        flexibleSpace: const DecoratedBox(
-            decoration: BoxDecoration(
-                gradient: _notesGradient,
+    return PopScope(
+        canPop: !_busy,
+        child: Scaffold(
+          backgroundColor: const Color(0xfff7f7fa),
+          appBar: AppBar(
+            leading: Navigator.of(context).canPop()
+                ? IconButton(
+                    tooltip:
+                        MaterialLocalizations.of(context).backButtonTooltip,
+                    onPressed: _busy ? null : () => Navigator.maybePop(context),
+                    icon: const BackButtonIcon(),
+                  )
+                : null,
+            toolbarHeight: 78,
+            foregroundColor: Colors.white,
+            backgroundColor: _notesPurple,
+            shape: const RoundedRectangleBorder(
                 borderRadius:
-                    BorderRadius.vertical(bottom: Radius.circular(25)))),
-        title: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Tulis Catatan Sesi',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
-              Text('Rekam Medis & Evaluasi Pasien',
-                  style: TextStyle(color: Colors.white70, fontSize: 13)),
-            ]),
-        actions: [
-          IconButton(
-            tooltip: 'Simpan Draf',
-            onPressed: _busy || !session.canWriteNotes
-                ? null
-                : () => _save(publish: false),
-            icon: const Icon(Icons.save_as_outlined),
-          ),
-        ],
-      ),
-      body: ListView(padding: const EdgeInsets.all(15), children: [
-        sessionNoteIdentity(session,
-            session.patientName.isEmpty ? 'Pasien' : session.patientName,
-            packageLabel: widget.packageLabel),
-        sessionNoteId(context, session.id),
-        if (session.isScheduled && session.canManageNoteResources)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: Text(
-                'Catatan dapat diisi setelah sesi selesai. Target dan obat dapat dikelola selama sesi.'),
-          ),
-        if (_restoredDraft)
-          const Align(
-              alignment: Alignment.centerLeft,
-              child: Chip(label: Text('Draf tersimpan'))),
-        _NotesPanel(
-            section: 0,
-            child: _field(0,
-                'Tuliskan keluhan utama, durasi gejala, dan pemicu yang disampaikan pasien…')),
-        _NotesPanel(
-            section: 1,
-            child: _field(1,
-                'Catat hasil observasi afek, perilaku, insight, serta perkembangan klinis…')),
-        _NotesPanel(
-            section: 2,
-            count: _recommendations.length,
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                    BorderRadius.vertical(bottom: Radius.circular(25))),
+            flexibleSpace: const DecoratedBox(
+                decoration: BoxDecoration(
+                    gradient: _notesGradient,
+                    borderRadius:
+                        BorderRadius.vertical(bottom: Radius.circular(25)))),
+            title: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (_recommendations.isEmpty)
-                    _noteInset(const Center(
-                        child: Text('Belum ada rekomendasi praktis'))),
-                  for (var n = 0; n < _recommendations.length; n++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(children: [
-                        Text('${n + 1}.',
-                            style: const TextStyle(
-                                color: _notesPurple,
-                                fontWeight: FontWeight.bold)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: TextField(
-                          key: ValueKey(_recommendations[n]),
-                          controller: _recommendations[n],
-                          readOnly: !session.canWriteNotes,
-                          minLines: 1,
-                          maxLines: null,
-                          onChanged: (_) => _updateRecommendations(),
-                          decoration: _noteInput('Rekomendasi'),
-                        )),
-                        IconButton(
-                            tooltip: 'Hapus rekomendasi ${n + 1}',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: _busy || !session.canWriteNotes
-                                ? null
-                                : () => setState(() {
-                                      final removed =
-                                          _recommendations.removeAt(n);
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback(
-                                              (_) => removed.dispose());
-                                      _updateRecommendations();
-                                    })),
-                      ]),
-                    ),
-                  const SizedBox(height: 8),
-                  _add(
-                      'Tambah Rekomendasi',
-                      session.canWriteNotes
-                          ? () => setState(() =>
-                              _recommendations.add(TextEditingController()))
-                          : null),
-                ])),
-        _resource(
-            5, 'Tidak ada obat diresepkan', 'Tambah Obat', _addPrescription),
-        _resource(6, 'Belum ada target kebiasaan',
-            'Tambah Target / Kebiasaan Baru', _addGoal),
-        _NotesPanel(
-            section: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _field(3,
-                    'Tuliskan rencana pendekatan terapi, evaluasi, atau jadwal sesi berikutnya…'),
-                const SizedBox(height: 16),
-                const Text('Target Sesi Berikutnya',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                _field(4, 'Contoh: Evaluasi pola tidur dan latihan relaksasi',
-                    minLines: 1),
-              ],
-            )),
-        ExpansionTile(
-            title: const Text('Catatan pribadi profesional'),
-            children: [
-              TextField(
-                  controller: _private,
-                  readOnly: !session.canWriteNotes,
-                  minLines: 3,
-                  maxLines: null,
-                  decoration: _noteInput(
-                      'Catatan pribadi tidak dibagikan kepada pasien.')),
-            ]),
-      ]),
-      bottomNavigationBar: SafeArea(
-          top: false,
-          child: Material(
-            color: Colors.white,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(15, 9, 15, 10),
-              child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  Text('Tulis Catatan Sesi',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
+                  Text('Rekam Medis & Evaluasi Pasien',
+                      style: TextStyle(color: Colors.white70, fontSize: 13)),
+                ]),
+          ),
+          body: ListView(padding: const EdgeInsets.all(15), children: [
+            sessionNoteIdentity(session,
+                session.patientName.isEmpty ? 'Pasien' : session.patientName,
+                packageLabel: widget.packageLabel),
+            sessionNoteId(context, session.id),
+            if (session.isScheduled && session.canManageNoteResources)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                    'Catatan dapat diisi setelah sesi selesai. Target dan obat dapat dikelola selama sesi.'),
+              ),
+            if (_restoredDraft)
+              const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Chip(label: Text('Draf tersimpan'))),
+            _NotesPanel(
+                section: 0,
+                child: _field(0,
+                    'Tuliskan keluhan utama, durasi gejala, dan pemicu yang disampaikan pasien…')),
+            _NotesPanel(
+                section: 1,
+                child: _field(1,
+                    'Catat hasil observasi afek, perilaku, insight, serta perkembangan klinis…')),
+            _NotesPanel(
+                section: 2,
+                count: _recommendations.length,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_recommendations.isEmpty)
+                        _noteInset(const Center(
+                            child: Text('Belum ada rekomendasi praktis'))),
+                      for (var n = 0; n < _recommendations.length; n++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(children: [
+                            Text('${n + 1}.',
+                                style: const TextStyle(
+                                    color: _notesPurple,
+                                    fontWeight: FontWeight.bold)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                                child: TextField(
+                              key: ValueKey(_recommendations[n]),
+                              controller: _recommendations[n],
+                              readOnly: _busy || !session.canWriteNotes,
+                              minLines: 1,
+                              maxLines: null,
+                              onChanged: (_) => _updateRecommendations(),
+                              decoration: _noteInput('Rekomendasi'),
+                            )),
+                            IconButton(
+                                tooltip: 'Hapus rekomendasi ${n + 1}',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: _busy || !session.canWriteNotes
+                                    ? null
+                                    : () => setState(() {
+                                          final removed =
+                                              _recommendations.removeAt(n);
+                                          WidgetsBinding.instance
+                                              .addPostFrameCallback(
+                                                  (_) => removed.dispose());
+                                          _updateRecommendations();
+                                        })),
+                          ]),
+                        ),
+                      const SizedBox(height: 8),
+                      _add(
+                          'Tambah Rekomendasi',
+                          session.canWriteNotes
+                              ? () => setState(() =>
+                                  _recommendations.add(TextEditingController()))
+                              : null),
+                    ])),
+            _resource(5, 'Tidak ada obat diresepkan', 'Tambah Obat',
+                _addPrescription),
+            _resource(6, 'Belum ada target kebiasaan',
+                'Tambah Target / Kebiasaan Baru', _addGoal),
+            _NotesPanel(
+                section: 3,
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                            backgroundColor: _notesPurple),
-                        onPressed: _busy || !session.canWriteNotes
-                            ? null
-                            : () => _save(publish: true),
-                        icon: const Icon(Icons.save_outlined),
-                        label: Text(_busy ? 'Menyimpan…' : 'Simpan Catatan')),
-                    OutlinedButton.icon(
-                        onPressed: _busy ? null : _preview,
-                        icon: const Icon(Icons.visibility_outlined),
-                        label: const Text('Pratinjau Ringkasan')),
-                  ]),
-            ),
-          )),
-    );
+                    _field(3,
+                        'Tuliskan rencana pendekatan terapi, evaluasi, atau jadwal sesi berikutnya…'),
+                    const SizedBox(height: 16),
+                    const Text('Target Sesi Berikutnya',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    _field(
+                        4, 'Contoh: Evaluasi pola tidur dan latihan relaksasi',
+                        minLines: 1),
+                  ],
+                )),
+            ExpansionTile(
+                title: const Text('Catatan pribadi profesional'),
+                children: [
+                  TextField(
+                      controller: _private,
+                      readOnly: _busy || !session.canWriteNotes,
+                      minLines: 3,
+                      maxLines: null,
+                      decoration: _noteInput(
+                          'Catatan pribadi tidak dibagikan kepada pasien.')),
+                ]),
+          ]),
+          bottomNavigationBar: SafeArea(
+              top: false,
+              child: Material(
+                color: Colors.white,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(15, 9, 15, 10),
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                                backgroundColor: _notesPurple),
+                            onPressed:
+                                _busy || !session.canWriteNotes ? null : _save,
+                            icon: const Icon(Icons.save_outlined),
+                            label:
+                                Text(_busy ? 'Menyimpan…' : 'Simpan Catatan')),
+                        OutlinedButton.icon(
+                            onPressed: _busy ? null : _preview,
+                            icon: const Icon(Icons.visibility_outlined),
+                            label: const Text('Pratinjau Ringkasan')),
+                      ]),
+                ),
+              )),
+        ));
   }
 }
 

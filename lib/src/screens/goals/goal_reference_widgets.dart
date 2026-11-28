@@ -78,6 +78,24 @@ class GoalPill extends StatelessWidget {
       );
 }
 
+class GoalSourcePill extends StatelessWidget {
+  const GoalSourcePill(this.role, {super.key});
+  final String? role;
+
+  @override
+  Widget build(BuildContext context) => switch (role) {
+        'professional' => const GoalPill('Dari Profesional',
+            icon: Icons.edit_outlined,
+            color: Color(0xff65328a),
+            background: Color(0xffefe6f5)),
+        'patient' => const GoalPill('Dari Pasien',
+            icon: Icons.person_outline,
+            color: Color(0xff187659),
+            background: Color(0xffe3f4eb)),
+        _ => const SizedBox.shrink(),
+      };
+}
+
 class GoalButton extends StatelessWidget {
   const GoalButton(this.label,
       {super.key,

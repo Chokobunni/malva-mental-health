@@ -142,6 +142,8 @@ func (s *Server) createGoal(w http.ResponseWriter, r *http.Request, claims auth.
 	goal, err := s.store.CreateGoal(r.Context(), store.UpsertGoalParams{
 		ID:            goalID,
 		PatientID:     patientID,
+		ActorID:       claims.Subject,
+		ActorRole:     claims.Role,
 		Title:         title,
 		Category:      category,
 		TargetPerWeek: target,
@@ -199,7 +201,11 @@ func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request, claims auth.
 		writeError(w, http.StatusForbidden, err)
 		return
 	}
-	if !isSelf && claims.Role != "admin" {
+	if claims.Role == "professional" && strings.TrimSpace(r.URL.Query().Get("session_id")) != "" {
+		if !s.requireVerifiedProfessional(w, r, claims) || !s.requireSessionNoteMutation(w, r, claims, scopeID, "goals") {
+			return
+		}
+	} else if !isSelf && claims.Role != "admin" {
 		writeError(w, http.StatusForbidden, errors.New("hanya pasien yang bisa menghapus goals"))
 		return
 	}

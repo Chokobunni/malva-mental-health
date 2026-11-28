@@ -23,6 +23,7 @@ type Goal struct {
 	SortOrder             int          `json:"sort_order"`
 	CreatedAt             time.Time    `json:"created_at"`
 	UpdatedAt             time.Time    `json:"updated_at"`
+	CreatedByRole         string       `json:"created_by_role,omitempty"`
 	Details               *GoalDetails `json:"details,omitempty"`
 	DoneToday             bool         `json:"done_today"`
 	TodayValue            int          `json:"today_value"`

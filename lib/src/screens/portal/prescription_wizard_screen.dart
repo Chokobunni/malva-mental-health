@@ -25,6 +25,7 @@ class EPrescriptionFormScreen extends ConsumerStatefulWidget {
       this.lockPatient = false,
       this.initialMedication,
       this.prescription,
+      this.canWritePrescription,
       this.itemIndex = 0,
       this.onSaveMedication,
       this.sessionDraft = false,
@@ -39,6 +40,7 @@ class EPrescriptionFormScreen extends ConsumerStatefulWidget {
   final bool lockPatient;
   final Medication? initialMedication;
   final BackendEPrescription? prescription;
+  final bool Function()? canWritePrescription;
   final int itemIndex;
   final Future<void> Function(Medication)? onSaveMedication;
   final bool sessionDraft;
@@ -1550,6 +1552,10 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
     });
     try {
       final rx = widget.prescription;
+      if (rx != null && widget.canWritePrescription?.call() == false) {
+        setState(() => _error = 'Sesi berakhir.');
+        return;
+      }
       final legacy = item != null &&
           item.schedule == null &&
           !_routineChanged &&

@@ -14,6 +14,62 @@ import 'package:malva_mental_health/src/time/wib.dart';
 
 void main() {
   setUp(initializeWib);
+  for (final deviceBack in [true, false]) {
+    testWidgets(
+        'dirty notes do not save on ${deviceBack ? 'device' : 'header'} back',
+        (tester) async {
+      const owner = AuthSession(
+          role: UserRole.professional,
+          identifier: 'pro',
+          backendUserId: 'pro',
+          displayName: 'Dokter',
+          accessToken: 'token');
+      final writes = <http.Request>[];
+      final api = MalvaApiClient(
+          baseUrl: 'https://synthetic.test',
+          httpClient: MockClient((request) async {
+            if (request.method != 'GET') writes.add(request);
+            return http.Response('{"goals":[],"medications":[]}', 200);
+          }));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [currentSessionProvider.overrideWithValue(owner)],
+        child: MaterialApp(
+          home: Builder(
+              builder: (context) => Scaffold(
+                    body: TextButton(
+                      onPressed: () =>
+                          Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => ProfessionalSessionNotesScreen(
+                                    apiClient: api,
+                                    session: BackendCareSession(
+                                      id: 'session',
+                                      patientId: 'patient',
+                                      professionalId: 'pro',
+                                      status: 'completed',
+                                      scheduledAt: wibIso(ServerClock.now()
+                                          .subtract(const Duration(hours: 2))),
+                                    ),
+                                  ))),
+                      child: const Text('Buka editor'),
+                    ),
+                  )),
+        ),
+      ));
+      await tester.tap(find.text('Buka editor'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Simpan Draf'), findsNothing);
+      await tester.enterText(
+          find.byType(TextField).first, 'Belum boleh tersimpan');
+      if (deviceBack) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byIcon(Icons.arrow_back));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Buka editor'), findsOneWidget);
+      expect(writes, isEmpty);
+    });
+  }
   for (final live in [true, false]) {
     testWidgets(
         'add medication persists directly in ${live ? 'live' : 'completed'} notes context and rejects stale owner',

@@ -250,12 +250,14 @@ class EPrescriptionDraftScreen extends ConsumerStatefulWidget {
     this.links = const [],
     this.preselectedPatientId = '',
     this.preselectedPatientName = '',
+    this.canWritePrescription,
   });
 
   final AuthSession? session;
   final MalvaApiClient? apiClient;
   final List<BackendPatientProfessionalLink> links;
   final String preselectedPatientId, preselectedPatientName;
+  final bool Function()? canWritePrescription;
 
   @override
   ConsumerState<EPrescriptionDraftScreen> createState() =>
@@ -332,6 +334,10 @@ class _EPrescriptionDraftState extends ConsumerState<EPrescriptionDraftScreen> {
         _items.isEmpty ||
         token == null ||
         api == null) return;
+    if (widget.canWritePrescription?.call() == false) {
+      setState(() => _error = 'Sesi berakhir.');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -347,6 +353,7 @@ class _EPrescriptionDraftState extends ConsumerState<EPrescriptionDraftScreen> {
           prescriptionId: rx.id,
           patientName: _patients[patient]!,
           initial: rx,
+          canWritePrescription: widget.canWritePrescription,
         ),
       ));
     } on Object catch (e) {
@@ -673,7 +680,7 @@ class _PrescriptionCode extends StatelessWidget {
 
 Future<bool?> _openPrescriptionEditor(BuildContext context,
         AuthSession? session, MalvaApiClient? api, BackendEPrescription rx,
-        {int itemIndex = 0}) =>
+        {int itemIndex = 0, bool Function()? canWritePrescription}) =>
     Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -682,6 +689,7 @@ Future<bool?> _openPrescriptionEditor(BuildContext context,
                 apiClient: api,
                 prescription: rx,
                 itemIndex: itemIndex,
+                canWritePrescription: canWritePrescription,
               )),
     );
 
@@ -777,6 +785,185 @@ class _PrescriptionCard extends StatelessWidget {
       );
 }
 
+class ClinicalPrescriptionCard extends StatelessWidget {
+  const ClinicalPrescriptionCard({
+    super.key,
+    required this.rx,
+    required this.patientName,
+    required this.onDetail,
+    this.onEdit,
+    this.onDelete,
+  });
+
+  final BackendEPrescription rx;
+  final String patientName;
+  final VoidCallback? onDetail, onEdit, onDelete;
+
+  @override
+  Widget build(BuildContext context) => PrescriptionPanel(
+        padding: const EdgeInsets.all(15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xffe3f6f0),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.medication_rounded,
+                    color: prescriptionGreen),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(patientName,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800)),
+                    Text('${rx.items.length} item obat',
+                        style: const TextStyle(color: prescriptionMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              PrescriptionStatus(status: rx.status),
+            ]),
+            if (rx.qrToken.isNotEmpty) ...[
+              const SizedBox(height: 13),
+              _PrescriptionCode(token: rx.qrToken),
+            ],
+            for (final item in rx.items) ...[
+              const SizedBox(height: 13),
+              _ClinicalPrescriptionItem(item: item),
+            ],
+            const SizedBox(height: 11),
+            Wrap(
+              spacing: 5,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                if (rx.createdAt case final created?)
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.calendar_today_outlined,
+                        size: 14, color: prescriptionMuted),
+                    const SizedBox(width: 5),
+                    Text(formatWibDateTime(created),
+                        style: const TextStyle(
+                            fontSize: 12, color: prescriptionMuted)),
+                  ]),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  TextButton.icon(
+                    key: Key('rx-detail-${rx.id}'),
+                    style: TextButton.styleFrom(
+                        backgroundColor: const Color(0xfff4e7fb),
+                        foregroundColor: const Color(0xff7925a1)),
+                    onPressed: onDetail,
+                    icon: const Icon(Icons.qr_code, size: 16),
+                    label: const Text('QR & Detail',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                  if (onEdit != null)
+                    IconButton(
+                        tooltip: 'Edit resep',
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined,
+                            size: 20, color: prescriptionMuted)),
+                  if (onDelete != null)
+                    IconButton(
+                        tooltip: 'Hapus resep',
+                        onPressed: onDelete,
+                        icon: const Icon(Icons.delete_outline,
+                            size: 20, color: prescriptionMuted)),
+                ]),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
+class _ClinicalPrescriptionItem extends StatelessWidget {
+  const _ClinicalPrescriptionItem({required this.item});
+
+  final BackendEPrescriptionItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final schedule = item.schedule?.label ?? item.frequency;
+    final notes = item.schedule?.instructions.trim() ?? '';
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xffeeeaf0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            const PrescriptionBottle(size: 43),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.name,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text(
+                      [item.dosage, item.form]
+                          .where((value) => value.isNotEmpty)
+                          .join(' • '),
+                      style: const TextStyle(color: prescriptionMuted)),
+                ],
+              ),
+            ),
+          ]),
+          if (schedule.isNotEmpty)
+            _clinicalBand(Icons.schedule, schedule, const Color(0xfff4e7fb),
+                const Color(0xff7925a1)),
+          _clinicalBand(
+              Icons.inventory_2,
+              '${item.remainingStock ?? item.currentStock} stok',
+              const Color(0xffe3f6f0),
+              const Color(0xff147545)),
+          if (notes.isNotEmpty)
+            _clinicalBand(Icons.description_outlined, notes,
+                const Color(0xfff5f6f8), prescriptionMuted,
+                note: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _clinicalBand(IconData icon, String label, Color background, Color ink,
+          {bool note = false}) =>
+      Container(
+        margin: const EdgeInsets.only(top: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+            color: background, borderRadius: BorderRadius.circular(13)),
+        child: Row(
+          mainAxisAlignment:
+              note ? MainAxisAlignment.start : MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: ink),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(label,
+                  textAlign: note ? TextAlign.start : TextAlign.center,
+                  style: TextStyle(
+                      color: ink,
+                      fontWeight: note ? FontWeight.w400 : FontWeight.w700)),
+            ),
+          ],
+        ),
+      );
+}
+
 class EPrescriptionDetailScreen extends ConsumerStatefulWidget {
   const EPrescriptionDetailScreen(
       {super.key,
@@ -784,12 +971,14 @@ class EPrescriptionDetailScreen extends ConsumerStatefulWidget {
       this.apiClient,
       required this.prescriptionId,
       this.patientName = 'Pasien terhubung',
+      this.canWritePrescription,
       this.initial});
   final AuthSession? session;
   final MalvaApiClient? apiClient;
   final String prescriptionId;
   final String patientName;
   final BackendEPrescription? initial;
+  final bool Function()? canWritePrescription;
   @override
   ConsumerState<EPrescriptionDetailScreen> createState() =>
       _EPrescriptionDetailScreenState();
@@ -845,15 +1034,15 @@ class _EPrescriptionDetailScreenState
   }
 
   Future<void> _edit(BackendEPrescription rx, int index) async {
-    if (_busy) return;
+    if (_busy || widget.canWritePrescription?.call() == false) return;
     final changed = await _openPrescriptionEditor(
         context, _session, widget.apiClient, rx,
-        itemIndex: index);
+        itemIndex: index, canWritePrescription: widget.canWritePrescription);
     if (changed == true && mounted && _session != null) await _load();
   }
 
   Future<void> _removeItem(BackendEPrescription rx, int index) async {
-    if (_busy) return;
+    if (_busy || widget.canWritePrescription?.call() == false) return;
     final removePrescription = rx.items.length == 1 && rx.status == 'issued';
     final confirmed = removePrescription
         ? await confirmPrescriptionDelete(context)
@@ -875,6 +1064,7 @@ class _EPrescriptionDetailScreenState
             ) ==
             true;
     if (!confirmed || !mounted || _busy || _rx?.qrToken != rx.qrToken) return;
+    if (widget.canWritePrescription?.call() == false) return;
     final token = _session?.accessToken;
     final api = widget.apiClient;
     if (token == null || api == null) return;
@@ -911,6 +1101,7 @@ class _EPrescriptionDetailScreenState
     final valid = _account.current(ref.watch(authStateProvider).session);
     final rx = _rx;
     final canEdit = valid &&
+        widget.canWritePrescription?.call() != false &&
         rx != null &&
         _session?.role == UserRole.professional &&
         _session?.backendUserId == rx.professionalId;

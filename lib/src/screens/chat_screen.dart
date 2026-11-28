@@ -33,6 +33,7 @@ import 'chat/session_follow_up_card.dart';
 import 'assessment_screen.dart';
 import 'booking/doctor_profile_screen.dart';
 import 'portal/shared_patient_data_screen.dart';
+import 'professional_session_notes_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({
@@ -347,6 +348,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       final disappeared = older ? <String>{} : beforeLoad.difference(received);
       final oldest = history.length == _historyLimit ? history.last : null;
       final cutoff = oldest?.createdDateTime;
+      var noteChanged = false;
       setState(() {
         // A row older than a full window can return if newer rows are deleted.
         for (final message in _messages) {
@@ -361,8 +363,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         }
         _messages.removeWhere((message) => disappeared.contains(message.id));
         for (final msg in history.reversed) {
-          if (_hasMessage(msg.id)) continue;
-          _messages.add(
+          final changed = _mergeMessage(
             ChatMessage(
               id: msg.id,
               senderId: msg.senderId,
@@ -374,6 +375,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               metadata: msg.metadata,
             ),
           );
+          noteChanged = noteChanged || changed;
         }
         _messages.sort((first, second) {
           final order = first.timestamp.compareTo(second.timestamp);
@@ -383,7 +385,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         _isLoadingHistory = false;
         _loadingOlderHistory = false;
       });
-      if (disappeared.isNotEmpty) _chatRevision.value++;
+      if (disappeared.isNotEmpty || noteChanged) _chatRevision.value++;
       if (beforeLoad.isNotEmpty && !isPatient) {
         for (final id
             in _messages.map(chatDiaryReference).whereType<String>().toSet()) {
@@ -587,10 +589,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
     _messageSub = _chatService!.messageStream.listen((msg) {
       if (!mounted || !_ownerMatches) return;
-      // Hindari duplikat (mis. share dikirim via REST + echo WS).
-      if (_hasMessage(msg.id)) return;
+      if (_hasMessage(msg.id) && !_isPublishedNote(msg)) return;
       final follow = msg.isMine || _atLatest;
-      setState(() => _messages.add(msg));
+      var noteChanged = false;
+      setState(() => noteChanged = _mergeMessage(msg));
+      if (noteChanged) _chatRevision.value++;
       if (follow) _scrollToBottom();
     });
 
@@ -775,32 +778,119 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     _scrollToBottom();
   }
 
+  bool _isPublishedNote(ChatMessage message) =>
+      message.kind == 'session_summary' &&
+      message.metadata?['summary_for_patient'] is String;
+
+  bool _mergeMessage(ChatMessage message) {
+    if (_deletedMessageIds.contains(message.id)) return false;
+    final existing = _messages.indexWhere((item) => item.id == message.id);
+    if (existing < 0) {
+      _messages.add(message);
+      return _isPublishedNote(message);
+    } else if (_isPublishedNote(message)) {
+      final previous = _messages[existing];
+      final revision = message.metadata?['summary_revision'];
+      final oldRevision = previous.metadata?['summary_revision'];
+      if (revision is num &&
+          revision > (oldRevision is num ? oldRevision : 0)) {
+        _messages[existing] = message;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<BackendCareSession?> _sessionForNotes(AuthSession account,
+      {String? sessionId}) async {
+    final token = account.accessToken;
+    if (token == null || token.isEmpty) return null;
+    final api = ref.read(apiClientProvider);
+    final sessions = await api.listCareSessions(
+      accessToken: token,
+      scope: sessionId == null ? 'past' : 'ongoing',
+      patientId: widget.otherUserId,
+    );
+    if (!mounted || !_ownerMatches) return null;
+    for (final session in sessions) {
+      if (session.patientId == widget.otherUserId &&
+          session.professionalId == account.backendUserId &&
+          (sessionId == null
+              ? session.canWriteNotes
+              : session.id == sessionId && session.canManageNoteResources)) {
+        return session;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _openSessionNotes(AuthSession account,
+      {String? sessionId, BackendCareSession? completed}) async {
+    try {
+      final session = completed ??
+          await _sessionForNotes(account, sessionId: sessionId) ??
+          await _sessionForNotes(account);
+      if (!mounted || !_ownerMatches) return;
+      if (session == null) {
+        _toast(
+            'Catatan tersedia selama sesi atau 24 jam setelah sesi selesai.');
+        return;
+      }
+      final saved = await Navigator.of(context).push<BackendCareSession>(
+        MaterialPageRoute(
+          builder: (_) => ProfessionalSessionNotesScreen(session: session),
+        ),
+      );
+      if (saved != null && mounted && _ownerMatches) await _loadHistory();
+    } catch (error) {
+      if (mounted && _ownerMatches) _toast(friendlyErrorMessage(error));
+    }
+  }
+
   Future<void> _openProfessionalTools({bool openFiles = false}) async {
     await _loadAccess();
-    if (!mounted) return;
-    if (!_canUseProfessionalTools) {
+    if (!mounted || !_ownerMatches || _isPatient) return;
+    final session = ref.read(currentSessionProvider)!;
+    final live = _canUseProfessionalTools;
+    BackendCareSession? completed;
+    if (!live && !openFiles) {
+      try {
+        completed = await _sessionForNotes(session);
+      } catch (error) {
+        if (mounted && _ownerMatches) _toast(friendlyErrorMessage(error));
+        return;
+      }
+    }
+    if (!mounted || !_ownerMatches) return;
+    if (!live && completed == null) {
       _toast('Lampiran dan alat klinis tersedia saat sesi berjalan.');
       return;
     }
-    final session = ref.read(currentSessionProvider)!;
     final api = ref.read(apiClientProvider);
-    await showModalBottomSheet<void>(
+    final openNotes = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       constraints: BoxConstraints(
           maxWidth: 640, maxHeight: MediaQuery.sizeOf(context).height * .94),
-      builder: (_) => ProfessionalChatTools(
+      builder: (sheetContext) => ProfessionalChatTools(
         apiClient: api,
         session: session,
         patientId: widget.otherUserId,
-        sessionId: _access.sessionId,
-        sessionEndsAt: _access.sessionEndsAt,
+        patientName: widget.otherUserName,
+        sessionId: completed?.id ?? _access.sessionId,
+        sessionEndsAt: completed?.notesDeadline ?? _access.sessionEndsAt,
+        summaryOnly: !live,
+        onOpenSessionNotes: () => Navigator.of(sheetContext).pop(true),
         onMessage: _appendClinicalMessage,
         openFiles: openFiles,
       ),
     );
+    if (openNotes == true && mounted && _ownerMatches) {
+      await _openSessionNotes(session,
+          sessionId: live ? _access.sessionId : null, completed: completed);
+    }
     if (mounted) unawaited(_loadAccess());
   }
 
@@ -811,6 +901,51 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (session == null || token == null) return;
     final api = ref.read(apiClientProvider);
     final meta = message.metadata ?? const <String, dynamic>{};
+    if (_isPublishedNote(message)) {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => ValueListenableBuilder(
+          valueListenable: _chatRevision,
+          builder: (_, __, ___) => Consumer(builder: (context, ref, _) {
+            ref.watch(currentSessionProvider);
+            final notes = _ownerMatches
+                ? _messages.where((item) => item.id == message.id).firstOrNull
+                : null;
+            final summary = notes?.metadata?['summary_for_patient'];
+            if (summary is! String || summary.trim().isEmpty) {
+              return Scaffold(
+                appBar: AppBar(title: const Text('Catatan Sesi')),
+                body:
+                    const Center(child: Text('Ringkasan sesi tidak tersedia.')),
+              );
+            }
+            final session = BackendCareSession.fromJson({
+              ...notes!.metadata!,
+              'id': notes.metadata!['session_id'],
+            });
+            return Scaffold(
+              backgroundColor: const Color(0xfff7f7fa),
+              appBar: AppBar(
+                title: const Text('Catatan Sesi'),
+                backgroundColor: const Color(0xff78349d),
+                foregroundColor: Colors.white,
+              ),
+              body: ListView(
+                padding: const EdgeInsets.all(15),
+                children: [
+                  sessionNoteIdentity(
+                    session,
+                    _isPatient ? session.professionalName : session.patientName,
+                  ),
+                  sessionNoteId(context, session.id),
+                  ...sessionPublishedNoteCards(parseSessionNotes(summary)),
+                ],
+              ),
+            );
+          }),
+        ),
+      ));
+      return;
+    }
     if (message.kind == 'attachment') {
       try {
         final id = meta['attachment_id']?.toString() ?? '';

@@ -14,7 +14,7 @@ import (
 // The selected notes session extends only this editor's clinical mutations.
 func (s *Server) requireSessionNoteMutation(w http.ResponseWriter, r *http.Request, claims auth.Claims, patientID, scope string) bool {
 	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
-	if r.Method == http.MethodDelete {
+	if r.Method == http.MethodDelete && scope != "goals" {
 		sessionID = ""
 	}
 	if sessionID == "" {

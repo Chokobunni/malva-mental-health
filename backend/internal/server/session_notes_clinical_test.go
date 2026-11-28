@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -28,7 +29,35 @@ func TestSessionNotesGoalMutationsRequireSelectedAuthorizedSession(t *testing.T)
 		if out.Code != tc.want {
 			t.Fatalf("%s: %d %s", tc.suffix, out.Code, out.Body)
 		}
+		if tc.want == http.StatusCreated {
+			var payload struct {
+				Goal struct {
+					CreatedByRole string `json:"created_by_role"`
+				}
+			}
+			if err := json.Unmarshal(out.Body.Bytes(), &payload); err != nil || payload.Goal.CreatedByRole != "professional" {
+				t.Fatalf("professional creator: %s, err=%v", out.Body, err)
+			}
+		}
 	}
+	patientGoal := f.call(t, "POST", "/v1/goals", "patient", f.patient.ID, body)
+	if patientGoal.Code != http.StatusCreated {
+		t.Fatalf("patient create: %d %s", patientGoal.Code, patientGoal.Body)
+	}
+	var created struct {
+		Goal struct {
+			ID            string
+			CreatedByRole string `json:"created_by_role"`
+		}
+	}
+	if err := json.Unmarshal(patientGoal.Body.Bytes(), &created); err != nil || created.Goal.CreatedByRole != "patient" {
+		t.Fatalf("patient creator: %s, err=%v", patientGoal.Body, err)
+	}
+	removePath := "/v1/goals/" + created.Goal.ID + "?patient_id=" + f.patient.ID
+	if out := f.call(t, "DELETE", removePath, "professional", f.prof.ID, nil); out.Code != http.StatusForbidden {
+		t.Fatalf("delete without selected session: %d %s", out.Code, out.Body)
+	}
+	removePath += "&session_id=" + f.sessionID
 	goal, err := f.st.CreateGoal(context.Background(), store.UpsertGoalParams{PatientID: f.patient.ID, Title: "Edit me"})
 	if err != nil {
 		t.Fatal(err)
@@ -43,8 +72,24 @@ func TestSessionNotesGoalMutationsRequireSelectedAuthorizedSession(t *testing.T)
 	if out := f.call(t, "PATCH", path, "professional", f.prof.ID, body); out.Code != http.StatusForbidden {
 		t.Fatalf("no consent: %d %s", out.Code, out.Body)
 	}
+	if out := f.call(t, "DELETE", removePath, "professional", f.prof.ID, nil); out.Code != http.StatusForbidden {
+		t.Fatalf("delete without consent: %d %s", out.Code, out.Body)
+	}
 	if _, err := f.st.UpdatePatientDataConsent(context.Background(), store.PatientDataConsent{PatientID: f.patient.ID, ProfessionalID: f.prof.ID, ShareGoals: true}); err != nil {
 		t.Fatal(err)
+	}
+	editPatientGoal := "/v1/goals/" + created.Goal.ID + "?session_id=" + f.sessionID
+	edited := f.call(t, "PATCH", editPatientGoal, "professional", f.prof.ID, body)
+	updated := created
+	updated.Goal.CreatedByRole = ""
+	if err := json.Unmarshal(edited.Body.Bytes(), &updated); err != nil || edited.Code != http.StatusOK || updated.Goal.CreatedByRole != "patient" {
+		t.Fatalf("creator after professional edit: %d %s, err=%v", edited.Code, edited.Body, err)
+	}
+	if out := f.call(t, "DELETE", removePath, "professional", f.prof.ID, nil); out.Code != http.StatusOK {
+		t.Fatalf("delete with valid session: %d %s", out.Code, out.Body)
+	}
+	if out := f.call(t, "DELETE", removePath, "professional", f.prof.ID, nil); out.Code != http.StatusNotFound {
+		t.Fatalf("repeat valid delete: %d %s", out.Code, out.Body)
 	}
 	if _, err := f.db.Exec(`UPDATE care_sessions SET scheduled_at=$2 WHERE id=$1`, f.sessionID, clock.Now().Add(-25*time.Hour)); err != nil {
 		t.Fatal(err)

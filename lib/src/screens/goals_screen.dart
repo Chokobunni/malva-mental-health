@@ -260,6 +260,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen>
         category: 'general',
         targetPerWeek: 3,
         isActive: true,
+        createdByRole: 'patient',
         details: g.details ??
             GoalDetails(
                 startDate: _today,
@@ -968,6 +969,8 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen>
                   background: badgeBg,
                   fontSize: 10,
                   verticalPadding: 3),
+              if (goal.createdByRole != null)
+                GoalSourcePill(goal.createdByRole),
               if (inArchive ||
                   configured != null &&
                       configured.time.isNotEmpty &&

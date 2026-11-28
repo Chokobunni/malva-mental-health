@@ -90,80 +90,62 @@ void main() {
     expect(find.text('Reschedule'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  for (final publish in [false, true]) {
-    testWidgets(
-        publish
-            ? 'publish writes readable summary and preserves private note'
-            : 'draft writes only private note and does not share summary',
-        (tester) async {
-      Map<String, dynamic>? payload;
-      final api = MalvaApiClient(
-          baseUrl: 'https://synthetic.test',
-          httpClient: MockClient((request) async {
-            if (request.method == 'GET') {
-              return http.Response('{"goals":[],"medications":[]}', 200);
-            }
-            payload = jsonDecode(request.body) as Map<String, dynamic>;
-            return http.Response(
-                jsonEncode({
-                  'session': {
-                    'id': 'notes-session',
-                    'patient_id': 'patient',
-                    'professional_id': 'pro',
-                    'status': 'completed'
-                  }
-                }),
-                200);
-          }));
-      const owner = AuthSession(
-          role: UserRole.professional,
-          identifier: 'pro',
-          displayName: 'Pro',
-          backendUserId: 'pro',
-          accessToken: 'token');
-      final session = BackendCareSession(
-          scheduledAt:
-              wibIso(ServerClock.now().subtract(const Duration(hours: 2))),
-          id: 'notes-session',
-          patientId: 'patient',
-          professionalId: 'pro',
-          status: 'completed',
-          summaryForPatient: 'Legacy summary',
-          privateNote: 'Private existing');
-      await tester.pumpWidget(ProviderScope(
-          overrides: [currentSessionProvider.overrideWith((ref) => owner)],
-          child: MaterialApp(
-              home: ProfessionalSessionNotesScreen(
-                  session: session, apiClient: api))));
-      await tester.enterText(
-          find.byType(TextField).first, 'Keluhan diperbarui');
-      if (publish) {
-        await tester.tap(find.text('Pratinjau Ringkasan'));
-      } else {
-        await tester.tap(find.byTooltip('Simpan Draf'));
-      }
-      if (publish) {
-        await tester.pumpAndSettle();
-        expect(payload, isNull);
-        expect(find.text('Pratinjau Ringkasan Sesi'), findsOneWidget);
-        expect(find.text('Private existing'), findsNothing);
-        await tester.tap(find.text('Tutup Pratinjau'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Simpan Catatan'));
-      }
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      if (publish) {
-        expect(payload?['summary_for_patient'],
-            'Keluhan Utama\nKeluhan diperbarui');
-        expect(payload?['private_note'], 'Private existing');
-      } else {
-        expect(payload?.containsKey('summary_for_patient'), false);
-        expect(payload?['private_note'], contains('Private existing'));
-        expect(payload?['private_note'], contains('Keluhan diperbarui'));
-      }
-      expect(payload?.containsKey('status'), false);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-  }
+  testWidgets('publish writes readable summary and preserves private note',
+      (tester) async {
+    Map<String, dynamic>? payload;
+    final api = MalvaApiClient(
+        baseUrl: 'https://synthetic.test',
+        httpClient: MockClient((request) async {
+          if (request.method == 'GET') {
+            return http.Response('{"goals":[],"medications":[]}', 200);
+          }
+          payload = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+              jsonEncode({
+                'session': {
+                  'id': 'notes-session',
+                  'patient_id': 'patient',
+                  'professional_id': 'pro',
+                  'status': 'completed'
+                }
+              }),
+              200);
+        }));
+    const owner = AuthSession(
+        role: UserRole.professional,
+        identifier: 'pro',
+        displayName: 'Pro',
+        backendUserId: 'pro',
+        accessToken: 'token');
+    final session = BackendCareSession(
+        scheduledAt:
+            wibIso(ServerClock.now().subtract(const Duration(hours: 2))),
+        id: 'notes-session',
+        patientId: 'patient',
+        professionalId: 'pro',
+        status: 'completed',
+        summaryForPatient: 'Legacy summary',
+        privateNote: 'Private existing');
+    await tester.pumpWidget(ProviderScope(
+        overrides: [currentSessionProvider.overrideWith((ref) => owner)],
+        child: MaterialApp(
+            home: ProfessionalSessionNotesScreen(
+                session: session, apiClient: api))));
+    await tester.enterText(find.byType(TextField).first, 'Keluhan diperbarui');
+    await tester.tap(find.text('Pratinjau Ringkasan'));
+    await tester.pumpAndSettle();
+    expect(payload, isNull);
+    expect(find.text('Pratinjau Ringkasan Sesi'), findsOneWidget);
+    expect(find.text('Private existing'), findsNothing);
+    await tester.tap(find.text('Tutup Pratinjau'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan Catatan'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(
+        payload?['summary_for_patient'], 'Keluhan Utama\nKeluhan diperbarui');
+    expect(payload?['private_note'], 'Private existing');
+    expect(payload?.containsKey('status'), false);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

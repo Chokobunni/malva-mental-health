@@ -3642,6 +3642,18 @@ paths:
           required: true
           schema:
             type: string
+        - name: patient_id
+          in: query
+          description: Wajib saat profesional menghapus target pasien melalui catatan sesi.
+          schema:
+            type: string
+            format: uuid
+        - name: session_id
+          in: query
+          description: Wajib untuk profesional terverifikasi dengan sesi yang memenuhi syarat dan izin pasien.
+          schema:
+            type: string
+            format: uuid
       security:
         - bearerAuth: []
       responses:
@@ -4551,6 +4563,10 @@ components:
             updated_at:
               type: string
               format: date-time
+            created_by_role:
+              type: string
+              enum: [patient, professional]
+              description: Peran pembuat saat target dibuat. Absen jika sumber pembuatan tidak tercatat.
             done_this_week:
               type: integer
               description: Sesi aktual minggu pilihan sampai on untuk Target Frekuensi semua metode; jadwal tetap menghitung tanggal selesai.

@@ -20,10 +20,14 @@ class ClinicalChatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final meta = message.metadata ?? const <String, dynamic>{};
     if (message.kind == 'session_summary') {
+      if (meta['session_id'] is String &&
+          meta['summary_for_patient'] is String) {
+        return _PublishedNoteCard(message: message, onOpen: onAction);
+      }
       return SessionSummaryChatCard(message: message);
     }
-    final meta = message.metadata ?? const <String, dynamic>{};
     final assessment = message.kind == 'assessment_request';
     final therapy = message.kind == 'therapy_request';
     if (assessment || therapy) {
@@ -257,6 +261,120 @@ class ClinicalChatCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PublishedNoteCard extends StatelessWidget {
+  const _PublishedNoteCard({required this.message, required this.onOpen});
+
+  final ChatMessage message;
+  final VoidCallback? onOpen;
+  static const _purple = Color(0xff7d248b);
+  static const _gradient =
+      LinearGradient(colors: [Color(0xff611b80), Color(0xff9b2b97)]);
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSummary =
+        (message.metadata!['summary_for_patient'] as String).trim().isNotEmpty;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: _gradient,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: const Color(0xffeadcea)),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x10000000), blurRadius: 3, offset: Offset(0, 2)),
+        ],
+      ),
+      padding: const EdgeInsets.only(left: 4),
+      child: ColoredBox(
+        color: Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: const Color(0xfff5e9f5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.description_outlined, color: _purple),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('Catatan Sesi Konseling',
+                          style: TextStyle(
+                              color: Color(0xff192132),
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800)),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Color(0xfff5e9f5),
+                          borderRadius: BorderRadius.all(Radius.circular(8)),
+                        ),
+                        child: Padding(
+                          padding:
+                              EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          child: Text('Ringkasan',
+                              style: TextStyle(
+                                  color: _purple,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('Dibagikan oleh Profesional',
+                      style: TextStyle(
+                          color: _purple,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12)),
+                  const SizedBox(height: 9),
+                  Text(
+                    hasSummary
+                        ? 'Hasil evaluasi klinis, rekomendasi praktis, resep elektronik, target dan rencana tindak lanjut sesi telah tersedia.'
+                        : 'Ringkasan sesi ini sudah ditarik.',
+                    style:
+                        const TextStyle(color: Color(0xff647282), height: 1.45),
+                  ),
+                  const Divider(height: 20),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      if (hasSummary)
+                        FilledButton.icon(
+                          style:
+                              FilledButton.styleFrom(backgroundColor: _purple),
+                          onPressed: onOpen,
+                          icon: const Icon(Icons.visibility_outlined, size: 16),
+                          label: const Text('Lihat Isi Catatan Sesi'),
+                        ),
+                      Text(formatWibBubbleTime(message.timestamp),
+                          style: const TextStyle(color: Color(0xff788899))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }

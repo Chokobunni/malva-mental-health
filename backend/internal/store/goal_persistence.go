@@ -15,6 +15,8 @@ import (
 type UpsertGoalParams struct {
 	ID            string
 	PatientID     string
+	ActorID       string
+	ActorRole     string
 	Title         string
 	Category      string
 	TargetPerWeek int
@@ -26,12 +28,22 @@ type UpsertGoalParams struct {
 const goalColumns = `id, patient_id, title, category, target_per_week,
  is_active, sort_order, created_at, updated_at, details`
 
+const goalCreatorRole = `COALESCE((SELECT a.metadata->>'role' FROM audit_logs a
+ WHERE a.patient_id=goals.patient_id AND a.entity_id=goals.id
+ AND a.action='goal.created' AND a.entity_type='goal'
+ AND a.created_at >= goals.created_at AND a.metadata->>'role' IN ('patient','professional')
+ ORDER BY a.created_at DESC LIMIT 1),'')`
+
 type goalScanner interface{ Scan(...any) error }
 
-func scanGoal(row goalScanner) (Goal, error) {
+func scanGoal(row goalScanner, withCreator ...bool) (Goal, error) {
 	var g Goal
 	var raw []byte
-	err := row.Scan(&g.ID, &g.PatientID, &g.Title, &g.Category, &g.TargetPerWeek, &g.IsActive, &g.SortOrder, &g.CreatedAt, &g.UpdatedAt, &raw)
+	fields := []any{&g.ID, &g.PatientID, &g.Title, &g.Category, &g.TargetPerWeek, &g.IsActive, &g.SortOrder, &g.CreatedAt, &g.UpdatedAt, &raw}
+	if len(withCreator) > 0 && withCreator[0] {
+		fields = append(fields, &g.CreatedByRole)
+	}
+	err := row.Scan(fields...)
 	if err != nil {
 		return g, err
 	}
@@ -125,13 +137,13 @@ func (s *Store) ListGoals(ctx context.Context, patientID string, includeInactive
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `SELECT `+goalColumns+` FROM goals WHERE patient_id=$1 AND ($2 OR is_active) ORDER BY sort_order,created_at`, patientID, includeInactive)
+	rows, err := tx.QueryContext(ctx, `SELECT `+goalColumns+`, `+goalCreatorRole+` FROM goals WHERE patient_id=$1 AND ($2 OR is_active) ORDER BY sort_order,created_at`, patientID, includeInactive)
 	if err != nil {
 		return nil, err
 	}
 	out := []Goal{}
 	for rows.Next() {
-		g, err := scanGoal(rows)
+		g, err := scanGoal(rows, true)
 		if err != nil {
 			_ = rows.Close()
 			return nil, err
@@ -208,14 +220,29 @@ func (s *Store) CreateGoal(ctx context.Context, p UpsertGoalParams) (Goal, error
 	g, err := scanGoal(tx.QueryRowContext(ctx, `
  INSERT INTO goals(patient_id,title,category,target_per_week,id,details,is_active,sort_order)
  VALUES($1,$2,$3,$4,COALESCE(NULLIF($5,'')::uuid,gen_random_uuid()),$6::jsonb,$7,$8)
- ON CONFLICT(id) DO UPDATE SET id=goals.id
- WHERE goals.patient_id=EXCLUDED.patient_id AND goals.title=EXCLUDED.title
- AND goals.category=EXCLUDED.category AND goals.target_per_week=EXCLUDED.target_per_week
- AND goals.details IS NOT DISTINCT FROM EXCLUDED.details
- AND goals.is_active=EXCLUDED.is_active AND goals.sort_order=EXCLUDED.sort_order
+ ON CONFLICT(id) DO NOTHING
  RETURNING `+goalColumns, p.PatientID, p.Title, p.Category, p.TargetPerWeek, p.ID, details, active, order))
+	if errors.Is(err, sql.ErrNoRows) && p.ID != "" {
+		g, err = scanGoal(tx.QueryRowContext(ctx, `SELECT `+goalColumns+`, `+goalCreatorRole+` FROM goals
+			WHERE patient_id=$1 AND title=$2 AND category=$3 AND target_per_week=$4 AND id=$5
+			AND details IS NOT DISTINCT FROM $6::jsonb AND is_active=$7 AND sort_order=$8
+			FOR UPDATE OF goals`, p.PatientID, p.Title, p.Category, p.TargetPerWeek, p.ID, details, active, order), true)
+		if err != nil {
+			return Goal{}, err
+		}
+		return completeGoalWrite(ctx, tx, g)
+	}
 	if err != nil {
 		return Goal{}, err
+	}
+	if p.ActorRole == "patient" || p.ActorRole == "professional" {
+		_, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(actor_id,patient_id,action,entity_type,entity_id,metadata,created_at)
+			VALUES($1,$2,'goal.created','goal',$3,jsonb_build_object('role',$4::text),$5)`,
+			p.ActorID, g.PatientID, g.ID, p.ActorRole, g.CreatedAt)
+		if err != nil {
+			return Goal{}, err
+		}
+		g.CreatedByRole = p.ActorRole
 	}
 	return completeGoalWrite(ctx, tx, g)
 }
@@ -255,7 +282,7 @@ func (s *Store) UpdateGoal(ctx context.Context, patientID, goalID, title, catego
  UPDATE goals SET title=COALESCE(NULLIF($3,''),title),category=COALESCE(NULLIF($4,''),category),
  target_per_week=COALESCE($5,target_per_week),is_active=COALESCE($6,is_active),
  details=COALESCE($7::jsonb,details),updated_at=$8
- WHERE id=$1 AND patient_id=$2 RETURNING `+goalColumns, goalID, patientID, strings.TrimSpace(title), strings.TrimSpace(category), targetPerWeek, isActive, raw, clock.Now()))
+ WHERE id=$1 AND patient_id=$2 RETURNING `+goalColumns+`, `+goalCreatorRole, goalID, patientID, strings.TrimSpace(title), strings.TrimSpace(category), targetPerWeek, isActive, raw, clock.Now()), true)
 	if err != nil {
 		return Goal{}, err
 	}
