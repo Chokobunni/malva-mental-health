@@ -339,6 +339,9 @@ func renderOpenAPI(routes []route) []byte {
 			if r.Method == "GET" && r.Path == "/v1/goals" {
 				writeGoalsQueryParameters(&b)
 			}
+			if r.Method == "DELETE" && r.Path == "/v1/goals/{goal_id}" {
+				writeGoalDeleteQueryParameters(&b)
+			}
 			// Body permintaan (overlay hand-written untuk endpoint inti).
 			writeRequestBody(&b, r.Method, r.Path)
 			// Keamanan.

@@ -51,6 +51,22 @@ func writeGoalRequestBody(b *strings.Builder, method, path string) bool {
 	return true
 }
 
+func writeGoalDeleteQueryParameters(b *strings.Builder) {
+	b.WriteString(`        - name: patient_id
+          in: query
+          description: Wajib saat profesional menghapus target pasien melalui catatan sesi.
+          schema:
+            type: string
+            format: uuid
+        - name: session_id
+          in: query
+          description: Wajib untuk profesional terverifikasi dengan sesi yang memenuhi syarat dan izin pasien.
+          schema:
+            type: string
+            format: uuid
+`)
+}
+
 func writeGoalResponse(b *strings.Builder, method, path string) bool {
 	schema := ""
 	status := "200"
@@ -229,6 +245,10 @@ const goalSchemas = `    GoalDetails:
             updated_at:
               type: string
               format: date-time
+            created_by_role:
+              type: string
+              enum: [patient, professional]
+              description: Peran pembuat saat target dibuat. Absen jika sumber pembuatan tidak tercatat.
             done_this_week:
               type: integer
               description: Sesi aktual minggu pilihan sampai on untuk Target Frekuensi semua metode; jadwal tetap menghitung tanggal selesai.

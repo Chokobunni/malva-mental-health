@@ -1271,54 +1271,99 @@ func patchCareSessionDetail(ctx context.Context, db sessionDetailWriter, session
 	return getCareSession(ctx, db, sessionID, "")
 }
 
-func (s *Store) SaveCareSessionNotes(ctx context.Context, sessionID, authorID string, meetingURL, summary, privateNote *string, prescriptionIntent string, rx EPrescription, items []EPrescriptionItem) (CareSession, string, bool, error) {
+func (s *Store) SaveCareSessionNotes(ctx context.Context, sessionID, authorID string, meetingURL, summary, privateNote *string, prescriptionIntent string, rx EPrescription, items []EPrescriptionItem) (CareSession, string, *ChatMessage, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return CareSession{}, "", false, err
+		return CareSession{}, "", nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	session, err := getCareSession(ctx, tx, sessionID, " FOR UPDATE OF cs")
 	if err != nil {
-		return CareSession{}, "", false, err
+		return CareSession{}, "", nil, err
 	}
 	if session.ProfessionalID != authorID {
-		return CareSession{}, "", false, sql.ErrNoRows
+		return CareSession{}, "", nil, sql.ErrNoRows
 	}
 	if len(items) > 0 {
 		var existing string
 		err := tx.QueryRowContext(ctx, "SELECT entity_id FROM audit_logs WHERE actor_id=$2 AND action='session_note.prescription_saved' AND metadata->>'intent'=$1 LIMIT 1", prescriptionIntent, authorID).Scan(&existing)
 		if err == nil {
-			return session, "", false, nil
+			return session, "", nil, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
-			return CareSession{}, "", false, err
+			return CareSession{}, "", nil, err
 		}
 	}
 	if !session.CanWriteNotesAt(clock.Now()) {
-		return CareSession{}, "", false, ErrSessionNotesClosed
+		return CareSession{}, "", nil, ErrSessionNotesClosed
 	}
 	updated, err := patchCareSessionDetail(ctx, tx, sessionID, meetingURL, summary, privateNote)
 	if err != nil {
-		return CareSession{}, "", false, err
+		return CareSession{}, "", nil, err
 	}
 	var rxID string
 	if len(items) > 0 {
 		rx.ProfessionalID, rx.PatientID = session.ProfessionalID, session.PatientID
 		saved, err := saveEPrescriptionTx(ctx, tx, rx, items, false)
 		if err != nil {
-			return CareSession{}, "", false, err
+			return CareSession{}, "", nil, err
 		}
 		rxID = saved.ID
 		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(actor_id,patient_id,action,entity_type,entity_id,metadata)
 			VALUES($1,$2,'session_note.prescription_saved','e_prescriptions',$3,jsonb_build_object('intent',$4::text))`,
 			authorID, session.PatientID, rxID, prescriptionIntent); err != nil {
-			return CareSession{}, "", false, err
+			return CareSession{}, "", nil, err
+		}
+	}
+	var message *ChatMessage
+	if summary != nil {
+		message, err = upsertCareSessionNoteMessage(ctx, tx, updated)
+		if err != nil {
+			return CareSession{}, "", nil, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return CareSession{}, "", false, err
+		return CareSession{}, "", nil, err
 	}
-	return updated, rxID, true, nil
+	return updated, rxID, message, nil
+}
+
+func upsertCareSessionNoteMessage(ctx context.Context, tx *sql.Tx, session CareSession) (*ChatMessage, error) {
+	metadata, err := json.Marshal(map[string]any{
+		"session_id": session.ID, "summary_for_patient": session.SummaryForPatient,
+		"scheduled_at": session.ScheduledAt.In(clock.Location()), "duration_minutes": session.DurationMinutes,
+		"patient_name": session.PatientName, "professional_name": session.ProfessionalName,
+		"session_type": session.SessionType,
+	})
+	if err != nil {
+		return nil, err
+	}
+	message := &ChatMessage{
+		ID:        ClinicalRetryID("session_note_summary", session.ProfessionalID, session.ID),
+		PatientID: session.PatientID, ProfessionalID: session.ProfessionalID,
+		SenderID: session.ProfessionalID, SenderName: session.ProfessionalName,
+		Text: "Catatan Sesi Konseling", Kind: "session_summary", Metadata: metadata,
+	}
+	// Clearing a summary removes its public text only if a card already exists.
+	err = tx.QueryRowContext(ctx, `INSERT INTO chat_messages
+		(id, patient_id, professional_id, sender_id, sender_name, text, kind, attachment_meta, created_at)
+		SELECT $1,$2,$3,$3,$4,$5,$6,$7::jsonb,$8
+		WHERE $9::text <> '' OR EXISTS (SELECT 1 FROM chat_messages WHERE id = $1)
+		ON CONFLICT (id) DO UPDATE SET attachment_meta = jsonb_set(EXCLUDED.attachment_meta,
+			'{summary_revision}', to_jsonb(COALESCE((chat_messages.attachment_meta->>'summary_revision')::int, 0) + 1))
+		WHERE chat_messages.deleted_at IS NULL
+		  AND chat_messages.attachment_meta - 'summary_revision' IS DISTINCT FROM EXCLUDED.attachment_meta
+		RETURNING created_at, attachment_meta`,
+		message.ID, message.PatientID, message.ProfessionalID, message.SenderName, message.Text,
+		message.Kind, string(metadata), clock.Now(), session.SummaryForPatient).Scan(&message.CreatedAt, &message.Metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	message.CreatedAt = message.CreatedAt.In(clock.Location())
+	return message, nil
 }
 
 // ============================================================

@@ -18,6 +18,7 @@ import 'record_render_capture.dart';
 final visualGoals = [
   {
     'id': 'a',
+    'created_by_role': 'professional',
     'title': 'Olahraga Kardio / Jalan Pagi',
     'category': 'general',
     'target_per_week': 4,
@@ -50,6 +51,7 @@ final visualGoals = [
   },
   {
     'id': 'b',
+    'created_by_role': 'patient',
     'title': 'Baca Buku Pengembangan Diri',
     'category': 'general',
     'target_per_week': 7,
@@ -236,6 +238,8 @@ void main() {
                 home:
                     GoalsScreen(now: () => wibFromParts(2026, 11, 11, 12))))));
     await tester.pumpAndSettle();
+    expect(find.text('Dari Profesional'), findsOneWidget);
+    expect(find.text('Dari Pasien'), findsOneWidget);
     tester.view.physicalSize = Size(
         390, tester.getSize(find.byKey(const Key('goal-list-content'))).height);
     await tester.pumpAndSettle();

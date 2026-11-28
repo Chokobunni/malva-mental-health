@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"malva/backend/internal/clock"
 	"testing"
@@ -64,6 +65,7 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		for _, query := range []string{
+			"DELETE FROM chat_messages WHERE patient_id=$1",
 			"DELETE FROM audit_logs WHERE patient_id=$1",
 			"DELETE FROM e_prescriptions WHERE patient_id=$1",
 			"DELETE FROM medications WHERE patient_id=$1",
@@ -80,29 +82,79 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := "Saved note"
+	summary := "Shared note"
 	item := EPrescriptionItem{Name: "Example", Dosage: "10 mg", Form: "Tablet", Unit: "mg", CurrentStock: 10, Days: 30, UnitsPerDay: 1}
 	token := mustUUID(t, db, ctx)
 	rx := EPrescription{QRToken: token, Status: "issued"}
-	_, _, _, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &note, token, rx, []EPrescriptionItem{item, {ID: mustUUID(t, db, ctx)}})
+	_, _, _, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, &summary, &note, token, rx, []EPrescriptionItem{item, {ID: mustUUID(t, db, ctx)}})
 	if !errors.Is(err, ErrPrescriptionConflict) {
 		t.Fatalf("invalid item: %v", err)
 	}
 	if session, err := s.GetCareSession(ctx, sessionID); err != nil || session.PrivateNote != "" {
 		t.Fatalf("note committed despite failed prescription: %q %v", session.PrivateNote, err)
 	}
-	saved, rxID, changed, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &note, token, rx, []EPrescriptionItem{item, item})
-	if err != nil || !changed || saved.PrivateNote != note || rxID == "" {
-		t.Fatalf("note and prescription save: %q %q %t %v", saved.PrivateNote, rxID, changed, err)
+	expectMessages := func(want int) []ChatMessage {
+		t.Helper()
+		messages, err := s.ListChatMessages(ctx, patientID, professionalID, "", 100)
+		if err != nil || len(messages) != want {
+			t.Fatalf("chat message count: got %d, want %d, err=%v", len(messages), want, err)
+		}
+		return messages
+	}
+	expectMessages(0)
+	saved, rxID, message, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &note, token, rx, []EPrescriptionItem{item, item})
+	if err != nil || message != nil || saved.PrivateNote != note || rxID == "" {
+		t.Fatalf("note and prescription save: %q %q %+v %v", saved.PrivateNote, rxID, message, err)
 	}
 	if _, err := db.ExecContext(ctx, "UPDATE e_prescriptions SET qr_token=$2 WHERE id=$1", rxID, mustUUID(t, db, ctx)); err != nil {
 		t.Fatal(err)
 	}
-	_, retryID, changed, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &note, token, rx, []EPrescriptionItem{item, item})
-	if err != nil || changed || retryID != "" {
-		t.Fatalf("replay after QR rotation: %q %t %v", retryID, changed, err)
+	_, retryID, message, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &note, token, rx, []EPrescriptionItem{item, item})
+	if err != nil || message != nil || retryID != "" {
+		t.Fatalf("replay after QR rotation: %q %+v %v", retryID, message, err)
 	}
 	medications, err := s.ListMedications(ctx, patientID, 10)
 	if err != nil || len(medications) != 2 {
 		t.Fatalf("two intentional rows, no leaked or retried rows: %d %v", len(medications), err)
 	}
+	expectMessages(0)
+
+	saveSummary := func(value string, wantBroadcast bool) {
+		t.Helper()
+		_, _, message, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, &value, &note, "", EPrescription{}, nil)
+		if err != nil || (message != nil) != wantBroadcast {
+			t.Fatalf("summary %q: message=%+v err=%v", value, message, err)
+		}
+	}
+	expectSummary := func(message ChatMessage, want string) {
+		t.Helper()
+		var metadata map[string]any
+		if err := json.Unmarshal(message.Metadata, &metadata); err != nil {
+			t.Fatal(err)
+		}
+		if message.Kind != "session_summary" || message.Text != "Catatan Sesi Konseling" ||
+			message.SenderID != professionalID || metadata["session_id"] != sessionID ||
+			metadata["summary_for_patient"] != want || metadata["private_note"] != nil {
+			t.Fatalf("unexpected summary message: %+v metadata=%v", message, metadata)
+		}
+	}
+	saveSummary("", false)
+	expectMessages(0)
+	saveSummary(summary, true)
+	first := expectMessages(1)[0]
+	expectSummary(first, summary)
+	saveSummary("Updated summary", true)
+	saveSummary("Updated summary", false)
+	updated := expectMessages(1)[0]
+	expectSummary(updated, "Updated summary")
+	if updated.ID != first.ID || !updated.CreatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("summary update moved the existing chat message")
+	}
+	saveSummary("", true)
+	expectSummary(expectMessages(1)[0], "")
+	if _, _, err := s.DeleteOwnChatMessage(ctx, first.ID, professionalID, "professional"); err != nil {
+		t.Fatal(err)
+	}
+	saveSummary(summary, false)
+	expectMessages(0)
 }

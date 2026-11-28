@@ -30,6 +30,29 @@ void main() {
         .load();
   });
 
+  testWidgets('published notes card opens the read-only action for either role',
+      (tester) async {
+    for (final patient in [true, false]) {
+      var opened = false;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ClinicalChatCard(
+            message: _summary({
+              'session_id': 'session-1',
+              'summary_for_patient': 'Public note contents',
+            }),
+            isPatient: patient,
+            onAction: () => opened = true,
+          ),
+        ),
+      ));
+      expect(find.text('Catatan Sesi Konseling'), findsOneWidget);
+      expect(find.text('Public note contents'), findsNothing);
+      await tester.tap(find.text('Lihat Isi Catatan Sesi'));
+      expect(opened, true);
+    }
+  });
+
   for (final patient in [true, false]) {
     for (final large in [false, true]) {
       testWidgets(

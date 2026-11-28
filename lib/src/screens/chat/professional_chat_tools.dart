@@ -17,9 +17,11 @@ import '../../services/malva_api_client.dart';
 import '../../services/server_clock.dart';
 import '../../theme.dart';
 import '../../widgets/assessment_reference.dart';
+import '../../widgets/clinical_profile_cards.dart';
 import '../../widgets/friendly_error.dart';
 import '../../widgets/therapy_library.dart';
-import '../portal/prescription_wizard_screen.dart';
+import '../portal/e_prescription_screen.dart';
+import '../portal/prescription_widgets.dart';
 
 /// Professional actions remain scoped to the patient and live session supplied
 /// by ChatScreen. The server rechecks session eligibility and consent on writes.
@@ -29,19 +31,25 @@ class ProfessionalChatTools extends ConsumerStatefulWidget {
     required this.apiClient,
     required this.session,
     required this.patientId,
+    this.patientName = 'Pasien terhubung',
     required this.sessionId,
     this.sessionEndsAt,
     required this.onMessage,
+    this.onOpenSessionNotes,
+    this.summaryOnly = false,
     this.openFiles = false,
   });
 
   final MalvaApiClient apiClient;
   final AuthSession session;
   final String patientId;
+  final String patientName;
   final String sessionId;
   final DateTime? sessionEndsAt;
   final ValueChanged<BackendChatMessage> onMessage;
   final bool openFiles;
+  final VoidCallback? onOpenSessionNotes;
+  final bool summaryOnly;
 
   @override
   ConsumerState<ProfessionalChatTools> createState() =>
@@ -53,31 +61,20 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
   bool _busy = false;
   Object? _error;
   Future<void> Function()? _retry;
-  List<BackendGoal>? _goals;
-  final _selectedGoals = <String>{};
-  final _goalTitle = TextEditingController();
-  final _goalTarget = TextEditingController(text: '3');
-  final _insight = TextEditingController();
   final _diagnosisCatalog = Icd10Service();
   List<Icd10Diagnosis> _selectedDiagnoses = const [];
   bool _loadedCodedDiagnoses = false;
-  String? _goalFingerprint, _goalIntent, _cardFingerprint, _cardIntent;
+  bool _showDiagnosisEditor = false;
+  String? _cardFingerprint, _cardIntent;
   BackendHealthRecord? _health;
   List<BackendMedication>? _medications;
+  List<BackendEPrescription> _prescriptions = const [];
+  Object? _prescriptionError;
   Object? _medicationError;
   Object? _healthError;
   Timer? _expiryTimer;
   bool _expired = false;
-  String? _medicationFingerprint, _medicationIntent;
   bool _psychiatrist = false;
-  bool _showMedicationEditor = false;
-  final _medName = TextEditingController();
-  final _medDosage = TextEditingController();
-  final _medForm = TextEditingController(text: 'Tablet');
-  final _medTime = TextEditingController(text: '08:00');
-  final _medMeal = TextEditingController();
-  final _medStock = TextEditingController(text: '0');
-  final _medAlert = TextEditingController(text: '5');
   PickedFile? _file;
   String? _uploadIntent;
 
@@ -140,18 +137,7 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
   @override
   void dispose() {
     _expiryTimer?.cancel();
-    for (final controller in [
-      _goalTitle,
-      _goalTarget,
-      _insight,
-      _medName,
-      _medDosage,
-      _medForm,
-      _medTime,
-      _medMeal,
-      _medStock,
-      _medAlert
-    ]) {
+    for (final controller in []) {
       controller.dispose();
     }
     super.dispose();
@@ -179,28 +165,18 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
       _error = null;
       _retry = null;
     });
-    if (section == 'goals' || section == 'summary') {
-      setState(() => _goals = null);
-      _run(_loadGoals);
-    } else if (section == 'health') {
+    if (section == 'health') {
       setState(() {
         _health = null;
+        _showDiagnosisEditor = false;
         _medications = null;
+        _prescriptions = const [];
+        _prescriptionError = null;
         _medicationError = null;
         _psychiatrist = false;
       });
       _run(_loadHealth);
     }
-  }
-
-  Future<void> _loadGoals() async {
-    final goals = await widget.apiClient
-        .listGoals(accessToken: _token, patientId: widget.patientId);
-    if (!_ownsAccount) return;
-    setState(() {
-      _goals = goals.where((goal) => goal.isActive).toList();
-      _selectedGoals.removeWhere((id) => !_goals!.any((goal) => goal.id == id));
-    });
   }
 
   Future<void> _loadHealth() async {
@@ -243,45 +219,40 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
             credentials.verificationStatus.toUpperCase() == 'VERIFIED';
         _medications = medications;
       });
+      await _loadPrescriptions();
     } on Object catch (error) {
       if (_ownsAccount)
         setState(() {
           _medicationError = error;
           _medications = null;
+          _prescriptions = const [];
+          _prescriptionError = null;
           _psychiatrist = false;
         });
     }
   }
 
-  void _saveGoal() {
-    final title = _goalTitle.text.trim();
-    final target = int.tryParse(_goalTarget.text.trim());
-    if (title.isEmpty || target == null || target < 1 || target > 7) {
-      _invalid('Isi judul goal dan target 1–7 kali per minggu.');
-      return;
-    }
-    final fingerprint = jsonEncode([title, target]);
-    if (_goalFingerprint != fingerprint) {
-      _goalFingerprint = fingerprint;
-      _goalIntent = newClientIntentId();
-    }
-    final intent = _goalIntent!;
-    _run(() async {
-      final goal = await widget.apiClient.createGoal(
-          accessToken: _token,
-          patientId: widget.patientId,
-          title: title,
-          targetPerWeek: target,
-          idempotencyKey: intent);
+  Future<void> _loadPrescriptions() async {
+    if (!_ownsAccount || _medications == null) return;
+    setState(() => _prescriptionError = null);
+    try {
+      final prescriptions =
+          await widget.apiClient.listEPrescriptions(accessToken: _token);
       if (!_ownsAccount) return;
-      setState(() {
-        _goals = [...?_goals?.where((item) => item.id != goal.id), goal];
-        if (_selectedGoals.length < 20) _selectedGoals.add(goal.id);
-        _goalTitle.clear();
-        _goalFingerprint = null;
-        _goalIntent = null;
-      });
-    });
+      setState(() => _prescriptions = prescriptions
+          .where((rx) =>
+              rx.patientId == widget.patientId &&
+              rx.professionalId == widget.session.backendUserId &&
+              rx.status == 'issued')
+          .toList());
+    } on Object catch (error) {
+      if (_ownsAccount) {
+        setState(() {
+          _prescriptions = const [];
+          _prescriptionError = error;
+        });
+      }
+    }
   }
 
   void _sendCard(String kind, String text, Map<String, dynamic> metadata) {
@@ -309,31 +280,9 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
     });
   }
 
-  void _sendSummary() {
-    final insight = _insight.text.trim();
-    if ((_selectedGoals.isEmpty && insight.isEmpty) ||
-        utf8.encode(insight).length > 2000) {
-      _invalid(
-          'Pilih goal atau isi insight singkat untuk pasien. Ringkas teks jika terlalu panjang.');
-      return;
-    }
-    _sendCard('session_summary', 'Rangkuman sesi', {
-      'session_id': widget.sessionId,
-      'goal_ids': _selectedGoals.toList()..sort(),
-      'insight': insight,
-    });
-  }
-
   void _notice(String text) {
     if (_ownsAccount)
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  void _invalid(String message) {
-    setState(() {
-      _error = AuthFailure(message);
-      _retry = null;
-    });
   }
 
   Future<void> _pickFile() async {
@@ -414,65 +363,45 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
     _notice('Obat tersimpan.');
   }
 
-  void _addMedication() {
-    setState(() {
-      _showMedicationEditor = true;
-      _medName.clear();
-      _medDosage.clear();
-      _medForm.text = 'Tablet';
-      _medTime.text = '08:00';
-      _medMeal.clear();
-      _medStock.text = '0';
-      _medAlert.text = '5';
-    });
+  Future<void> _openPrescription(
+      [BackendEPrescription? rx, bool edit = false]) async {
+    if (!_ownsAccount) return;
+    await Navigator.of(context).push<Object?>(MaterialPageRoute(
+      builder: (_) => rx == null
+          ? EPrescriptionDraftScreen(
+              session: widget.session,
+              apiClient: widget.apiClient,
+              preselectedPatientId: widget.patientId,
+              preselectedPatientName: widget.patientName,
+              canWritePrescription: () => _ownsAccount && _psychiatrist,
+            )
+          : edit && rx.items.length == 1
+              ? EPrescriptionFormScreen(
+                  session: widget.session,
+                  apiClient: widget.apiClient,
+                  prescription: rx,
+                  canWritePrescription: () => _ownsAccount && _psychiatrist,
+                )
+              : EPrescriptionDetailScreen(
+                  session: widget.session,
+                  apiClient: widget.apiClient,
+                  prescriptionId: rx.id,
+                  patientName: widget.patientName,
+                  initial: rx,
+                  canWritePrescription: () => _ownsAccount && _psychiatrist,
+                ),
+    ));
+    if (_ownsAccount) await _run(_loadMedications);
   }
 
-  void _saveMedication() {
-    final stock = int.tryParse(_medStock.text),
-        alert = int.tryParse(_medAlert.text);
-    if (_medName.text.trim().isEmpty ||
-        stock == null ||
-        alert == null ||
-        stock < 0 ||
-        alert < 0) {
-      _invalid('Isi nama obat serta stok dan batas pengingat yang valid.');
-      return;
-    }
-    final name = _medName.text.trim(),
-        dosage = _medDosage.text.trim(),
-        form = _medForm.text.trim();
-    final reminder = _medTime.text.trim(), meal = _medMeal.text.trim();
-    final fingerprint =
-        jsonEncode([name, dosage, form, reminder, meal, stock, alert]);
-    if (_medicationFingerprint != fingerprint) {
-      _medicationFingerprint = fingerprint;
-      _medicationIntent = newClientIntentId();
-    }
-    final intent = _medicationIntent;
-    _run(() async {
-      final medication = await widget.apiClient.createMedication(
-          accessToken: _token,
-          patientId: widget.patientId,
-          name: name,
-          dosage: dosage,
-          form: form,
-          reminderTime: reminder,
-          relationToMeal: meal,
-          currentStock: stock,
-          alertBelow: alert,
-          source: 'Profesional',
-          idempotencyKey: intent);
-      if (!_ownsAccount) return;
-      setState(() {
-        _medications = [
-          ...?_medications?.where((item) => item.id != medication.id),
-          medication
-        ];
-        _showMedicationEditor = false;
-        _medicationFingerprint = null;
-        _medicationIntent = null;
-      });
-      _notice('Obat tersimpan.');
+  Future<void> _deletePrescription(BackendEPrescription rx) async {
+    if (!_psychiatrist || !await confirmPrescriptionDelete(context)) return;
+    await _run(() async {
+      await widget.apiClient.deleteEPrescription(
+        accessToken: _token,
+        prescriptionId: rx.id,
+      );
+      await _loadMedications();
     });
   }
 
@@ -506,13 +435,13 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
   @override
   Widget build(BuildContext context) {
     final current = ref.watch(currentSessionProvider);
+    final clinical = _section == 'health';
     final allowed = _sessionOpen &&
         _sameAccount(current) &&
         widget.session.role == UserRole.professional &&
         widget.sessionId.isNotEmpty &&
         widget.patientId.isNotEmpty;
     final (title, subtitle) = switch (_section) {
-      'goals' => ('Target / Kebiasaan', 'Lihat progres dan buat tujuan pasien'),
       'assessment' => ('Asesmen Klinis', 'Kirim instrumen skrining ke pasien'),
       'therapy' => (
           'Kirim Terapi Psikologis',
@@ -520,10 +449,6 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
         ),
       'health' => ('Isikan Profil Klinis', 'Kelola diagnosis dan resep pasien'),
       'files' => ('Berkas', 'Kirim gambar atau PDF ke chat'),
-      'summary' => (
-          'Rangkuman sesi',
-          'Bagikan target dan insight untuk pasien'
-        ),
       _ => ('Alat Sesi', 'Pilih tindakan atau instrumen untuk pasien'),
     };
     return PopScope(
@@ -537,7 +462,7 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
               : double.infinity,
         ),
         child: Material(
-          color: const Color(0xfff5f6fa),
+          color: clinical ? const Color(0xfff6f6f8) : const Color(0xfff5f6fa),
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           clipBehavior: Clip.antiAlias,
           child: SafeArea(
@@ -546,7 +471,7 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  color: Colors.white,
+                  color: clinical ? const Color(0xff8630a0) : Colors.white,
                   padding: const EdgeInsets.fromLTRB(16, 11, 16, 15),
                   child: Column(
                     children: [
@@ -554,14 +479,21 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
                         width: 38,
                         height: 5,
                         decoration: BoxDecoration(
-                            color: const Color(0xffcfd3d9),
+                            color: clinical
+                                ? Colors.white38
+                                : const Color(0xffcfd3d9),
                             borderRadius: BorderRadius.circular(10)),
                       ),
                       const SizedBox(height: 12),
                       Row(children: [
                         if (_section != null) ...[
-                          _headerButton(Icons.chevron_left_rounded, 'Kembali',
-                              () => _selectMenu()),
+                          _headerButton(
+                              clinical
+                                  ? Icons.arrow_back_rounded
+                                  : Icons.chevron_left_rounded,
+                              'Kembali',
+                              () => _selectMenu(),
+                              clinical: clinical),
                           const SizedBox(width: 10),
                         ],
                         Expanded(
@@ -569,18 +501,24 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(title,
-                                style: const TextStyle(
-                                    color: MalvaColors.ink,
+                                style: TextStyle(
+                                    color: clinical
+                                        ? Colors.white
+                                        : MalvaColors.ink,
                                     fontSize: 21,
                                     fontWeight: FontWeight.w800)),
                             Text(subtitle,
-                                style: const TextStyle(
-                                    color: Color(0xff68727e), fontSize: 13)),
+                                style: TextStyle(
+                                    color: clinical
+                                        ? Colors.white.withValues(alpha: .86)
+                                        : const Color(0xff68727e),
+                                    fontSize: 13)),
                           ],
                         )),
                         const SizedBox(width: 6),
                         _headerButton(Icons.close_rounded, 'Tutup',
-                            () => Navigator.maybePop(context)),
+                            () => Navigator.maybePop(context),
+                            clinical: clinical),
                       ]),
                     ],
                   ),
@@ -595,8 +533,9 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
                   )
                 else
                   Flexible(
+                    fit: clinical ? FlexFit.tight : FlexFit.loose,
                     child: ListView(
-                      shrinkWrap: true,
+                      shrinkWrap: !clinical,
                       padding: const EdgeInsets.all(16),
                       children: [
                         if (_busy)
@@ -618,15 +557,36 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
                                     }
                                   })),
                         ...switch (_section) {
-                          'goals' => _goalsPanel(false),
                           'assessment' => _assessmentPanel(),
                           'therapy' => _therapyPanel(),
                           'health' => _healthPanel(),
                           'files' => _filesPanel(),
-                          'summary' => _goalsPanel(true),
                           _ => _menu(),
                         },
                       ],
+                    ),
+                  ),
+                if (allowed && clinical && _psychiatrist)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                    child: DecoratedBox(
+                      decoration: const ShapeDecoration(
+                        shape: StadiumBorder(),
+                        gradient: LinearGradient(
+                            colors: [Color(0xff681d89), Color(0xff9229dd)]),
+                      ),
+                      child: FilledButton.icon(
+                        key: const Key('add-medication'),
+                        onPressed: _busy ? null : _openPrescription,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(49),
+                        ),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Tambah Obat',
+                            style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
                     ),
                   ),
               ],
@@ -645,13 +605,16 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
     });
   }
 
-  Widget _headerButton(IconData icon, String label, VoidCallback onPressed) =>
+  Widget _headerButton(IconData icon, String label, VoidCallback onPressed,
+          {bool clinical = false}) =>
       IconButton.filledTonal(
         tooltip: label,
         onPressed: _busy ? null : onPressed,
         style: IconButton.styleFrom(
-          backgroundColor: const Color(0xfff1f2f4),
-          foregroundColor: const Color(0xff596370),
+          backgroundColor: clinical
+              ? Colors.white.withValues(alpha: .15)
+              : const Color(0xfff1f2f4),
+          foregroundColor: clinical ? Colors.white : const Color(0xff596370),
         ),
         icon: Icon(icon),
       );
@@ -682,16 +645,9 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
           (
             'summary',
             'Rangkuman sesi',
-            'Bagikan target dan insight untuk pasien',
+            'Tulis dan bagikan catatan sesi kepada pasien',
             Icons.description_outlined,
             Color(0xff07836b)
-          ),
-          (
-            'goals',
-            'Target / Kebiasaan',
-            'Lihat progres dan buat tujuan pasien',
-            Icons.task_alt,
-            MalvaColors.seed
           ),
           (
             'files',
@@ -701,101 +657,27 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
             MalvaColors.seed
           ),
         ])
-          _toolRow(
-            key: Key('tool-${item.$1}'),
-            icon: Container(
-              width: 43,
-              height: 43,
-              decoration: BoxDecoration(
-                color: item.$5.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(13),
+          if (!widget.summaryOnly || item.$1 == 'summary')
+            _toolRow(
+              key: Key('tool-${item.$1}'),
+              icon: Container(
+                width: 43,
+                height: 43,
+                decoration: BoxDecoration(
+                  color: item.$5.withValues(alpha: .10),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(item.$4, color: item.$5, size: 22),
               ),
-              child: Icon(item.$4, color: item.$5, size: 22),
+              title: item.$2,
+              subtitle: item.$3,
+              onTap: _busy
+                  ? null
+                  : item.$1 == 'summary'
+                      ? widget.onOpenSessionNotes
+                      : () => _select(item.$1),
             ),
-            title: item.$2,
-            subtitle: item.$3,
-            onTap: _busy ? null : () => _select(item.$1),
-          ),
       ];
-
-  List<Widget> _goalsPanel(bool summary) {
-    if (_goals == null) return [];
-    return [
-      Text(
-          summary
-              ? 'Pilih target untuk rangkuman'
-              : 'Target dan progres pasien',
-          style: Theme.of(context).textTheme.titleMedium),
-      if (_goals!.isEmpty)
-        const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('Belum ada goal aktif.')),
-      for (final goal in _goals!)
-        CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            key: Key('select-goal-${goal.id}'),
-            value: _selectedGoals.contains(goal.id),
-            title: Text(goal.title),
-            subtitle: Text(
-                '${goal.doneThisWeek}/${goal.targetPerWeek} kali minggu ini'),
-            onChanged: _busy
-                ? null
-                : (selected) => setState(() {
-                      if (selected == true && _selectedGoals.length < 20) {
-                        _selectedGoals.add(goal.id);
-                      } else {
-                        _selectedGoals.remove(goal.id);
-                      }
-                    })),
-      const SizedBox(height: 12),
-      TextField(
-          key: const Key('new-goal-title'),
-          controller: _goalTitle,
-          enabled: !_busy,
-          maxLength: 200,
-          decoration: const InputDecoration(labelText: 'Goal baru')),
-      const SizedBox(height: 8),
-      TextField(
-          key: const Key('new-goal-target'),
-          controller: _goalTarget,
-          enabled: !_busy,
-          keyboardType: TextInputType.number,
-          decoration:
-              const InputDecoration(labelText: 'Target per minggu (1–7)')),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-          key: const Key('save-goal'),
-          onPressed: _busy ? null : _saveGoal,
-          icon: const Icon(Icons.add),
-          label: const Text('Simpan goal')),
-      if (summary) ...[
-        const SizedBox(height: 16),
-        TextField(
-            key: const Key('summary-insight'),
-            controller: _insight,
-            enabled: !_busy,
-            maxLines: 4,
-            maxLength: 2000,
-            decoration:
-                const InputDecoration(labelText: 'Insight untuk pasien')),
-        const SizedBox(height: 12),
-        FilledButton(
-            key: const Key('send-summary'),
-            onPressed: _busy ? null : _sendSummary,
-            child: const Text('Kirim rangkuman')),
-      ] else ...[
-        const SizedBox(height: 12),
-        FilledButton(
-            onPressed: _busy || _selectedGoals.isEmpty
-                ? null
-                : () => _sendCard('goals', 'Target untuk pasien', {
-                      'session_id': widget.sessionId,
-                      'goal_ids': _selectedGoals.toList()..sort()
-                    }),
-            child: const Text('Bagikan target')),
-      ],
-    ];
-  }
 
   List<Widget> _assessmentPanel() => [
         Row(
@@ -991,7 +873,98 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
       ];
 
   List<Widget> _healthPanel() {
-    final original = _health?.diagnosisSummary ?? '';
+    final record = _health;
+    final linked = {
+      for (final rx in _prescriptions)
+        for (final item in rx.items) item.medicationId,
+    };
+    return [
+      ClinicalProfileSection(
+        title: 'Diagnosis Klinis (ICD-10)',
+        art: 'diagnosis',
+        action: record == null
+            ? null
+            : TextButton(
+                key: const Key('open-diagnosis-editor'),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() => _showDiagnosisEditor = true),
+                child: const Text('+ Isi diagnosis'),
+              ),
+        children: [
+          if (_healthError case final error?)
+            FriendlyErrorCard(
+                error: error, onRetry: () => _run(_loadDiagnosis)),
+          if (record != null && record.diagnosisSummary.trim().isNotEmpty)
+            ClinicalDiagnosisCard(
+              record: record,
+              stacked: true,
+              onEdit: _busy
+                  ? null
+                  : () => setState(() => _showDiagnosisEditor = true),
+            ),
+          if (_showDiagnosisEditor && record != null)
+            ..._diagnosisEditor(record),
+        ],
+      ),
+      const SizedBox(height: 20),
+      Text('Obat pasien', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 12),
+      if (_medicationError case final error?)
+        FriendlyErrorCard(error: error, onRetry: () => _run(_loadMedications)),
+      if (_prescriptionError case final error?)
+        FriendlyErrorCard(
+            error: error, onRetry: () => _run(_loadPrescriptions)),
+      if (_medications != null && !_psychiatrist)
+        const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+                'Pengelolaan obat hanya tersedia untuk psikiater terverifikasi.')),
+      for (final rx in _prescriptions)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: ClinicalPrescriptionCard(
+            rx: rx,
+            patientName: widget.patientName,
+            onDetail: _busy ? null : () => _openPrescription(rx),
+            onEdit: !_busy && _psychiatrist && rx.items.isNotEmpty
+                ? () => _openPrescription(rx, true)
+                : null,
+            onDelete:
+                !_busy && _psychiatrist ? () => _deletePrescription(rx) : null,
+          ),
+        ),
+      for (final medication in _medications ?? <BackendMedication>[])
+        if (!linked.contains(medication.id))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ClinicalMedicationCard(med: medication),
+                if (_psychiatrist)
+                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    IconButton(
+                        key: Key('edit-medication-${medication.id}'),
+                        tooltip: 'Ubah obat',
+                        onPressed:
+                            _busy ? null : () => _editMedication(medication),
+                        icon: const Icon(Icons.edit_outlined)),
+                    IconButton(
+                        key: Key('delete-medication-${medication.id}'),
+                        tooltip: 'Hapus obat',
+                        onPressed:
+                            _busy ? null : () => _deleteMedication(medication),
+                        icon: const Icon(Icons.delete_outline)),
+                  ]),
+              ],
+            ),
+          ),
+    ];
+  }
+
+  List<Widget> _diagnosisEditor(BackendHealthRecord record) {
+    final original = record.diagnosisSummary;
     final summary = diagnosisSummaryFor(_selectedDiagnoses);
     final canSave = !_busy &&
         summary != original &&
@@ -999,121 +972,37 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
             original.trim().isEmpty ||
             _loadedCodedDiagnoses);
     return [
-      if (_healthError != null)
-        FriendlyErrorCard(
-            error: _healthError!,
-            onRetry: () {
-              if (!_busy) _run(_loadDiagnosis);
-            }),
-      if (_health != null) ...[
-        if (original.isNotEmpty && !_loadedCodedDiagnoses) ...[
-          const Text('Diagnosis sebelumnya',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-          Text(original),
-          const SizedBox(height: 12),
-        ],
-        DiagnosisSearchField(
-            key: const Key('diagnosis-summary'),
-            service: _diagnosisCatalog,
-            selected: _selectedDiagnoses,
-            enabled: !_busy,
-            onChanged: (value) => setState(() => _selectedDiagnoses = value)),
-        const SizedBox(height: 12),
-        FilledButton(
-            key: const Key('save-diagnosis'),
-            onPressed: !canSave
-                ? null
-                : () {
-                    _run(() async {
-                      if (utf8.encode(summary).length > 2000) {
-                        _notice('Diagnosis melebihi batas 2.000 byte.');
-                        return;
-                      }
-                      final record = await widget.apiClient
-                          .updateHealthRecordDiagnosis(
-                              accessToken: _token,
-                              patientId: widget.patientId,
-                              diagnosisSummary: summary);
-                      if (_ownsAccount) {
-                        setState(() {
-                          _health = record;
-                          _loadedCodedDiagnoses = _selectedDiagnoses.isNotEmpty;
-                        });
-                        _notice('Diagnosis tersimpan.');
-                      }
-                    });
-                  },
-            child: const Text('Simpan diagnosis')),
-      ],
-      const SizedBox(height: 20),
-      Text('Obat pasien', style: Theme.of(context).textTheme.titleMedium),
-      if (_medicationError != null)
-        FriendlyErrorCard(
-            error: _medicationError!,
-            onRetry: () {
-              if (!_busy) _run(_loadMedications);
-            }),
-      if (!_psychiatrist)
-        const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-                'Pengelolaan obat hanya tersedia untuk psikiater terverifikasi.')),
-      for (final medication in _medications ?? <BackendMedication>[])
-        Card(
-            child: ListTile(
-          title: Text(medication.name),
-          subtitle: Text('${medication.dosage} • ${medication.reminderTime}'),
-          trailing: !_psychiatrist
+      const SizedBox(height: 12),
+      DiagnosisSearchField(
+          key: const Key('diagnosis-summary'),
+          service: _diagnosisCatalog,
+          selected: _selectedDiagnoses,
+          enabled: !_busy,
+          onChanged: (value) => setState(() => _selectedDiagnoses = value)),
+      const SizedBox(height: 12),
+      FilledButton(
+          key: const Key('save-diagnosis'),
+          onPressed: !canSave
               ? null
-              : Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(
-                      key: Key('edit-medication-${medication.id}'),
-                      tooltip: 'Ubah obat',
-                      onPressed:
-                          _busy ? null : () => _editMedication(medication),
-                      icon: const Icon(Icons.edit_outlined)),
-                  IconButton(
-                      key: Key('delete-medication-${medication.id}'),
-                      tooltip: 'Hapus obat',
-                      onPressed:
-                          _busy ? null : () => _deleteMedication(medication),
-                      icon: const Icon(Icons.delete_outline)),
-                ]),
-        )),
-      if (_psychiatrist)
-        OutlinedButton.icon(
-            key: const Key('add-medication'),
-            onPressed: _busy ? null : _addMedication,
-            icon: const Icon(Icons.add),
-            label: const Text('Tambah obat')),
-      if (_psychiatrist && _showMedicationEditor) ...[
-        for (final field in [
-          ('medication-name', 'Nama obat', _medName),
-          ('medication-dosage', 'Dosis', _medDosage),
-          ('medication-form', 'Bentuk', _medForm),
-          ('medication-time', 'Jam minum (WIB)', _medTime),
-          ('medication-meal', 'Kaitan makan', _medMeal),
-          ('medication-stock', 'Stok', _medStock),
-          ('medication-alert', 'Batas pengingat stok', _medAlert),
-        ])
-          Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: TextField(
-                  key: Key(field.$1),
-                  controller: field.$3,
-                  enabled: !_busy,
-                  decoration: InputDecoration(labelText: field.$2))),
-        const SizedBox(height: 12),
-        FilledButton(
-            key: const Key('save-medication'),
-            onPressed: _busy ? null : _saveMedication,
-            child: const Text('Simpan obat')),
-        TextButton(
-            onPressed: _busy
-                ? null
-                : () => setState(() => _showMedicationEditor = false),
-            child: const Text('Batal')),
-      ],
+              : () => _run(() async {
+                    if (utf8.encode(summary).length > 2000) {
+                      _notice('Diagnosis melebihi batas 2.000 byte.');
+                      return;
+                    }
+                    final record = await widget.apiClient
+                        .updateHealthRecordDiagnosis(
+                            accessToken: _token,
+                            patientId: widget.patientId,
+                            diagnosisSummary: summary);
+                    if (!_ownsAccount) return;
+                    setState(() {
+                      _health = record;
+                      _loadedCodedDiagnoses = _selectedDiagnoses.isNotEmpty;
+                      _showDiagnosisEditor = false;
+                    });
+                    _notice('Diagnosis tersimpan.');
+                  }),
+          child: const Text('Simpan diagnosis')),
     ];
   }
 }

@@ -1378,8 +1378,17 @@ class MalvaApiClient {
   Future<void> deleteGoal({
     required String accessToken,
     required String goalId,
+    String? patientId,
+    String? sessionId,
   }) async {
-    await _send('DELETE', '/v1/goals/$goalId', accessToken: accessToken);
+    await _sendUri(
+      'DELETE',
+      baseUri.replace(path: '/v1/goals/$goalId', queryParameters: {
+        if (patientId != null) 'patient_id': patientId,
+        if (sessionId != null) 'session_id': sessionId,
+      }),
+      accessToken: accessToken,
+    );
   }
 
   Future<List<BackendHabitLog>> listHabitLogs({
@@ -5922,6 +5931,7 @@ class BackendGoal {
     this.isDue = true,
     this.failedToday = false,
     this.createdAt,
+    this.createdByRole,
   });
 
   factory BackendGoal.fromJson(Map<String, dynamic> json) {
@@ -5953,6 +5963,7 @@ class BackendGoal {
       streakDays: (json['streak_days'] as num?)?.toInt() ?? 0,
       isDue: json['is_due'] != false,
       failedToday: json['failed_today'] == true,
+      createdByRole: json['created_by_role'] as String?,
       createdAt: json['created_at'] is String
           ? DateTime.tryParse(json['created_at'] as String)
           : null,
@@ -5975,6 +5986,7 @@ class BackendGoal {
   final List<String> todayCompletedStepIds;
   final bool isDue, failedToday;
   final DateTime? createdAt;
+  final String? createdByRole;
 
   int effectiveWeeklyTarget(DateTime on) =>
       details?.weeklyTarget ??
@@ -6017,6 +6029,7 @@ class BackendGoal {
       targetPerWeek: saved.targetPerWeek,
       isActive: saved.isActive,
       createdAt: saved.createdAt,
+      createdByRole: saved.createdByRole ?? createdByRole,
       details: d,
       doneThisWeek: doneThisWeek,
       completedWeekdays: const [],
@@ -6077,6 +6090,7 @@ class BackendGoal {
       isDue: isDue,
       failedToday: sameDate ? isDue && !log.done : failedToday,
       createdAt: createdAt,
+      createdByRole: createdByRole,
     );
   }
 }

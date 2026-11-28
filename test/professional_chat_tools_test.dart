@@ -36,12 +36,9 @@ class _Backend {
   final requests = <http.Request>[];
   final cards = <Map<String, dynamic>>[];
   bool failFirstCard = false;
-  bool denyGoals = false;
   bool psychiatrist = false;
   bool failFirstUpload = false;
-  bool failFirstMedication = false;
   bool denyHealth = false;
-  final _medicationByIntent = <String, Map<String, dynamic>>{};
   Completer<http.Response>? cardResponse;
   final uploads = <String>[];
   final medications = <Map<String, dynamic>>[
@@ -57,36 +54,11 @@ class _Backend {
       'source': 'Resep dokter'
     },
   ];
-  final goals = <Map<String, dynamic>>[
-    {
-      'id': 'goal-1',
-      'title': 'Jalan pagi',
-      'category': 'general',
-      'target_per_week': 3,
-      'is_active': true,
-      'done_this_week': 1
-    },
-  ];
+  final prescriptions = <Map<String, dynamic>>[];
 
   http.Client client() => MockClient((request) async {
         requests.add(request);
         switch ('${request.method} ${request.url.path}') {
-          case 'GET /v1/goals':
-            expect(request.url.queryParameters['patient_id'], 'patient-1');
-            if (denyGoals)
-              return _json(
-                  {'error': 'Pasien belum membagikan data goals'}, 403);
-            return _json({'goals': goals});
-          case 'POST /v1/goals':
-            final body = jsonDecode(request.body) as Map<String, dynamic>;
-            expect(body['patient_id'], 'patient-1');
-            expect(
-                request.headers['Idempotency-Key'] ??
-                    request.headers['idempotency-key'],
-                isNotEmpty);
-            final goal = {...body, 'id': 'goal-new', 'is_active': true};
-            goals.add(goal);
-            return _json({'goal': goal}, 201);
           case 'POST /v1/messages':
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             cards.add(body);
@@ -122,18 +94,8 @@ class _Backend {
             });
           case 'GET /v1/medications':
             return _json({'medications': medications});
-          case 'POST /v1/medications':
-            final body = jsonDecode(request.body) as Map<String, dynamic>;
-            final intent = request.headers['Idempotency-Key'] ??
-                request.headers['idempotency-key'];
-            if (intent != null && _medicationByIntent.containsKey(intent))
-              return _json({'medication': _medicationByIntent[intent]});
-            final medication = {...body, 'id': 'med-new'};
-            medications.add(medication);
-            if (intent != null) _medicationByIntent[intent] = medication;
-            if (failFirstMedication && medications.length == 1)
-              return _json({'error': 'Koneksi terputus'}, 503);
-            return _json({'medication': medication});
+          case 'GET /v1/e-prescriptions':
+            return _json({'prescriptions': prescriptions});
           case 'PUT /v1/medications/med-1':
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             medications[0] = {...body, 'id': 'med-1'};
@@ -189,6 +151,7 @@ class _Picker implements FilePickerPort {
 
 Future<ProviderContainer> _open(WidgetTester tester, _Backend backend,
     {ValueChanged<BackendChatMessage>? onMessage,
+    VoidCallback? onOpenSessionNotes,
     FilePickerPort? picker,
     DateTime? sessionEndsAt}) async {
   final client = backend.client();
@@ -210,6 +173,7 @@ Future<ProviderContainer> _open(WidgetTester tester, _Backend backend,
             patientId: 'patient-1',
             sessionId: 'session-1',
             sessionEndsAt: sessionEndsAt,
+            onOpenSessionNotes: onOpenSessionNotes,
             onMessage: onMessage ?? (_) {}),
       )));
   await tester.pumpAndSettle();
@@ -225,16 +189,10 @@ void main() {
       'professional tools expose the reference entries and existing actions',
       (tester) async {
     await _open(tester, _Backend());
-    for (final key in [
-      'goals',
-      'assessment',
-      'therapy',
-      'health',
-      'files',
-      'summary'
-    ]) {
+    for (final key in ['assessment', 'therapy', 'health', 'files', 'summary']) {
       expect(find.byKey(Key('tool-$key')), findsOneWidget);
     }
+    expect(find.byKey(const Key('tool-goals')), findsNothing);
   });
 
   testWidgets(
@@ -278,35 +236,15 @@ void main() {
     expect(messages, hasLength(1));
   });
 
-  testWidgets(
-      'goal editor persists patient goal before summary card references it',
+  testWidgets('summary opens session notes without sending a legacy goal card',
       (tester) async {
     final backend = _Backend();
-    await _open(tester, backend);
+    var opened = false;
+    await _open(tester, backend, onOpenSessionNotes: () => opened = true);
     await tester.tap(find.byKey(const Key('tool-summary')));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const Key('new-goal-title')), 'Latihan napas');
-    await tester.ensureVisible(find.byKey(const Key('save-goal')));
-    await tester.tap(find.byKey(const Key('save-goal')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const Key('summary-insight')), 'Lanjutkan latihan harian.');
-    await tester.scrollUntilVisible(find.byKey(const Key('send-summary')), 180,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.byKey(const Key('send-summary')));
-    await tester.pumpAndSettle();
-    expect(backend.cards.single['kind'], 'session_summary');
-    expect(backend.cards.single['metadata'], {
-      'session_id': 'session-1',
-      'goal_ids': ['goal-new'],
-      'insight': 'Lanjutkan latihan harian.'
-    });
-    final goalIndex = backend.requests
-        .indexWhere((r) => r.method == 'POST' && r.url.path == '/v1/goals');
-    final cardIndex = backend.requests
-        .indexWhere((r) => r.method == 'POST' && r.url.path == '/v1/messages');
-    expect(goalIndex, lessThan(cardIndex));
+    expect(opened, true);
+    expect(backend.requests, isEmpty);
   });
 
   testWidgets(
@@ -315,6 +253,8 @@ void main() {
     final backend = _Backend();
     await _open(tester, backend);
     await tester.tap(find.byKey(const Key('tool-health')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-diagnosis-editor')));
     await tester.pumpAndSettle();
     await tester.enterText(
         find.descendant(
@@ -336,17 +276,6 @@ void main() {
         'F41.1 - Generalized anxiety disorder');
     expect(find.byKey(const Key('add-medication')), findsNothing);
     expect(find.textContaining('psikiater'), findsWidgets);
-  });
-
-  testWidgets('consent failure shows retry and never presents stale goals',
-      (tester) async {
-    final backend = _Backend()..denyGoals = true;
-    await _open(tester, backend);
-    await tester.tap(find.byKey(const Key('tool-goals')));
-    await tester.pumpAndSettle();
-    expect(find.text('Coba Lagi'), findsOneWidget);
-    expect(find.text('Jalan pagi'), findsNothing);
-    expect(find.byKey(const Key('save-goal')), findsNothing);
   });
 
   testWidgets('late successful card cannot emit into another account',
@@ -467,106 +396,40 @@ void main() {
     expect(backend.medications, isEmpty);
   });
 
-  testWidgets('psychiatrist creates a real patient medication', (tester) async {
-    final backend = _Backend()..psychiatrist = true;
-    backend.medications.clear();
-    await _open(tester, backend);
-    await tester.tap(find.byKey(const Key('tool-health')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('add-medication')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const Key('medication-name')), 'Obat baru');
-    await tester.enterText(find.byKey(const Key('medication-dosage')), '5 mg');
-    await tester.scrollUntilVisible(
-        find.byKey(const Key('save-medication')), 180,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.byKey(const Key('save-medication')));
-    await tester.pumpAndSettle();
-    final request = backend.requests.singleWhere(
-        (r) => r.method == 'POST' && r.url.path == '/v1/medications');
-    final body = jsonDecode(request.body) as Map<String, dynamic>;
-    expect(body['patient_id'], 'patient-1');
-    expect(body['name'], 'Obat baru');
-    expect(body['dosage'], '5 mg');
-    expect(backend.medications.single['id'], 'med-new');
-  });
-
-  testWidgets(
-      'invalid new medication cannot retry a previous successful creation',
+  testWidgets('clinical profile shows issued prescriptions for this pair',
       (tester) async {
     final backend = _Backend()..psychiatrist = true;
     backend.medications.clear();
+    backend.prescriptions.addAll([
+      for (final (id, patient, professional, status) in [
+        ('shown', 'patient-1', 'professional-1', 'issued'),
+        ('other-patient', 'patient-2', 'professional-1', 'issued'),
+        ('other-professional', 'patient-1', 'professional-2', 'issued'),
+        ('draft', 'patient-1', 'professional-1', 'draft'),
+      ])
+        {
+          'id': id,
+          'patient_id': patient,
+          'professional_id': professional,
+          'status': status,
+          'qr_token': 'token-$id',
+          'items': [
+            {'name': 'Obat $id', 'dose': '5 mg'}
+          ],
+        }
+    ]);
     await _open(tester, backend);
     await tester.tap(find.byKey(const Key('tool-health')));
     await tester.pumpAndSettle();
+    expect(find.text('Obat shown'), findsOneWidget);
+    expect(find.text('Obat other-patient'), findsNothing);
+    expect(find.text('Obat other-professional'), findsNothing);
+    expect(find.text('Obat draft'), findsNothing);
     await tester.tap(find.byKey(const Key('add-medication')));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const Key('medication-name')), 'Obat baru');
-    await tester.scrollUntilVisible(
-        find.byKey(const Key('save-medication')), 180,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.byKey(const Key('save-medication')));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('add-medication')));
-    await tester.tap(find.byKey(const Key('add-medication')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-        find.byKey(const Key('save-medication')), 180,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.byKey(const Key('save-medication')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Coba Lagi'), -180,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Coba Lagi'));
-    await tester.pumpAndSettle();
-    expect(
-        backend.requests.where((request) =>
-            request.method == 'POST' && request.url.path == '/v1/medications'),
-        hasLength(1));
-  });
-
-  testWidgets(
-      'medication create retries same intent after lost response without duplicate',
-      (tester) async {
-    final backend = _Backend()
-      ..psychiatrist = true
-      ..failFirstMedication = true;
-    backend.medications.clear();
-    await _open(tester, backend);
-    await tester.tap(find.byKey(const Key('tool-health')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('add-medication')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const Key('medication-name')), 'Obat baru');
-    await tester.scrollUntilVisible(
-        find.byKey(const Key('save-medication')), 180,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.byKey(const Key('save-medication')));
-    await tester.pumpAndSettle();
-    final retry = find.text('Coba Lagi');
-    await tester.scrollUntilVisible(retry, -180,
-        scrollable: find.byType(Scrollable).first);
-    await Scrollable.ensureVisible(tester.element(retry), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(backend.medications, hasLength(1));
-    final requests = backend.requests
-        .where((request) =>
-            request.method == 'POST' && request.url.path == '/v1/medications')
-        .toList();
-    expect(requests, hasLength(2));
-    final firstKey = requests.first.headers['Idempotency-Key'] ??
-        requests.first.headers['idempotency-key'];
-    final lastKey = requests.last.headers['Idempotency-Key'] ??
-        requests.last.headers['idempotency-key'];
-    expect(firstKey, isNotEmpty);
-    expect(lastKey, firstKey);
+    expect(find.text('Buat Resep Baru'), findsOneWidget);
+    expect(find.text('Tambah Obat Pertama'), findsOneWidget);
+    expect(backend.requests.where((r) => r.method == 'POST'), isEmpty);
   });
 
   testWidgets(
@@ -584,7 +447,9 @@ void main() {
         backend.requests
             .where((request) => request.url.path == '/v1/medications'),
         hasLength(1));
-    expect(find.text('Obat awal'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Obat awal 10 mg'), 140,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Obat awal 10 mg'), findsOneWidget);
   });
 
   testWidgets('open tools expire at session end and discard late card response',

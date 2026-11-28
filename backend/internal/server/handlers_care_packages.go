@@ -478,7 +478,7 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 			return
 		}
 		var updated store.CareSession
-		changed := true
+		var noteMessage *store.ChatMessage
 		var rxID string
 		if req.SummaryForPatient != nil || req.PrivateNote != nil || len(req.PrescriptionItems) > 0 {
 			var rx store.EPrescription
@@ -515,7 +515,7 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 					},
 				}
 			}
-			updated, rxID, changed, err = s.store.SaveCareSessionNotes(r.Context(), sessionID, claims.Subject, req.MeetingURL, req.SummaryForPatient, req.PrivateNote, prescriptionIntent, rx, rxItemsFromRequest(req.PrescriptionItems))
+			updated, rxID, noteMessage, err = s.store.SaveCareSessionNotes(r.Context(), sessionID, claims.Subject, req.MeetingURL, req.SummaryForPatient, req.PrivateNote, prescriptionIntent, rx, rxItemsFromRequest(req.PrescriptionItems))
 		} else {
 			updated, err = s.store.PatchCareSessionDetail(r.Context(), sessionID, req.MeetingURL, nil, nil)
 		}
@@ -533,7 +533,10 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 				"Resep baru tersedia", "Resep elektronik barumu sudah tersedia di Malva.",
 				map[string]string{"prescription_id": rxID, "professional_id": claims.Subject})
 		}
-		if changed && req.SummaryForPatient != nil && strings.TrimSpace(*req.SummaryForPatient) != "" {
+		if noteMessage != nil {
+			s.publishChatMessage(*noteMessage, cs.PatientID)
+		}
+		if noteMessage != nil && updated.SummaryForPatient != "" {
 			s.notifyPatient(r, cs.PatientID, "session_summary",
 				"Ringkasan sesi tersedia",
 				"Profesional membagikan ringkasan sesi terakhirmu.",

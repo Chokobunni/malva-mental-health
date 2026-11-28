@@ -20,6 +20,7 @@ func TestSessionLifecycleContract(t *testing.T) {
 	patient := createIdentityTestUser(t, db, st, "patient", nil)
 	professional := createIdentityTestUser(t, db, st, "professional", nil)
 	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM chat_messages WHERE patient_id=$1 AND professional_id=$2`, patient.ID, professional.ID)
 		_, _ = db.ExecContext(context.Background(), `DELETE FROM care_sessions WHERE patient_id=$1`, patient.ID)
 	})
 	srv := newOnboardingTestServer(db)

@@ -125,10 +125,12 @@ class ClinicalSectionMessage extends StatelessWidget {
 }
 
 class ClinicalDiagnosisCard extends StatelessWidget {
-  const ClinicalDiagnosisCard({super.key, required this.record, this.onEdit});
+  const ClinicalDiagnosisCard(
+      {super.key, required this.record, this.onEdit, this.stacked = false});
 
   final BackendHealthRecord record;
   final VoidCallback? onEdit;
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
@@ -142,11 +144,14 @@ class ClinicalDiagnosisCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF692C8D), Color(0xFF481B65)],
-        ),
+        color: stacked ? const Color(0xff512271) : null,
+        gradient: stacked
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF692C8D), Color(0xFF481B65)],
+              ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,15 +177,20 @@ class ClinicalDiagnosisCard extends StatelessWidget {
                               fontWeight: FontWeight.w800)),
                     ),
                   ),
-              if (record.updatedAt case final updated?)
-                Text('Diperbarui: ${formatWibDateShort(updated)}',
+              if (!stacked && record.updatedAt != null)
+                Text('Diperbarui: ${formatWibDateShort(record.updatedAt!)}',
                     style:
                         const TextStyle(color: Colors.white70, fontSize: 12)),
             ],
           ),
+          if (stacked && record.updatedAt != null) ...[
+            const SizedBox(height: 12),
+            Text('Diperbarui: ${formatWibDateShort(record.updatedAt!)}',
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
           for (final (index, line) in lines.indexed) ...[
             const SizedBox(height: 12),
-            if (lines.length > 1 && pattern.hasMatch(line))
+            if ((stacked || lines.length > 1) && pattern.hasMatch(line))
               Text(index == 0 ? 'PRIMARY' : 'SECONDARY',
                   style: const TextStyle(
                       color: Colors.white70,
@@ -195,8 +205,11 @@ class ClinicalDiagnosisCard extends StatelessWidget {
           if (record.authorName.isNotEmpty || onEdit != null) ...[
             const Divider(color: Colors.white24, height: 26),
             Wrap(
+              direction: stacked ? Axis.vertical : Axis.horizontal,
               alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+              crossAxisAlignment: stacked
+                  ? WrapCrossAlignment.start
+                  : WrapCrossAlignment.center,
               spacing: 12,
               runSpacing: 6,
               children: [
