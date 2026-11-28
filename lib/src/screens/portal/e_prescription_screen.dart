@@ -160,7 +160,9 @@ class _EPrescriptionScreenState extends ConsumerState<EPrescriptionScreen> {
                 backgroundColor: prescriptionPurple,
                 foregroundColor: Colors.white,
                 icon: const Icon(Icons.add),
-                label: const Text('Resep Baru'),
+                label: const Text('Resep Baru',
+                    style: TextStyle(
+                        fontFamily: 'Roboto', fontWeight: FontWeight.w800)),
                 onPressed: () async {
                   await Navigator.push(
                       context,
@@ -484,6 +486,7 @@ class _EPrescriptionDraftState extends ConsumerState<EPrescriptionDraftScreen> {
                           style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xfff5eef8),
                             foregroundColor: prescriptionHeader,
+                            textStyle: const TextStyle(fontFamily: 'Roboto'),
                             minimumSize: const Size(0, 49),
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(15)),

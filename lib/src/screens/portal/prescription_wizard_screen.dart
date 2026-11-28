@@ -1141,6 +1141,7 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                         FilledButton(
                           style: FilledButton.styleFrom(
                               backgroundColor: _purple,
+                              textStyle: const TextStyle(fontFamily: 'Roboto'),
                               minimumSize: const Size(0, 46),
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(15))),
@@ -1363,6 +1364,8 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                           child: FilledButton(
                               style: FilledButton.styleFrom(
                                   backgroundColor: prescriptionTint,
+                                  textStyle:
+                                      const TextStyle(fontFamily: 'Roboto'),
                                   foregroundColor: prescriptionHeader),
                               onPressed: () => Navigator.pop(dialog),
                               child: const Text('Batal'))),
@@ -1370,7 +1373,9 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                       Expanded(
                           child: FilledButton(
                               style: FilledButton.styleFrom(
-                                  backgroundColor: _purple),
+                                  backgroundColor: _purple,
+                                  textStyle:
+                                      const TextStyle(fontFamily: 'Roboto')),
                               onPressed: () {
                                 if (form.currentState!.validate())
                                   Navigator.pop(dialog, parsed());

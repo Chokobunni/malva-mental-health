@@ -21,6 +21,8 @@ AppBar prescriptionAppBar({
       toolbarHeight: subtitle == null ? 72 : 80,
       backgroundColor: prescriptionHeader,
       foregroundColor: Colors.white,
+      titleTextStyle:
+          const TextStyle(fontFamily: 'Roboto', color: Colors.white),
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
@@ -130,6 +132,7 @@ class PrescriptionFooter extends StatelessWidget {
                           disabledBackgroundColor: const Color(0xffdfe6ee),
                           disabledForegroundColor: const Color(0xff738398),
                           minimumSize: const Size.fromHeight(48),
+                          textStyle: const TextStyle(fontFamily: 'Roboto'),
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(15)),
                         ),

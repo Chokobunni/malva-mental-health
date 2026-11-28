@@ -1752,7 +1752,7 @@ func (s *Store) CreateMedicationLog(ctx context.Context, input MedicationLog) (M
 				return MedicationLog{}, err
 			}
 			if start.IsZero() {
-				return MedicationLog{}, errors.New("Belum ada jadwal minum obat pada waktu ini.")
+				return MedicationLog{}, errors.New("belum ada jadwal minum obat pada waktu ini")
 			}
 			debit = medicationStockDebit(schedule, form, start)
 		}
