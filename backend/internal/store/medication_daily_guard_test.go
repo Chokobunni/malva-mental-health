@@ -59,6 +59,16 @@ func TestMedicationConsumedLogsFollowWibSchedule(t *testing.T) {
 	if _, err = s.CreateMedicationLog(ctx, input); err != nil {
 		t.Fatalf("next day at noon must be available: %v", err)
 	}
+	med.Schedule = []byte(`{"times":["23:00"],"weekdays":[1,2,3,4,5,6,7],"start_at":"2026-01-01T00:00:00+07:00","units_per_dose":2}`)
+	med.KeepStock = true
+	if _, err = s.UpdateMedication(ctx, patient, med.ID, med); err != nil {
+		t.Fatal(err)
+	}
+	input.TakenAt = firstAt.Add(11 * time.Hour)
+	coalesced, err := s.CreateMedicationLog(ctx, input)
+	if err != nil || coalesced.ID != second.ID {
+		t.Fatalf("same-day reschedule must respect the total already logged: %v", err)
+	}
 	var stock, logs int
 	if err := db.QueryRowContext(ctx, `SELECT current_stock FROM medications WHERE id=$1`, med.ID).Scan(&stock); err != nil {
 		t.Fatal(err)

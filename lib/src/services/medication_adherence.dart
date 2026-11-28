@@ -13,7 +13,8 @@ DateTime medicationDay(DateTime at) {
 }
 
 ({bool available, DateTime? next, DateTime? due}) medicationDoseWindow(
-    Medication medication, DateTime at) {
+    Medication medication, DateTime at,
+    {Iterable<MedicationLog> logs = const []}) {
   final day = medicationDay(at);
   final routine = medication.schedule;
   final last = medication.lastTakenAt;
@@ -32,6 +33,18 @@ DateTime medicationDay(DateTime at) {
     return (available: true, next: null, due: day);
   }
   final hours = routine.intervalHours;
+  final exhausted = hours == 0 &&
+      last != null &&
+      isSameLocalDay(last, at) &&
+      {
+            last,
+            for (final log in logs)
+              if (log.medicationId == medication.id &&
+                  normalizedMedicationStatus(log.status) == 'taken' &&
+                  isSameLocalDay(log.takenAt, at))
+                log.takenAt,
+          }.length >=
+          routine.times.length;
   final beginning = hours > 0 ? at.subtract(Duration(hours: hours)) : day;
   final current = MedicationReminderService.routineOccurrences(routine,
           now: hours > 0
@@ -40,14 +53,20 @@ DateTime medicationDay(DateTime at) {
           until: at.add(const Duration(microseconds: 1)),
           limit: 10)
       .lastOrNull;
-  final available = current != null && (last == null || last.isBefore(current));
+  final available =
+      !exhausted && current != null && (last == null || last.isBefore(current));
   return (
     available: available,
     due: current,
     next: available
         ? null
         : MedicationReminderService.routineOccurrences(routine,
-                now: at, limit: 1)
+                now: exhausted
+                    ? day
+                        .add(const Duration(days: 1))
+                        .subtract(const Duration(microseconds: 1))
+                    : at,
+                limit: 1)
             .firstOrNull,
   );
 }

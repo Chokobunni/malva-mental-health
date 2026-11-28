@@ -11,7 +11,7 @@ import (
 
 // medicationDoseWindow identifies the single dose that can be recorded at at.
 // Calendar routines close at midnight WIB. Hourly intervals can span midnight.
-func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Time) {
+func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Time, dailyLimit int) {
 	var routine struct {
 		Times          []string `json:"times"`
 		Weekdays       []int    `json:"weekdays"`
@@ -26,7 +26,7 @@ func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Ti
 	end = day.AddDate(0, 0, 1)
 	anchor, _ := time.ParseInLocation(time.RFC3339, routine.StartAt, at.Location())
 	if !anchor.IsZero() && at.Before(anchor) {
-		return time.Time{}, end
+		return time.Time{}, end, 0
 	}
 	dueWeekday := func(t time.Time) bool {
 		weekday := (int(t.Weekday())+6)%7 + 1
@@ -39,33 +39,33 @@ func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Ti
 	}
 	if len(routine.Times) == 0 {
 		if !dueWeekday(day) {
-			return time.Time{}, end
+			return time.Time{}, end, 0
 		}
-		return day, end
+		return day, end, 1
 	}
 	if routine.IntervalHours > 0 && !anchor.IsZero() {
 		step := time.Duration(routine.IntervalHours) * time.Hour
 		candidate := anchor.Add(at.Sub(anchor) / step * step)
 		if dueWeekday(candidate) {
-			return candidate, candidate.Add(step)
+			return candidate, candidate.Add(step), 0
 		}
-		return time.Time{}, end
+		return time.Time{}, end, 0
 	}
 	anchor = anchor.In(at.Location())
 	if !dueWeekday(day) {
-		return time.Time{}, end
+		return time.Time{}, end, 0
 	}
 	if routine.IntervalDays > 1 {
 		anchorDay := time.Date(anchor.Year(), anchor.Month(), anchor.Day(), 0, 0, 0, 0, at.Location())
 		if int(day.Sub(anchorDay).Hours()/24)%routine.IntervalDays != 0 {
-			return time.Time{}, end
+			return time.Time{}, end, 0
 		}
 	}
 	if routine.IntervalMonths > 0 {
 		elapsed := (day.Year()-anchor.Year())*12 + int(day.Month()-anchor.Month())
 		lastDay := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, at.Location()).Day()
 		if elapsed < 0 || elapsed%routine.IntervalMonths != 0 || day.Day() != min(anchor.Day(), lastDay) {
-			return time.Time{}, end
+			return time.Time{}, end, 0
 		}
 	}
 	for _, label := range routine.Times {
@@ -85,7 +85,7 @@ func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Ti
 			start = due
 		}
 	}
-	return start, end
+	return start, end, len(routine.Times)
 }
 
 func medicationStockDebit(raw json.RawMessage, form string, due time.Time) float64 {

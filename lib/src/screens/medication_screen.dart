@@ -376,7 +376,9 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                       serverReady: _looksLikeServerId(med.id),
                       busy: _pendingLogs.contains(med.id),
                       retry: _unsavedLogs.containsKey(med.id),
-                      nextDose: medicationDoseWindow(med, now).next,
+                      nextDose: medicationDoseWindow(med, now,
+                              logs: storeState.medicationLogs)
+                          .next,
                       onReport: _pendingLogs.contains(med.id) ||
                               _pendingDeletions.contains(med.id) ||
                               !_looksLikeServerId(med.id)

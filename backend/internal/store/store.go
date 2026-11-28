@@ -1735,16 +1735,26 @@ func (s *Store) CreateMedicationLog(ctx context.Context, input MedicationLog) (M
 			return MedicationLog{}, err
 		}
 		if input.Status == "taken" || input.Status == "partial" {
-			start, end := medicationDoseWindow(schedule, input.TakenAt)
+			start, end, dailyLimit := medicationDoseWindow(schedule, input.TakenAt)
+			local := input.TakenAt.In(clock.Location())
+			day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, clock.Location())
 			// Include exact retries even if the schedule has since changed.
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, patient_id, medication_id, medication_name, status, taken_at, created_at
 				FROM medication_logs
 				WHERE patient_id=$1 AND medication_id=$2 AND status IN ('taken','partial')
-				  AND (taken_at = $3 OR ($4::boolean AND taken_at >= $5 AND taken_at < $6))
+				  AND (taken_at = $3 OR ($4::boolean AND (
+				    (taken_at >= $5 AND taken_at < $6)
+				    OR ($7::int > 0 AND taken_at >= $8 AND taken_at < $9 AND (
+				      SELECT count(*) FROM medication_logs
+				      WHERE patient_id=$1 AND medication_id=$2 AND status IN ('taken','partial')
+				         AND taken_at >= $8 AND taken_at < $9
+				    ) >= $7)
+				  )))
 				ORDER BY (taken_at = $3) DESC, taken_at DESC
 				LIMIT 1
-			`, input.PatientID, input.MedicationID, input.TakenAt, !start.IsZero(), start, end).Scan(&saved.ID, &saved.PatientID, &saved.MedicationID, &saved.MedicationName, &saved.Status, &saved.TakenAt, &saved.CreatedAt)
+			`, input.PatientID, input.MedicationID, input.TakenAt, !start.IsZero(), start, end,
+				dailyLimit, day, day.AddDate(0, 0, 1)).Scan(&saved.ID, &saved.PatientID, &saved.MedicationID, &saved.MedicationName, &saved.Status, &saved.TakenAt, &saved.CreatedAt)
 			if err == nil {
 				return saved, nil
 			}

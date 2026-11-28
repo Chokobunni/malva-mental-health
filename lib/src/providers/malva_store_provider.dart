@@ -840,7 +840,8 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
     final med =
         state.medications.where((m) => m.id == medicationId).firstOrNull;
     return med != null &&
-        medicationDoseWindow(med, ServerClock.now()).available;
+        medicationDoseWindow(med, ServerClock.now(), logs: state.medicationLogs)
+            .available;
   }
 
   bool takeMedication(String medicationId, {String status = 'taken'}) {
@@ -854,7 +855,7 @@ class MalvaStoreNotifier extends StateNotifier<MalvaStoreState> {
     // Hanya dosis yang benar-benar masuk (utuh atau sebagian) yang mengurangi
     // stok dan memperbarui penanda "terakhir diminum".
     final consumed = status == 'taken' || status == 'partial';
-    final window = medicationDoseWindow(med, now);
+    final window = medicationDoseWindow(med, now, logs: state.medicationLogs);
     if (consumed && !window.available) return false;
     final routine = med.schedule;
     final debit = routine == null

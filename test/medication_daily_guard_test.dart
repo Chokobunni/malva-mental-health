@@ -116,6 +116,17 @@ void main() {
     expect(
         medicationDoseWindow(both, noon.add(const Duration(days: 1))).available,
         isTrue);
+    final rescheduled = med.copyWith(
+      schedule: MedicationSchedule(
+        times: const ['20:00'],
+        weekdays: const [1, 2, 3, 4, 5, 6, 7],
+        startAt: noon,
+      ),
+    );
+    final window =
+        medicationDoseWindow(rescheduled, noon.add(const Duration(hours: 8)));
+    expect(window.available, isFalse);
+    expect(window.next, noon.add(const Duration(hours: 32)));
   });
 
   test('skipped does not consume or prevent the first taken dose', () {
