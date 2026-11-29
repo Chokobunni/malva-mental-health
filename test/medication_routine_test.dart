@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:malva_mental_health/src/models.dart';
+import 'package:malva_mental_health/src/services/medication_adherence.dart';
 import 'package:malva_mental_health/src/services/medication_reminder_service.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 import 'package:malva_mental_health/src/time/wib.dart';
@@ -151,9 +152,38 @@ void main() {
             .toList(),
         [
           '2026-11-10T17:15:00.000+07:00',
-          '2026-11-11T01:15:00.000+07:00',
-          '2026-11-11T09:15:00.000+07:00'
+          '2026-11-11T09:15:00.000+07:00',
+          '2026-11-11T17:15:00.000+07:00'
         ]);
+  });
+  test('hourly slots and dose recording restart at daily WIB start', () {
+    final routine = MedicationSchedule.fromJson({
+      'times': ['08:00'],
+      'weekdays': [1, 2, 3, 4, 5, 6, 7],
+      'start_at': '2026-11-10T08:00:00+07:00',
+      'interval_hours': 5,
+      'units_per_dose': 1,
+    });
+    final medication = BackendMedication.fromJson({
+      'id': 'm1',
+      'name': 'Obat',
+      'schedule': routine.toJson(),
+    }).toMedication();
+    expect(
+      MedicationReminderService.routineOccurrences(routine,
+              now: wibFromParts(2026, 11, 10, 14), limit: 5)
+          .map(formatWibBubbleTime),
+      ['18:00', '23:00', '08:00', '13:00', '18:00'],
+    );
+    final midnight =
+        medicationDoseWindow(medication, wibFromParts(2026, 11, 11, 4));
+    expect(midnight.available, isFalse);
+    expect(midnight.due, isNull);
+    expect(midnight.next, wibFromParts(2026, 11, 11, 8));
+    expect(
+        medicationDoseWindow(medication, wibFromParts(2026, 11, 11, 8))
+            .available,
+        isTrue);
   });
   test('every two days preserves chosen times across calendar dates', () {
     final s = MedicationSchedule.fromJson({

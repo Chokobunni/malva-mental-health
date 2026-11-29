@@ -326,18 +326,41 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
     });
   }
 
-  Future<void> _editMedication(BackendMedication medication) async {
+  Future<void> _editMedication([BackendMedication? medication]) async {
     if (!_ownsAccount || !_psychiatrist) return;
+    final intent = newClientIntentId();
     BackendMedication? updated;
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => EPrescriptionFormScreen(
         session: widget.session,
-        initialMedication: medication.toMedication(),
+        initialMedication: medication?.toMedication(),
+        preselectedPatientId: widget.patientId,
+        preselectedPatientName: widget.patientName,
+        lockPatient: true,
         onSaveMedication: (value) async {
           final reminder = value.reminders.firstOrNull;
+          if (medication == null) {
+            updated = await widget.apiClient.createMedication(
+              accessToken: _token,
+              patientId: widget.patientId,
+              sessionId: widget.sessionId,
+              idempotencyKey: intent,
+              name: value.name,
+              dosage: value.dosage,
+              form: value.form,
+              reminderTime: reminder?.label ?? '',
+              relationToMeal: reminder?.relationToMeal ?? '',
+              currentStock: value.currentStock,
+              alertBelow: value.alertBelow,
+              source: 'Profesional',
+              schedule: value.schedule,
+            );
+            return;
+          }
           updated = await widget.apiClient.updateMedication(
             accessToken: _token,
             patientId: widget.patientId,
+            sessionId: widget.sessionId,
             medicationId: medication.id,
             name: value.name,
             dosage: value.dosage,
@@ -357,7 +380,7 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
     ));
     if (saved != true || updated == null || !_ownsAccount) return;
     setState(() => _medications = [
-          ...?_medications?.where((item) => item.id != medication.id),
+          ...?_medications?.where((item) => item.id != updated!.id),
           updated!,
         ]);
     _notice('Obat tersimpan.');
@@ -909,6 +932,15 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
       ),
       const SizedBox(height: 20),
       Text('Obat pasien', style: Theme.of(context).textTheme.titleMedium),
+      if (_psychiatrist && _medications != null)
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _busy ? null : () => _editMedication(),
+            icon: const Icon(Icons.add),
+            label: const Text('Tambah obat'),
+          ),
+        ),
       const SizedBox(height: 12),
       if (_medicationError case final error?)
         FriendlyErrorCard(error: error, onRetry: () => _run(_loadMedications)),
@@ -927,8 +959,13 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
             rx: rx,
             patientName: widget.patientName,
             onDetail: _busy ? null : () => _openPrescription(rx),
-            onEdit: !_busy && _psychiatrist && rx.items.isNotEmpty
-                ? () => _openPrescription(rx, true)
+            onEdit: !_busy && _psychiatrist && rx.items.length == 1
+                ? () {
+                    final med = _medications
+                        ?.where((med) => med.id == rx.items.single.medicationId)
+                        .firstOrNull;
+                    if (med != null) _editMedication(med);
+                  }
                 : null,
             onDelete:
                 !_busy && _psychiatrist ? () => _deletePrescription(rx) : null,
@@ -993,6 +1030,7 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
                         .updateHealthRecordDiagnosis(
                             accessToken: _token,
                             patientId: widget.patientId,
+                            sessionId: widget.sessionId,
                             diagnosisSummary: summary);
                     if (!_ownsAccount) return;
                     setState(() {

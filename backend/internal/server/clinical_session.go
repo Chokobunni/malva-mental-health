@@ -56,3 +56,24 @@ func (s *Server) publishClinicalChange(patientID, resource string) {
 		s.hub.Publish(patientID, realtime.Event{Type: "clinical_data_changed", Data: map[string]string{"patient_id": patientID, "resource": resource}})
 	}
 }
+
+func (s *Server) clinicalProfileConsentAllows(r *http.Request, patientID, professionalID, scope string) bool {
+	active, err := s.store.ClinicalProfileAccessActive(r.Context(), patientID, professionalID)
+	if err != nil || !active {
+		return false
+	}
+	consent, err := s.store.GetPatientDataConsent(r.Context(), patientID, professionalID)
+	if err != nil {
+		return false
+	}
+	if scope == "medications" {
+		return consent.ShareMedications
+	}
+	return consent.ShareHealthRecord
+}
+
+func (s *Server) publishClinicalProfileCard(message *store.ChatMessage) {
+	if message != nil {
+		s.publishChatMessage(*message, message.PatientID)
+	}
+}

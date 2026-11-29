@@ -365,18 +365,27 @@ void main() {
     await _open(tester, backend);
     await tester.tap(find.byKey(const Key('tool-health')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('edit-medication-med-1')));
-    await tester.tap(find.byKey(const Key('edit-medication-med-1')));
+    final edit = find.byKey(const Key('edit-medication-med-1'));
+    for (var frame = 0;
+        frame < 10 && tester.widget<IconButton>(edit).onPressed == null;
+        frame++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(tester.widget<IconButton>(edit).onPressed, isNotNull);
+    await tester.ensureVisible(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(edit);
     await tester.pumpAndSettle();
     expect(find.text('Detail Obat'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('rx-name')), 'Obat diperbarui');
     await tester.tap(find.byKey(const Key('rx-next')));
     await tester.pumpAndSettle();
     expect(find.text('Atur Rutinitas'), findsOneWidget);
-    await tester.tap(find.text('Simpan Obat ke Resep'));
+    await tester.tap(find.text('Simpan Obat'));
     await tester.pumpAndSettle();
     final request = backend.requests.singleWhere(
         (r) => r.method == 'PUT' && r.url.path == '/v1/medications/med-1');
+    expect(request.url.queryParameters['session_id'], 'session-1');
     expect(jsonDecode(request.body), {
       'patient_id': 'patient-1',
       'name': 'Obat diperbarui',

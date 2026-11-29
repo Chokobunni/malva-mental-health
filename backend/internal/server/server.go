@@ -1365,9 +1365,6 @@ func (s *Server) createMedication(w http.ResponseWriter, r *http.Request, claims
 			return
 		}
 		patientID = resolved
-		if !s.requireSessionNoteMutation(w, r, claims, patientID, "medications") {
-			return
-		}
 	} else if claims.Role != "patient" {
 		writeError(w, http.StatusForbidden, errors.New("only patients and professionals can create medications"))
 		return
@@ -1401,7 +1398,7 @@ func (s *Server) createMedication(w http.ResponseWriter, r *http.Request, claims
 		}
 		medicationID = store.ClinicalRetryID("medication", claims.Subject+":"+patientID, key)
 	}
-	item, err := s.store.UpsertMedication(r.Context(), store.Medication{
+	input := store.Medication{
 		ID:             medicationID,
 		PatientID:      patientID,
 		Name:           req.Name,
@@ -1413,18 +1410,25 @@ func (s *Server) createMedication(w http.ResponseWriter, r *http.Request, claims
 		AlertBelow:     req.AlertBelow,
 		Source:         req.Source,
 		Schedule:       req.Schedule,
-	})
+	}
+	var item store.Medication
+	var message *store.ChatMessage
+	var err error
+	if claims.Role == "professional" {
+		item, message, err = s.store.SaveClinicalProfileMedication(r.Context(), claims.Subject, strings.TrimSpace(r.URL.Query().Get("session_id")), input, false)
+	} else {
+		item, err = s.store.UpsertMedication(r.Context(), input)
+	}
 	if err != nil {
+		if errors.Is(err, store.ErrClinicalProfileForbidden) {
+			writeError(w, http.StatusForbidden, err)
+			return
+		}
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	s.publishClinicalChange(patientID, "medications")
-	if claims.Role == "professional" {
-		s.notifyPatient(r, patientID, "medication_prescribed",
-			"Obat baru ditambahkan",
-			"Profesional menambahkan obat baru ke rencana pengobatanmu.",
-			map[string]string{"medication_id": item.ID})
-	}
+	s.publishClinicalProfileCard(message)
 	writeJSON(w, http.StatusCreated, map[string]any{"medication": medicationForResponse(item)})
 }
 
@@ -1445,9 +1449,6 @@ func (s *Server) resolveMedicationPatient(w http.ResponseWriter, r *http.Request
 		resolved, err := s.authorizePatientAccess(r, claims, requestedPatientID)
 		if err != nil {
 			writeError(w, http.StatusForbidden, err)
-			return "", false
-		}
-		if !s.requireSessionNoteMutation(w, r, claims, resolved, "medications") {
 			return "", false
 		}
 		return resolved, true
@@ -1496,7 +1497,8 @@ func (s *Server) updateMedication(w http.ResponseWriter, r *http.Request, claims
 		writeError(w, http.StatusBadRequest, errors.New("medication stock values cannot be negative"))
 		return
 	}
-	item, err := s.store.UpdateMedication(r.Context(), patientID, medicationID, store.Medication{
+	input := store.Medication{
+		ID:             medicationID,
 		PatientID:      patientID,
 		Name:           req.Name,
 		Dosage:         req.Dosage,
@@ -1508,8 +1510,21 @@ func (s *Server) updateMedication(w http.ResponseWriter, r *http.Request, claims
 		AlertBelow:     req.AlertBelow,
 		Source:         req.Source,
 		Schedule:       req.Schedule,
-	}, claims.Role == "professional" && strings.TrimSpace(r.URL.Query().Get("session_id")) != "")
+	}
+	var item store.Medication
+	var message *store.ChatMessage
+	var err error
+	if claims.Role == "professional" {
+		input.Source = ""
+		item, message, err = s.store.SaveClinicalProfileMedication(r.Context(), claims.Subject, strings.TrimSpace(r.URL.Query().Get("session_id")), input, true)
+	} else {
+		item, err = s.store.UpdateMedication(r.Context(), patientID, medicationID, input)
+	}
 	if err != nil {
+		if errors.Is(err, store.ErrClinicalProfileForbidden) {
+			writeError(w, http.StatusForbidden, err)
+			return
+		}
 		if errors.Is(err, store.ErrMedicationNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "obat tidak ditemukan"})
 			return
@@ -1518,6 +1533,7 @@ func (s *Server) updateMedication(w http.ResponseWriter, r *http.Request, claims
 		return
 	}
 	s.publishClinicalChange(patientID, "medications")
+	s.publishClinicalProfileCard(message)
 	writeJSON(w, http.StatusOK, map[string]any{"medication": medicationForResponse(item)})
 }
 
@@ -1532,6 +1548,9 @@ func (s *Server) deleteMedication(w http.ResponseWriter, r *http.Request, claims
 	}
 	patientID, ok := s.resolveMedicationPatient(w, r, claims, r.URL.Query().Get("patient_id"))
 	if !ok {
+		return
+	}
+	if claims.Role == "professional" && !s.requireSessionNoteMutation(w, r, claims, patientID, "medications") {
 		return
 	}
 	if err := s.store.DeleteMedication(r.Context(), patientID, medicationID,
@@ -1553,7 +1572,7 @@ func (s *Server) listMedications(w http.ResponseWriter, r *http.Request, claims 
 		writeError(w, http.StatusForbidden, err)
 		return
 	}
-	if claims.Role == "professional" && !s.consentAllows(r, patientID, claims.Subject, "medications") {
+	if claims.Role == "professional" && !s.clinicalProfileConsentAllows(r, patientID, claims.Subject, "medications") {
 		writeError(w, http.StatusForbidden, errors.New("pasien belum membagikan data obat"))
 		return
 	}
@@ -1810,6 +1829,10 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, claims auth
 		text = text[:5000]
 	}
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	if kind == "clinical_profile" {
+		writeError(w, http.StatusForbidden, errors.New("kartu Profil Klinis dibuat otomatis"))
+		return
+	}
 	if claims.Role != "professional" && (kind == "attachment" || kind == "assessment_request" || kind == "therapy_request" || kind == "session_summary" || kind == "session_follow_up") {
 		writeError(w, http.StatusForbidden, errors.New("kartu ini hanya dapat dikirim profesional sesi"))
 		return

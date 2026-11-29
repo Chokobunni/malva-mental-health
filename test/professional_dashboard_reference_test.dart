@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -26,6 +28,7 @@ const _owner = AuthSession(
 class _Fixture {
   final updates = <Map<String, dynamic>>[];
   bool cancelled = false;
+  bool? completedDuringEditor;
   final bool multiple;
   _Fixture({this.multiple = false});
 
@@ -66,7 +69,18 @@ class _Fixture {
                         session('terminal', 'video', 'Sesi Terminal',
                             status: 'completed'),
                       ]
-                    : []
+                    : request.url.queryParameters['scope'] == 'past' &&
+                            completedDuringEditor == true
+                        ? [
+                            {
+                              ...session(
+                                  'completed-in-editor', 'chat', 'Pasien Uji',
+                                  status: 'completed'),
+                              'scheduled_at': wibIso(
+                                  wibNow().subtract(const Duration(hours: 2)))
+                            }
+                          ]
+                        : []
               },
             '/v1/credentials/me' => {
                 'credential': {'specialization': 'Psikiater (Sp.KJ)'}
@@ -181,6 +195,28 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -450));
     await tester.pumpAndSettle();
     expect(find.text('Professional').hitTestable(), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('completion waits for dashboard to become visible again',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final fixture = _Fixture()..completedDuringEditor = false;
+    await _mount(tester, fixture);
+    final navigator =
+        Navigator.of(tester.element(find.byType(ProfessionalDashboardScreen)));
+    unawaited(navigator.push<void>(MaterialPageRoute(
+        builder: (_) => const Scaffold(body: Text('Editor sedang terbuka')))));
+    await tester.pumpAndSettle();
+    fixture.completedDuringEditor = true;
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(find.text('Editor sedang terbuka'), findsOneWidget);
+    expect(find.text('Sesi Selesai'), findsNothing);
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Sesi Selesai'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

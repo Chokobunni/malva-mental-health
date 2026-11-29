@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -1234,6 +1235,7 @@ func (cs CareSession) CanManageNoteResourcesAt(now time.Time) bool {
 }
 
 var ErrSessionNotesClosed = errors.New("batas waktu pengisian catatan sesi berakhir")
+var ErrSessionMedicationAccess = errors.New("izin obat sesi tidak tersedia")
 
 // UpdateCareSessionDetail meeting_url / ringkasan sesi / catatan privat.
 func (s *Store) UpdateCareSessionDetail(ctx context.Context, sessionID, meetingURL, summary, privateNote string) (CareSession, error) {
@@ -1286,40 +1288,122 @@ func (s *Store) SaveCareSessionNotes(ctx context.Context, sessionID, authorID st
 	if session.ProfessionalID != authorID {
 		return CareSession{}, "", nil, sql.ErrNoRows
 	}
+	var medicationSaveID, noteFingerprint string
 	if len(items) > 0 {
-		var existing string
-		err := tx.QueryRowContext(ctx, "SELECT entity_id FROM audit_logs WHERE actor_id=$2 AND action='session_note.prescription_saved' AND metadata->>'intent'=$1 LIMIT 1", prescriptionIntent, authorID).Scan(&existing)
-		if err == nil {
+		payload, _ := json.Marshal([]*string{meetingURL, summary, privateNote})
+		noteFingerprint = fmt.Sprintf("%x", sha256.Sum256(payload))
+		var seen bool
+		err := tx.QueryRowContext(ctx, `SELECT id, COALESCE((metadata->'note_payloads') ? $3::text, false)
+			FROM audit_logs WHERE actor_id=$2 AND action='session_note.prescription_saved'
+			  AND metadata->>'intent'=$1 LIMIT 1`, prescriptionIntent, authorID, noteFingerprint).Scan(&medicationSaveID, &seen)
+		if err == nil && seen {
 			return session, "", nil, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return CareSession{}, "", nil, err
 		}
 	}
 	if !session.CanWriteNotesAt(clock.Now()) {
 		return CareSession{}, "", nil, ErrSessionNotesClosed
 	}
-	updated, err := patchCareSessionDetail(ctx, tx, sessionID, meetingURL, summary, privateNote)
-	if err != nil {
-		return CareSession{}, "", nil, err
-	}
 	var rxID string
-	if len(items) > 0 {
-		rx.ProfessionalID, rx.PatientID = session.ProfessionalID, session.PatientID
-		saved, err := saveEPrescriptionTx(ctx, tx, rx, items, false)
-		if err != nil {
+	if len(items) > 0 && medicationSaveID == "" {
+		var specialization, verification string
+		if err := tx.QueryRowContext(ctx, `SELECT specialization, verification_status FROM professional_credentials WHERE user_id=$1 FOR SHARE`, authorID).Scan(&specialization, &verification); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return CareSession{}, "", nil, ErrSessionMedicationAccess
+			}
 			return CareSession{}, "", nil, err
 		}
-		rxID = saved.ID
+		specialization = strings.ToUpper(specialization)
+		psychiatrist := strings.Contains(specialization, "KJ") ||
+			strings.Contains(specialization, "PSIKIATER") || strings.Contains(specialization, "PSIKIATRI")
+		if verification != "VERIFIED" || !psychiatrist {
+			return CareSession{}, "", nil, ErrSessionMedicationAccess
+		}
+		var allowed bool
+		if err := tx.QueryRowContext(ctx, `SELECT share_medications FROM patient_data_consents WHERE patient_id=$1 AND professional_id=$2 FOR SHARE`, session.PatientID, authorID).Scan(&allowed); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return CareSession{}, "", nil, ErrSessionMedicationAccess
+			}
+			return CareSession{}, "", nil, err
+		}
+		if !allowed {
+			return CareSession{}, "", nil, ErrSessionMedicationAccess
+		}
+		rx.ProfessionalID, rx.PatientID = session.ProfessionalID, session.PatientID
+		var additions []EPrescriptionItem
+		seen := make(map[string]bool)
+		for _, item := range items {
+			if item.MedicationID == nil {
+				additions = append(additions, item)
+				continue
+			}
+			id := *item.MedicationID
+			if item.ID != "" || !ValidClinicalClientID(id) || seen[id] {
+				return CareSession{}, "", nil, ErrPrescriptionConflict
+			}
+			seen[id] = true
+			reminder, meal := prescriptionMedicationRoutine(item.Schedule, "")
+			if len(item.Schedule) == 0 || string(item.Schedule) == "{}" {
+				err := tx.QueryRowContext(ctx, `SELECT reminder_time, relation_to_meal FROM medications
+					WHERE id=$1 AND patient_id=$2 AND active AND lower(trim(source)) IN ('profesional', 'prescription')
+					FOR UPDATE`, id, session.PatientID).Scan(&reminder, &meal)
+				if errors.Is(err, sql.ErrNoRows) {
+					return CareSession{}, "", nil, ErrMedicationNotFound
+				}
+				if err != nil {
+					return CareSession{}, "", nil, err
+				}
+			}
+			_, err := updateMedication(ctx, tx, session.PatientID, id, Medication{
+				Name: item.Name, Dosage: item.Dosage, Form: item.Form, ReminderTime: reminder,
+				RelationToMeal: meal, CurrentStock: item.CurrentStock, AlertBelow: item.AlertBelow,
+				Schedule: item.Schedule, KeepStock: item.KeepStock,
+			}, true)
+			if err != nil {
+				return CareSession{}, "", nil, err
+			}
+		}
+		entityType, entityID := "care_sessions", sessionID
+		if len(additions) > 0 {
+			saved, err := saveEPrescriptionTx(ctx, tx, rx, additions, false)
+			if err != nil {
+				return CareSession{}, "", nil, err
+			}
+			rxID = saved.ID
+			entityType, entityID = "e_prescriptions", rxID
+		} else {
+			rxID = sessionID
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(actor_id,patient_id,action,entity_type,entity_id,metadata)
-			VALUES($1,$2,'session_note.prescription_saved','e_prescriptions',$3,jsonb_build_object('intent',$4::text))`,
-			authorID, session.PatientID, rxID, prescriptionIntent); err != nil {
+			VALUES($1,$2,'session_note.prescription_saved',$3,$4,
+				jsonb_build_object('intent',$5::text,'note_payloads',jsonb_build_array($6::text)))`,
+			authorID, session.PatientID, entityType, entityID, prescriptionIntent, noteFingerprint); err != nil {
+			return CareSession{}, "", nil, err
+		}
+	} else if medicationSaveID != "" {
+		// Preserve edits made after a lost response without reissuing medicine.
+		if _, err := tx.ExecContext(ctx, `UPDATE audit_logs
+			SET metadata=jsonb_set(metadata,'{note_payloads}',
+				COALESCE(metadata->'note_payloads','[]'::jsonb) || jsonb_build_array($2::text))
+			WHERE id=$1`, medicationSaveID, noteFingerprint); err != nil {
+			return CareSession{}, "", nil, err
+		}
+	}
+	updated := session
+	changed := func(value *string, previous string) bool {
+		return value != nil && strings.TrimSpace(*value) != previous
+	}
+	if changed(meetingURL, session.MeetingURL) || changed(summary, session.SummaryForPatient) || changed(privateNote, session.PrivateNote) {
+		updated, err = patchCareSessionDetail(ctx, tx, sessionID, meetingURL, summary, privateNote)
+		if err != nil {
 			return CareSession{}, "", nil, err
 		}
 	}
 	var message *ChatMessage
-	if summary != nil {
-		message, err = upsertCareSessionNoteMessage(ctx, tx, updated)
+	if changed(summary, session.SummaryForPatient) && updated.SummaryForPatient != "" {
+		message, err = insertCareSessionNoteMessage(ctx, tx, updated)
 		if err != nil {
 			return CareSession{}, "", nil, err
 		}
@@ -1330,12 +1414,9 @@ func (s *Store) SaveCareSessionNotes(ctx context.Context, sessionID, authorID st
 	return updated, rxID, message, nil
 }
 
-func upsertCareSessionNoteMessage(ctx context.Context, tx *sql.Tx, session CareSession) (*ChatMessage, error) {
+func insertCareSessionNoteMessage(ctx context.Context, tx *sql.Tx, session CareSession) (*ChatMessage, error) {
 	metadata, err := json.Marshal(map[string]any{
-		"session_id": session.ID, "summary_for_patient": session.SummaryForPatient,
-		"scheduled_at": session.ScheduledAt.In(clock.Location()), "duration_minutes": session.DurationMinutes,
-		"patient_name": session.PatientName, "professional_name": session.ProfessionalName,
-		"session_type": session.SessionType,
+		"session_id": session.ID, "published_note": true,
 	})
 	if err != nil {
 		return nil, err
@@ -1346,18 +1427,14 @@ func upsertCareSessionNoteMessage(ctx context.Context, tx *sql.Tx, session CareS
 		SenderID: session.ProfessionalID, SenderName: session.ProfessionalName,
 		Text: "Catatan Sesi Konseling", Kind: "session_summary", Metadata: metadata,
 	}
-	// Clearing a summary removes its public text only if a card already exists.
+	// The reference is durable; later edits are fetched from the session.
 	err = tx.QueryRowContext(ctx, `INSERT INTO chat_messages
 		(id, patient_id, professional_id, sender_id, sender_name, text, kind, attachment_meta, created_at)
-		SELECT $1,$2,$3,$3,$4,$5,$6,$7::jsonb,$8
-		WHERE $9::text <> '' OR EXISTS (SELECT 1 FROM chat_messages WHERE id = $1)
-		ON CONFLICT (id) DO UPDATE SET attachment_meta = jsonb_set(EXCLUDED.attachment_meta,
-			'{summary_revision}', to_jsonb(COALESCE((chat_messages.attachment_meta->>'summary_revision')::int, 0) + 1))
-		WHERE chat_messages.deleted_at IS NULL
-		  AND chat_messages.attachment_meta - 'summary_revision' IS DISTINCT FROM EXCLUDED.attachment_meta
-		RETURNING created_at, attachment_meta`,
+		VALUES ($1,$2,$3,$3,$4,$5,$6,$7::jsonb,$8)
+		ON CONFLICT (id) DO NOTHING
+		RETURNING created_at`,
 		message.ID, message.PatientID, message.ProfessionalID, message.SenderName, message.Text,
-		message.Kind, string(metadata), clock.Now(), session.SummaryForPatient).Scan(&message.CreatedAt, &message.Metadata)
+		message.Kind, string(metadata), clock.Now()).Scan(&message.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

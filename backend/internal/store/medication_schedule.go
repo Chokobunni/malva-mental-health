@@ -10,7 +10,7 @@ import (
 )
 
 // medicationDoseWindow identifies the single dose that can be recorded at at.
-// Calendar routines close at midnight WIB. Hourly intervals can span midnight.
+// Calendar routines close at midnight WIB. Legacy intervals over 24 hours use the original anchor.
 func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Time, dailyLimit int) {
 	var routine struct {
 		Times          []string `json:"times"`
@@ -43,7 +43,7 @@ func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Ti
 		}
 		return day, end, 1
 	}
-	if routine.IntervalHours > 0 && !anchor.IsZero() {
+	if routine.IntervalHours > 24 && !anchor.IsZero() {
 		step := time.Duration(routine.IntervalHours) * time.Hour
 		candidate := anchor.Add(at.Sub(anchor) / step * step)
 		if dueWeekday(candidate) {
@@ -54,6 +54,24 @@ func medicationDoseWindow(raw json.RawMessage, at time.Time) (start, end time.Ti
 	anchor = anchor.In(at.Location())
 	if !dueWeekday(day) {
 		return time.Time{}, end, 0
+	}
+	if routine.IntervalHours > 0 && routine.IntervalHours <= 24 {
+		wallTime, err := time.ParseInLocation("15:04", routine.Times[0], at.Location())
+		if err != nil {
+			return time.Time{}, end, 0
+		}
+		first := day.Add(time.Duration(wallTime.Hour())*time.Hour + time.Duration(wallTime.Minute())*time.Minute)
+		step := time.Duration(routine.IntervalHours) * time.Hour
+		for due := first; due.Before(end); due = due.Add(step) {
+			if !anchor.IsZero() && due.Before(anchor) {
+				continue
+			}
+			if due.After(at) {
+				return start, due, 0
+			}
+			start = due
+		}
+		return start, end, 0
 	}
 	if routine.IntervalDays > 1 {
 		anchorDay := time.Date(anchor.Year(), anchor.Month(), anchor.Day(), 0, 0, 0, 0, at.Location())

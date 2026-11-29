@@ -40,8 +40,13 @@ func (s *Server) getHealthRecordAccess(w http.ResponseWriter, r *http.Request, c
 		writeUserError(w, http.StatusInternalServerError, "Gagal memeriksa status akses.")
 		return
 	}
+	profileActive, err := s.store.ClinicalProfileAccessActive(r.Context(), patientID, claims.Subject)
+	if err != nil {
+		writeUserError(w, http.StatusInternalServerError, "Gagal memeriksa status akses.")
+		return
+	}
 	var consent store.PatientDataConsent
-	if active {
+	if active || profileActive {
 		consent, err = s.store.GetPatientDataConsent(r.Context(), patientID, claims.Subject)
 		if err != nil {
 			writeUserError(w, http.StatusInternalServerError, "Gagal membaca status akses.")
@@ -50,10 +55,10 @@ func (s *Server) getHealthRecordAccess(w http.ResponseWriter, r *http.Request, c
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"consent": map[string]any{
 		"patient_id": patientID, "professional_id": claims.Subject,
-		"share_screenings": consent.ShareScreenings, "share_mood_diary": consent.ShareMoodDiary,
-		"share_diary_checkin": consent.ShareDiaryCheckin, "share_medications": consent.ShareMedications,
-		"share_health_record": consent.ShareHealthRecord, "share_goals": consent.ShareGoals,
-		"share_therapy_records": consent.ShareTherapyRecords, "share_timeline": false,
+		"share_screenings": active && consent.ShareScreenings, "share_mood_diary": active && consent.ShareMoodDiary,
+		"share_diary_checkin": active && consent.ShareDiaryCheckin, "share_medications": profileActive && consent.ShareMedications,
+		"share_health_record": profileActive && consent.ShareHealthRecord, "share_goals": active && consent.ShareGoals,
+		"share_therapy_records": active && consent.ShareTherapyRecords, "share_timeline": false,
 	}})
 }
 
@@ -63,7 +68,7 @@ func (s *Server) getHealthRecord(w http.ResponseWriter, r *http.Request, claims 
 		writeError(w, http.StatusForbidden, err)
 		return
 	}
-	if claims.Role == "professional" && !s.consentAllows(r, patientID, claims.Subject, "health_record") {
+	if claims.Role == "professional" && !s.clinicalProfileConsentAllows(r, patientID, claims.Subject, "health_record") {
 		writeError(w, http.StatusForbidden, errors.New("pasien belum membagikan Health Record"))
 		return
 	}
@@ -100,7 +105,7 @@ func (s *Server) updateHealthRecord(w http.ResponseWriter, r *http.Request, clai
 		writeError(w, http.StatusBadRequest, errors.New("diagnosis maksimal 2000 karakter"))
 		return
 	}
-	record, err := s.store.UpdateHealthRecordDiagnosis(r.Context(), claims.Subject, patientID, diagnosis)
+	record, message, err := s.store.UpdateHealthRecordDiagnosis(r.Context(), claims.Subject, patientID, strings.TrimSpace(r.URL.Query().Get("session_id")), diagnosis)
 	if err != nil {
 		if errors.Is(err, store.ErrHealthRecordDiagnosisForbidden) {
 			writeError(w, http.StatusForbidden, err)
@@ -114,10 +119,6 @@ func (s *Server) updateHealthRecord(w http.ResponseWriter, r *http.Request, clai
 		return
 	}
 	s.publishClinicalChange(patientID, "health_record")
-	// Beri tahu pasien bahwa diagnosis diperbarui.
-	s.notifyPatient(r, patientID, "health_record_updated",
-		"Health Record diperbarui",
-		"Profesional memperbarui diagnosis di Health Record kamu.",
-		map[string]string{"patient_id": patientID, "professional_id": claims.Subject})
+	s.publishClinicalProfileCard(message)
 	writeJSON(w, http.StatusOK, map[string]any{"health_record": record})
 }

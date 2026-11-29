@@ -1972,10 +1972,17 @@ class MalvaApiClient {
     required String accessToken,
     required String patientId,
     required String diagnosisSummary,
+    String? sessionId,
   }) async {
-    final payload = await _send(
+    final payload = await _sendUri(
       'PUT',
-      '/v1/health-record',
+      baseUri.replace(
+        path: '/v1/health-record',
+        queryParameters: {
+          if (sessionId != null && sessionId.isNotEmpty)
+            'session_id': sessionId,
+        },
+      ),
       accessToken: accessToken,
       body: {
         'patient_id': patientId.trim(),
@@ -2270,6 +2277,7 @@ class MalvaApiClient {
     required String accessToken,
     String scope = 'all',
     String? patientId,
+    String? sessionId,
   }) async {
     final payload = await _sendUri(
       'GET',
@@ -2277,6 +2285,8 @@ class MalvaApiClient {
         path: '/v1/care-sessions',
         queryParameters: {
           'scope': scope,
+          if (sessionId != null && sessionId.trim().isNotEmpty)
+            'session_id': sessionId.trim(),
           if (patientId != null && patientId.trim().isNotEmpty)
             'patient_id': patientId.trim(),
         },
@@ -2346,6 +2356,7 @@ class MalvaApiClient {
     required String? summaryForPatient,
     required String privateNote,
     required List<BackendEPrescriptionItem> items,
+    Set<String> preserveStockMedicationIds = const {},
   }) async {
     final payload = await _send(
       'PATCH',
@@ -2355,7 +2366,13 @@ class MalvaApiClient {
       body: {
         if (summaryForPatient != null) 'summary_for_patient': summaryForPatient,
         'private_note': privateNote,
-        'prescription_items': items.map((item) => item.toJson()).toList(),
+        'prescription_items': [
+          for (final item in items)
+            if (preserveStockMedicationIds.contains(item.medicationId))
+              item.toJson()..remove('current_stock')
+            else
+              item.toJson(),
+        ],
       },
     );
     return BackendCareSession.fromJson(

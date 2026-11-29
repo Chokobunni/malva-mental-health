@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -99,7 +100,12 @@ func TestDiaryMediaPrivateUploadAndOwnerRead(t *testing.T) {
 	if out := uploadDiaryTestImage(t, s, "", "a.png", data); out.Code != 401 {
 		t.Fatalf("anonymous upload %d", out.Code)
 	}
-	if out := doAuthed(t, s.Routes(), "GET", url+"?access_token="+owner, "", ""); out.Code != 401 {
+	queryTokenURL := url + "?access_token=" + owner
+	if _, err := s.claimsFromRequest(httptest.NewRequest("GET", queryTokenURL, nil)); err == nil {
+		t.Fatal("diary media accepted URL credentials")
+	}
+	// The query filter can reject a randomly signed token before authentication.
+	if out := doAuthed(t, s.Routes(), "GET", queryTokenURL, "", ""); out.Code != http.StatusUnauthorized && out.Code != http.StatusBadRequest {
 		t.Fatalf("query token read %d", out.Code)
 	}
 	if out := doAuthed(t, s.Routes(), "GET", "/uploads/"+diaryMediaPatient+"/"+filepath.Base(url), "", ""); out.Code != 404 {

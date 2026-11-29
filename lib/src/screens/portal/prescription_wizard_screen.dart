@@ -110,6 +110,11 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
       _stockHalfUsed && _stock > 0 ? _stock - .5 : _stock);
   String get _doseUnit => medicationDoseUnit(_form);
   bool get _usesDays => _mode == _Routine.daily || _mode == _Routine.high;
+  (int, int) get _intervalRange => switch (_intervalUnit) {
+        'jam' => (2, 12),
+        'hari' => (1, 30),
+        _ => (1, 12),
+      };
   String get _frequency => switch (_mode) {
         _Routine.flexible => 'Fleksibel',
         _Routine.periodic => 'Setiap $_interval $_intervalUnit',
@@ -165,8 +170,10 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
       if (schedule.intervalHours > 0) {
         _interval = schedule.intervalHours;
       } else if (schedule.intervalDays > 0) {
-        final weeks =
-            schedule.intervalDays % 7 == 0 && schedule.intervalDays <= 28;
+        final weeks = schedule.intervalWeeks > 0 ||
+            (_item?.frequency.endsWith(' minggu') == true &&
+                schedule.intervalDays % 7 == 0 &&
+                schedule.intervalDays <= 84);
         _interval = weeks ? schedule.intervalDays ~/ 7 : schedule.intervalDays;
         _intervalUnit = weeks ? 'minggu' : 'hari';
       } else if (schedule.intervalMonths > 0) {
@@ -307,7 +314,9 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
               ? 'Lanjut Atur Rutinitas'
               : widget.personal
                   ? 'Simpan Jadwal Obat'
-                  : 'Simpan Obat ke Resep',
+                  : widget.onSaveMedication != null
+                      ? 'Simpan Obat'
+                      : 'Simpan Obat ke Resep',
           icon: _step == 0 ? Icons.arrow_forward_rounded : Icons.check_rounded,
           trailingIcon: _step == 0,
         ),
@@ -639,11 +648,8 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                             setState(() {
                               _routineChanged = true;
                               _intervalUnit = unit;
-                              _interval = unit == 'jam'
-                                  ? 8
-                                  : unit == 'hari'
-                                      ? 2
-                                      : 1;
+                              _interval = _interval.clamp(
+                                  _intervalRange.$1, _intervalRange.$2);
                               if (unit == 'jam' && _times.length > 1) {
                                 _times.removeRange(1, _times.length);
                                 _timingChanged = true;
@@ -656,12 +662,7 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
               const SizedBox(height: 9),
               _choiceRow('Ingatkan setiap', '$_interval $_intervalUnit',
                   () async {
-                final range = switch (_intervalUnit) {
-                  'jam' => (2, 12),
-                  'hari' => (2, 6),
-                  'minggu' => (1, 4),
-                  _ => (1, 6),
-                };
+                final range = _intervalRange;
                 final value = await _choose(
                     _interval,
                     [for (var i = range.$1; i <= range.$2; i++) i],
@@ -672,6 +673,25 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
                     _interval = value;
                   });
               }),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    tooltip: 'Kurangi interval',
+                    onPressed: _interval <= _intervalRange.$1
+                        ? null
+                        : () => _setInterval(_interval - 1),
+                    icon: const Icon(Icons.remove),
+                  ),
+                  IconButton(
+                    tooltip: 'Tambah interval',
+                    onPressed: _interval >= _intervalRange.$2
+                        ? null
+                        : () => _setInterval(_interval + 1),
+                    icon: const Icon(Icons.add),
+                  ),
+                ],
+              ),
             ]),
           ),
         ],
@@ -719,6 +739,11 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
           onTap: onTap,
         ),
       );
+
+  void _setInterval(int value) => setState(() {
+        _interval = value.clamp(_intervalRange.$1, _intervalRange.$2);
+        _routineChanged = true;
+      });
 
   Future<int?> _choose(
           int selection, List<int> options, String Function(int) label) =>
@@ -836,8 +861,15 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
 
   Widget _reminderSummary() {
     final times = _times.map(_timeLabel).toList()..sort();
+    final hourlyTimes = _interval <= 24 && _times.isNotEmpty
+        ? dailyHourlyMedicationTimes(_times.first, _interval)
+            .map(_timeLabel)
+            .join(', ')
+        : times.join(', ');
     final timing = switch (_mode) {
       _Routine.flexible => 'Fleksibel • tanpa jam minum',
+      _Routine.periodic when _intervalUnit == 'jam' =>
+        '$_frequency • $hourlyTimes WIB',
       _Routine.periodic => '$_frequency • Mulai ${times.join(', ')} WIB',
       _ => '$_dayLabel • ${times.join(', ')} WIB',
     };
@@ -1441,9 +1473,11 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
         times.join(',') == originalSchedule.times.join(',');
     final schedule = MedicationSchedule(
       times: times,
-      weekdays: _usesDays || (!_routineChanged && originalSchedule != null)
-          ? (_weekdays.toList()..sort())
-          : _everyDay,
+      weekdays: _mode == _Routine.periodic && _intervalUnit == 'minggu'
+          ? [_start.weekday]
+          : _usesDays || (!_routineChanged && originalSchedule != null)
+              ? (_weekdays.toList()..sort())
+              : _everyDay,
       startAt: unchangedTiming
           ? originalSchedule.startAt
           : wibFromParts(
@@ -1486,13 +1520,25 @@ class _PrescriptionWizardState extends ConsumerState<EPrescriptionFormScreen> {
     final dosage = _doseUnchanged
         ? initialMedication?.dosage ?? item!.dosage
         : '${_dose.text.trim()} $_unit';
-    if (initialMedication != null) {
+    if (initialMedication != null || widget.onSaveMedication != null) {
       final keepLegacy = originalSchedule == null &&
+          initialMedication != null &&
           !_routineChanged &&
           !_timingChanged &&
           _refill &&
           _notes.text.trim().isEmpty;
-      final medication = initialMedication.copyWith(
+      final medication = (initialMedication ??
+              const Medication(
+                id: '',
+                name: '',
+                dosage: '',
+                form: '',
+                reminders: [],
+                currentStock: 0,
+                alertBelow: 0,
+                source: 'Profesional',
+              ))
+          .copyWith(
         name: _name.text.trim(),
         dosage: dosage,
         form: _form,

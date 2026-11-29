@@ -227,7 +227,7 @@ void main() {
     expect(find.textContaining('Secondary'), findsOneWidget);
   });
 
-  for (final offset in [-90, -10, 90]) {
+  for (final offset in [-1560, -90, -10, 90]) {
     testWidgets('single-session diagnosis availability at start offset $offset',
         (tester) async {
       final responses = _Responses()
@@ -244,7 +244,7 @@ void main() {
       await _pump(tester, responses);
       final button = tester
           .widget<TextButton>(find.widgetWithText(TextButton, 'Isi diagnosis'));
-      if (offset == -10) {
+      if (offset == -10 || offset == -90) {
         expect(button.onPressed, isNotNull);
       } else {
         expect(button.onPressed, isNull);
@@ -252,17 +252,24 @@ void main() {
     });
   }
 
-  testWidgets('prescribe from patient detail opens a draft with its patient',
+  testWidgets('patient profile opens the medicine form for the current patient',
       (tester) async {
-    final responses = _Responses()..psychiatrist = true;
+    final responses = _Responses()
+      ..psychiatrist = true
+      ..verified = true
+      ..sessions.add({
+        'id': 'single',
+        'patient_id': 'patient',
+        'professional_id': 'professional',
+        'scheduled_at': wibIso(wibNow().subtract(const Duration(minutes: 10))),
+        'status': 'scheduled',
+        'session_type': 'video',
+        'duration_minutes': 60,
+      });
     await _pump(tester, responses);
     await tester.tap(find.text('Resepkan obat'));
     await tester.pumpAndSettle();
-    expect(find.text('Buat Resep Baru'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('PASIEN PENERIMA RESEP'), findsOneWidget);
-    await tester.tap(find.text('Tambah Obat Pertama'));
-    await tester.pumpAndSettle();
     expect(find.text('Detail Obat'), findsOneWidget);
     expect(find.text('Lanjut Atur Rutinitas'), findsOneWidget);
   });

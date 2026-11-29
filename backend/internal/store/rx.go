@@ -31,6 +31,7 @@ type EPrescriptionItem struct {
 	ID             string          `json:"id"`
 	PrescriptionID string          `json:"prescription_id"`
 	MedicationID   *string         `json:"medication_id,omitempty"`
+	KeepStock      bool            `json:"-"`
 	Name           string          `json:"name"`
 	Form           string          `json:"form"`
 	Dosage         string          `json:"dosage"`
@@ -165,20 +166,7 @@ func saveEPrescriptionTx(ctx context.Context, tx *sql.Tx, rx EPrescription, item
 		if len(schedule) == 0 {
 			schedule = json.RawMessage(`{}`)
 		}
-		var routine struct {
-			Times        []string `json:"times"`
-			Meal         string   `json:"relation_to_meal"`
-			Instructions string   `json:"instructions"`
-		}
-		_ = json.Unmarshal(schedule, &routine)
-		reminder := ""
-		if len(routine.Times) > 0 {
-			reminder = routine.Times[0]
-		}
-		meal := strings.TrimSpace(strings.TrimSpace(routine.Meal) + " " + strings.TrimSpace(routine.Instructions))
-		if meal == "" {
-			meal = rx.Instructions
-		}
+		reminder, meal := prescriptionMedicationRoutine(schedule, rx.Instructions)
 		medID := ""
 		if exists && old.MedicationID != nil {
 			medID = *old.MedicationID
@@ -226,6 +214,24 @@ func saveEPrescriptionTx(ctx context.Context, tx *sql.Tx, rx EPrescription, item
 	}
 	return rx, nil
 }
+
+func prescriptionMedicationRoutine(schedule json.RawMessage, fallbackMeal string) (reminder, meal string) {
+	var routine struct {
+		Times        []string `json:"times"`
+		Meal         string   `json:"relation_to_meal"`
+		Instructions string   `json:"instructions"`
+	}
+	_ = json.Unmarshal(schedule, &routine)
+	if len(routine.Times) > 0 {
+		reminder = routine.Times[0]
+	}
+	meal = strings.TrimSpace(strings.TrimSpace(routine.Meal) + " " + strings.TrimSpace(routine.Instructions))
+	if meal == "" {
+		meal = fallbackMeal
+	}
+	return reminder, meal
+}
+
 func (s *Store) DeleteEPrescription(ctx context.Context, rxID, authorID, newQR string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

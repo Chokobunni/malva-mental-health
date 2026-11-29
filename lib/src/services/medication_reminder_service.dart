@@ -303,17 +303,36 @@ class MedicationReminderService {
 
   Future<void> _scheduleRoutine(Medication med) async {
     final routine = med.schedule!;
-    final periodic = routine.intervalHours > 0 ||
+    final now = wibNow();
+    final hourly = routine.resetsHourlyAtMidnight;
+    final dailyRepeat = hourly && routine.weekdays.length == 7;
+    // Native time matching ignores the initial date of a recurring alarm.
+    final periodic = (routine.intervalHours > 0 &&
+            (!hourly || routine.startAt.isAfter(now))) ||
         routine.intervalDays > 1 ||
         routine.intervalMonths > 0;
-    final occurrences = routineOccurrences(routine, limit: periodic ? 60 : 70);
+    final occurrences = routineOccurrences(routine,
+        now: now,
+        limit: periodic
+            ? 60
+            : dailyRepeat
+                ? 24
+                : hourly
+                    ? 168
+                    : 70);
     final seen = <String>{};
     var index = 0;
     for (final date in occurrences) {
-      if (!periodic && !seen.add('${date.weekday}:${date.hour}:${date.minute}'))
+      if (!periodic &&
+          !seen.add(
+              '${dailyRepeat ? 0 : date.weekday}:${date.hour}:${date.minute}'))
         continue;
       final id = _notificationId(med.id, index++);
-      final repeat = periodic ? null : DateTimeComponents.dayOfWeekAndTime;
+      final repeat = periodic
+          ? null
+          : dailyRepeat
+              ? DateTimeComponents.time
+              : DateTimeComponents.dayOfWeekAndTime;
       final timerKey = routine.intervalHours > 0
           ? routine.times.firstOrNull
           : formatWibBubbleTime(date);
@@ -379,7 +398,7 @@ class MedicationReminderService {
       }
       return result;
     }
-    if (routine.intervalHours > 0) {
+    if (routine.intervalHours > 0 && !routine.resetsHourlyAtMidnight) {
       final interval = Duration(hours: routine.intervalHours);
       var candidate = tz.TZDateTime.from(start, wibLocation);
       if (!candidate.isAfter(base)) {
@@ -398,9 +417,14 @@ class MedicationReminderService {
     final startDate = wibFromParts(start.year, start.month, start.day);
     final baseDate = wibFromParts(base.year, base.month, base.day);
     var date = baseDate.isBefore(startDate) ? startDate : baseDate;
-    final times = routine.reminders('')
-      ..sort((a, b) => (a.time.hour * 60 + a.time.minute)
-          .compareTo(b.time.hour * 60 + b.time.minute));
+    final reminders = routine.reminders('');
+    if (reminders.isEmpty) return result;
+    final times = routine.resetsHourlyAtMidnight
+        ? dailyHourlyMedicationTimes(
+            reminders.first.time, routine.intervalHours)
+        : (reminders.map((item) => item.time).toList()
+          ..sort((a, b) =>
+              (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute)));
     final step = routine.intervalDays > 1 ? routine.intervalDays : 1;
     final remainder = date.difference(startDate).inDays % step;
     if (remainder > 0)
@@ -414,9 +438,9 @@ class MedicationReminderService {
       if (routine.intervalDays > 1 &&
           date.difference(startDate).inDays % routine.intervalDays != 0)
         continue;
-      for (final reminder in times) {
-        final candidate = wibFromParts(date.year, date.month, date.day,
-            reminder.time.hour, reminder.time.minute);
+      for (final time in times) {
+        final candidate = wibFromParts(
+            date.year, date.month, date.day, time.hour, time.minute);
         if (until != null && !candidate.isBefore(until)) return result;
         if (candidate.isAfter(base) && !candidate.isBefore(start)) {
           result.add(candidate);

@@ -97,4 +97,35 @@ void main() {
     expect(
         scheduled.every((m) => m['matchDateTimeComponents'] == null), isTrue);
   });
+  test('edits replace running hourly alarms with the new daily WIB slots',
+      () async {
+    final service = MedicationReminderService();
+    await service.initialize();
+    final today = wibNow();
+    Medication routine(int hour, int frequency) => med(30).copyWith(
+          schedule: MedicationSchedule(
+              times: ['${hour.toString().padLeft(2, '0')}:00'],
+              weekdays: [1, 2, 3, 4, 5, 6, 7],
+              startAt:
+                  wibFromParts(today.year, today.month, today.day - 1, hour),
+              refillEnabled: false,
+              intervalHours: frequency),
+        );
+    List<String> times() => scheduled
+        .map((m) => (m['scheduledDateTime'] as String).substring(11, 16))
+        .toList()
+      ..sort();
+    await service.scheduleMedicationReminder(routine(8, 5));
+    expect(times(), ['08:00', '13:00', '18:00', '23:00']);
+    final oldIds = scheduled.map((m) => m['id']).toSet();
+    scheduled.clear();
+    cancelled.clear();
+    await service.scheduleMedicationReminder(routine(9, 7));
+    expect(cancelled, containsAll(oldIds));
+    expect(times(), ['09:00', '16:00', '23:00']);
+    expect(
+        scheduled.every((m) =>
+            m['matchDateTimeComponents'] == DateTimeComponents.time.index),
+        isTrue);
+  });
 }

@@ -45,13 +45,14 @@ DateTime medicationDay(DateTime at) {
                 log.takenAt,
           }.length >=
           routine.times.length;
-  final beginning = hours > 0 ? at.subtract(Duration(hours: hours)) : day;
+  final continuous = hours > 0 && !routine.resetsHourlyAtMidnight;
+  final beginning = continuous ? at.subtract(Duration(hours: hours)) : day;
   final current = MedicationReminderService.routineOccurrences(routine,
-          now: hours > 0
+          now: continuous
               ? beginning
               : beginning.subtract(const Duration(microseconds: 1)),
           until: at.add(const Duration(microseconds: 1)),
-          limit: 10)
+          limit: routine.resetsHourlyAtMidnight ? 24 : 10)
       .lastOrNull;
   final available =
       !exhausted && current != null && (last == null || last.isBefore(current));

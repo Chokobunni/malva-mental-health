@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -353,6 +354,22 @@ func (s *Server) scheduleSession(w http.ResponseWriter, r *http.Request, claims 
 }
 
 func (s *Server) listCareSessions(w http.ResponseWriter, r *http.Request, claims auth.Claims) {
+	if id := strings.TrimSpace(r.URL.Query().Get("session_id")); id != "" {
+		sessions := []store.CareSession{}
+		if store.ValidClinicalClientID(id) {
+			session, err := s.store.GetCareSession(r.Context(), id)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			if err == nil && ((claims.Role == "professional" && session.ProfessionalID == claims.Subject) ||
+				(claims.Role == "patient" && session.PatientID == claims.Subject)) {
+				sessions = append(sessions, careSessionForRole(session, claims.Role))
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+		return
+	}
 	// scope: upcoming | ongoing | today | past | all (diteruskan apa adanya ke
 	// store; store yang memvalidasi). "ongoing" = sesi scheduled yang
 	// masih di dalam jendela waktu chat/Meet.
@@ -479,7 +496,7 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 		}
 		var updated store.CareSession
 		var noteMessage *store.ChatMessage
-		var rxID string
+		var medicationChangeID string
 		if req.SummaryForPatient != nil || req.PrivateNote != nil || len(req.PrescriptionItems) > 0 {
 			var rx store.EPrescription
 			var prescriptionIntent string
@@ -490,7 +507,7 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 					return
 				}
 				if err := validatePrescriptionRequest(createEPrescriptionRequest{
-					Status: "issued", PatientID: cs.PatientID, Items: req.PrescriptionItems,
+					Status: "issued", PatientID: cs.PatientID, Items: req.PrescriptionItems, sessionNote: true,
 				}); err != nil {
 					writeError(w, http.StatusBadRequest, err)
 					return
@@ -515,7 +532,11 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 					},
 				}
 			}
-			updated, rxID, noteMessage, err = s.store.SaveCareSessionNotes(r.Context(), sessionID, claims.Subject, req.MeetingURL, req.SummaryForPatient, req.PrivateNote, prescriptionIntent, rx, rxItemsFromRequest(req.PrescriptionItems))
+			items := rxItemsFromRequest(req.PrescriptionItems)
+			for i := range items {
+				items[i].KeepStock = items[i].MedicationID != nil && !req.PrescriptionItems[i].StockProvided
+			}
+			updated, medicationChangeID, noteMessage, err = s.store.SaveCareSessionNotes(r.Context(), sessionID, claims.Subject, req.MeetingURL, req.SummaryForPatient, req.PrivateNote, prescriptionIntent, rx, items)
 		} else {
 			updated, err = s.store.PatchCareSessionDetail(r.Context(), sessionID, req.MeetingURL, nil, nil)
 		}
@@ -523,15 +544,16 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 			writeUserError(w, http.StatusForbidden, "Catatan sesi dapat disimpan selama sesi berlangsung hingga 24 jam setelah jadwal sesi berakhir.")
 			return
 		}
+		if errors.Is(err, store.ErrSessionMedicationAccess) {
+			writeUserError(w, http.StatusForbidden, "Pasien belum membagikan data obat atau izin peresepan tidak tersedia.")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		if rxID != "" {
+		if medicationChangeID != "" {
 			s.publishClinicalChange(cs.PatientID, "medications")
-			s.notifyPatient(r, cs.PatientID, "prescription_created",
-				"Resep baru tersedia", "Resep elektronik barumu sudah tersedia di Malva.",
-				map[string]string{"prescription_id": rxID, "professional_id": claims.Subject})
 		}
 		if noteMessage != nil {
 			s.publishChatMessage(*noteMessage, cs.PatientID)

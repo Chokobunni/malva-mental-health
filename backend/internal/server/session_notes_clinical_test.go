@@ -115,7 +115,7 @@ func TestSessionNotesMedicationEditKeepsConsentRoleAndWindow(t *testing.T) {
 	for _, tc := range []struct {
 		suffix string
 		want   int
-	}{{"", 403}, {"?session_id=" + f.sessionID, 200}, {"?session_id=" + f.other.ID, 403}} {
+	}{{"", 200}, {"?session_id=" + f.sessionID, 200}, {"?session_id=" + f.other.ID, 403}} {
 		out := f.call(t, "PUT", path+tc.suffix, "professional", f.prof.ID, body)
 		if out.Code != tc.want {
 			t.Fatalf("%s: %d %s", tc.suffix, out.Code, out.Body)

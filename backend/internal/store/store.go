@@ -1534,6 +1534,14 @@ func (s *Store) UpdateDiaryFeedback(ctx context.Context, professionalID, patient
 }
 
 func (s *Store) UpsertMedication(ctx context.Context, input Medication) (Medication, error) {
+	saved, err := upsertMedication(ctx, s.db, input)
+	if err == nil {
+		_ = s.AddAuditLog(ctx, input.PatientID, input.PatientID, "medication.upserted", "medication", saved.ID, nil)
+	}
+	return saved, err
+}
+
+func upsertMedication(ctx context.Context, db sessionDetailWriter, input Medication) (Medication, error) {
 	if input.PatientID == "" || input.Name == "" {
 		return Medication{}, errors.New("patient_id and name are required")
 	}
@@ -1553,7 +1561,7 @@ func (s *Store) UpsertMedication(ctx context.Context, input Medication) (Medicat
 		input.Schedule = json.RawMessage(`{}`)
 	}
 	var saved Medication
-	err := s.db.QueryRowContext(ctx, `
+	err := db.QueryRowContext(ctx, `
 		INSERT INTO medications (
 			patient_id, name, dosage, form, reminder_time, relation_to_meal,
 			current_stock, alert_below, source, id, schedule
@@ -1577,7 +1585,6 @@ func (s *Store) UpsertMedication(ctx context.Context, input Medication) (Medicat
 	if err != nil {
 		return Medication{}, err
 	}
-	_ = s.AddAuditLog(ctx, input.PatientID, input.PatientID, "medication.upserted", "medication", saved.ID, nil)
 	return saved, nil
 }
 
@@ -1591,6 +1598,15 @@ var ErrMedicationNotFound = errors.New("medication not found")
 // mengubah obat milik pasien lain hanya dengan menebak id (IDOR), dan
 // profesional dapat menyentuh pasien di luar izinnya.
 func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID string, input Medication, professionalOnly ...bool) (Medication, error) {
+	limited := len(professionalOnly) > 0 && professionalOnly[0]
+	saved, err := updateMedication(ctx, s.db, patientID, medicationID, input, limited)
+	if err == nil {
+		_ = s.AddAuditLog(ctx, patientID, patientID, "medication.updated", "medication", saved.ID, nil)
+	}
+	return saved, err
+}
+
+func updateMedication(ctx context.Context, db sessionDetailWriter, patientID, medicationID string, input Medication, limited bool) (Medication, error) {
 	if patientID == "" || medicationID == "" || input.Name == "" {
 		return Medication{}, errors.New("patient_id, medication_id, and name are required")
 	}
@@ -1607,8 +1623,7 @@ func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID st
 		input.Schedule = json.RawMessage(`{}`)
 	}
 	var saved Medication
-	limited := len(professionalOnly) > 0 && professionalOnly[0]
-	err := s.db.QueryRowContext(ctx, `
+	err := db.QueryRowContext(ctx, `
 		UPDATE medications
 		SET name = $1, dosage = $2, form = $3, reminder_time = $4,
 		    relation_to_meal = $5, current_stock = CASE WHEN $12 THEN current_stock ELSE $6 END,
@@ -1634,7 +1649,6 @@ func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID st
 		}
 		return Medication{}, err
 	}
-	_ = s.AddAuditLog(ctx, patientID, patientID, "medication.updated", "medication", saved.ID, nil)
 	return saved, nil
 }
 
