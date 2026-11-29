@@ -96,6 +96,7 @@ void main() {
       tester.view.physicalSize = const Size(300, 1100);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      final at = wibFromParts(2026, 11, 29, 10, 2);
       await tester.pumpWidget(MaterialApp(
           home: MediaQuery(
         data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
@@ -107,7 +108,7 @@ void main() {
               senderId: 'pro',
               senderName: 'Profesional',
               text: '',
-              timestamp: wibNow(),
+              timestamp: at,
               isMine: false,
               kind: kind,
               metadata: {'session_id': 'session-1', 'published_note': true}),
@@ -120,7 +121,13 @@ void main() {
         expect(tester.widget<Text>(label).maxLines, 1);
         expect(tester.widget<Text>(label).softWrap, isFalse);
         expect(find.ancestor(of: label, matching: find.byType(FittedBox)),
-            findsWidgets);
+            findsNothing);
+        final paragraph = tester.renderObject<RenderParagraph>(label);
+        expect(paragraph.size.width,
+            closeTo(paragraph.getMaxIntrinsicWidth(double.infinity), 1));
+        final clock = find.text(formatWibBubbleTime(at));
+        expect(tester.getTopLeft(clock).dy,
+            greaterThan(tester.getBottomLeft(label).dy));
       }
       expect(tester.takeException(), isNull);
     });

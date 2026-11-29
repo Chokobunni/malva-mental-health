@@ -295,105 +295,207 @@ class _ClinicalNotificationCard extends StatelessWidget {
           color: Colors.white,
           child: Padding(
             padding: const EdgeInsets.all(14),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                      color: tint, borderRadius: BorderRadius.circular(12)),
-                  child: Icon(Icons.description_outlined, color: color)),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                              child: Text(
-                                  profile
-                                      ? 'Profil Klinis Pasien'
-                                      : 'Catatan Sesi Konseling',
-                                  style: const TextStyle(
-                                      color: Color(0xff192132),
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800))),
-                          const SizedBox(width: 8),
-                          Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 5),
-                              decoration: BoxDecoration(
-                                  color: tint,
-                                  borderRadius: BorderRadius.circular(9)),
-                              child: Text(profile ? 'Diperbarui' : 'Ringkasan',
-                                  style: TextStyle(
-                                      color: color,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700))),
-                        ]),
-                    const SizedBox(height: 5),
-                    Text('Dibagikan oleh Profesional',
-                        style: TextStyle(
-                            color: color,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 12),
-                    Text(
-                        profile
-                            ? 'Profesional telah memperbarui Profil Klinis Anda.'
-                            : 'Hasil evaluasi klinis, rekomendasi praktis, resep elektronik, target dan rencana tindak lanjut sesi telah tersedia.',
-                        style: const TextStyle(
-                            color: Color(0xff647282), height: 1.5)),
-                    const Divider(height: 24, color: Color(0xffedf0f2)),
-                    Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                              child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                      gradient: gradient,
-                                      borderRadius: BorderRadius.circular(12)),
-                                  child: TextButton.icon(
-                                      onPressed: onOpen,
-                                      style: TextButton.styleFrom(
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 13, vertical: 11)),
-                                      icon: const Icon(
-                                          Icons.visibility_outlined,
-                                          size: 17),
-                                      label: profile
-                                          ? const Text('Lihat Profil Klinis',
-                                              style: TextStyle(
-                                                  fontWeight: FontWeight.w700))
-                                          : const _SessionNoteButtonLabel()))),
-                          const SizedBox(width: 8),
-                          Text(formatWibBubbleTime(message.timestamp),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                            color: tint,
+                            borderRadius: BorderRadius.circular(12)),
+                        child: Icon(Icons.description_outlined, color: color)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                    child: Text(
+                                        profile
+                                            ? 'Profil Klinis Pasien'
+                                            : 'Catatan Sesi Konseling',
+                                        style: const TextStyle(
+                                            color: Color(0xff192132),
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800))),
+                                const SizedBox(width: 8),
+                                Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 9, vertical: 5),
+                                    decoration: BoxDecoration(
+                                        color: tint,
+                                        borderRadius: BorderRadius.circular(9)),
+                                    child: Text(
+                                        profile ? 'Diperbarui' : 'Ringkasan',
+                                        style: TextStyle(
+                                            color: color,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700))),
+                              ]),
+                          const SizedBox(height: 5),
+                          Text('Dibagikan oleh Profesional',
+                              style: TextStyle(
+                                  color: color,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 12),
+                          Text(
+                              profile
+                                  ? 'Profesional telah memperbarui Profil Klinis Anda.'
+                                  : 'Hasil evaluasi klinis, rekomendasi praktis, resep elektronik, target dan rencana tindak lanjut sesi telah tersedia.',
                               style: const TextStyle(
-                                  color: Color(0xff8a98a6), fontSize: 11)),
-                        ]),
-                  ])),
-            ]),
+                                  color: Color(0xff647282), height: 1.5)),
+                          if (profile) ...[
+                            const Divider(height: 24, color: Color(0xffedf0f2)),
+                            Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                      child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                              gradient: gradient,
+                                              borderRadius:
+                                                  BorderRadius.circular(12)),
+                                          child: TextButton.icon(
+                                              onPressed: onOpen,
+                                              style: TextButton.styleFrom(
+                                                  foregroundColor: Colors.white,
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                          horizontal: 13,
+                                                          vertical: 11)),
+                                              icon: const Icon(
+                                                  Icons.visibility_outlined,
+                                                  size: 17),
+                                              label: const Text(
+                                                  'Lihat Profil Klinis',
+                                                  style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700))))),
+                                  const SizedBox(width: 8),
+                                  Text(formatWibBubbleTime(message.timestamp),
+                                      style: const TextStyle(
+                                          color: Color(0xff8a98a6),
+                                          fontSize: 11)),
+                                ]),
+                          ],
+                        ])),
+                  ]),
+                  if (!profile)
+                    _SessionNoteFooter(
+                      time: message.timestamp,
+                      gradient: gradient,
+                      onOpen: onOpen,
+                      contentInset: 52,
+                    ),
+                ]),
           )),
     );
   }
 }
 
-class _SessionNoteButtonLabel extends StatelessWidget {
-  const _SessionNoteButtonLabel();
+class _SessionNoteFooter extends StatelessWidget {
+  const _SessionNoteFooter({
+    required this.time,
+    required this.gradient,
+    required this.onOpen,
+    this.contentInset = 0,
+  });
+
+  static const _label = 'Lihat Isi Catatan Sesi';
+  static const _style = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
+  static const _padding = 14.0;
+  static const _iconSize = 17.0;
+  static const _iconGap = 8.0;
+  final DateTime time;
+  final Gradient gradient;
+  final VoidCallback? onOpen;
+  final double contentInset;
 
   @override
-  Widget build(BuildContext context) => const FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(
-          'Lihat Isi Catatan Sesi',
-          maxLines: 1,
-          softWrap: false,
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: _label,
+              style: Theme.of(context).textTheme.labelLarge?.merge(_style) ??
+                  _style,
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final buttonWidth = painter.width.ceilToDouble() +
+              2 * _padding +
+              _iconSize +
+              _iconGap;
+          painter.dispose();
+          final inset = constraints.maxWidth >= buttonWidth + contentInset
+              ? contentInset
+              : 0.0;
+          final button = DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: gradient,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x327d248b),
+                  blurRadius: 4,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: TextButton(
+              onPressed: onOpen,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: _padding),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.visibility_outlined, size: _iconSize),
+                SizedBox(width: _iconGap),
+                Text(_label, maxLines: 1, softWrap: false, style: _style),
+              ]),
+            ),
+          );
+          return Padding(
+            padding: EdgeInsetsDirectional.only(start: inset),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(height: 24, color: Color(0xffedf0f2)),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (buttonWidth > constraints.maxWidth)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: button,
+                      )
+                    else
+                      button,
+                    Text(formatWibBubbleTime(time),
+                        style: const TextStyle(
+                            color: Color(0xff8a98a6), fontSize: 11)),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
       );
 }
 
@@ -482,25 +584,17 @@ class _PublishedNoteCard extends StatelessWidget {
                     style:
                         const TextStyle(color: Color(0xff647282), height: 1.45),
                   ),
-                  const Divider(height: 20),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      if (hasSummary)
-                        FilledButton.icon(
-                          style:
-                              FilledButton.styleFrom(backgroundColor: _purple),
-                          onPressed: onOpen,
-                          icon: const Icon(Icons.visibility_outlined, size: 16),
-                          label: const _SessionNoteButtonLabel(),
-                        ),
-                      Text(formatWibBubbleTime(message.timestamp),
-                          style: const TextStyle(color: Color(0xff788899))),
-                    ],
-                  ),
+                  if (hasSummary)
+                    _SessionNoteFooter(
+                      time: message.timestamp,
+                      gradient: _gradient,
+                      onOpen: onOpen,
+                    )
+                  else ...[
+                    const Divider(height: 20),
+                    Text(formatWibBubbleTime(message.timestamp),
+                        style: const TextStyle(color: Color(0xff788899))),
+                  ],
                 ],
               ),
             ),
