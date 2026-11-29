@@ -34,6 +34,8 @@ import 'assessment_screen.dart';
 import 'booking/doctor_profile_screen.dart';
 import 'portal/shared_patient_data_screen.dart';
 import 'professional_session_notes_screen.dart';
+import 'record_screen.dart';
+import 'pro_patient_detail_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({
@@ -901,49 +903,72 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (session == null || token == null) return;
     final api = ref.read(apiClientProvider);
     final meta = message.metadata ?? const <String, dynamic>{};
-    if (_isPublishedNote(message)) {
+    if (message.kind == 'clinical_profile') {
       await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => ValueListenableBuilder(
-          valueListenable: _chatRevision,
-          builder: (_, __, ___) => Consumer(builder: (context, ref, _) {
+        builder: (_) => _isPatient
+            ? RecordScreen(session: session, apiClient: api)
+            : ProPatientDetailScreen(
+                patientId: widget.otherUserId,
+                patientName: widget.otherUserName,
+                session: session,
+                apiClient: api),
+      ));
+      return;
+    }
+    if ((message.kind == 'session_summary' && meta['published_note'] == true) ||
+        _isPublishedNote(message)) {
+      final id = meta['session_id'];
+      if (id is! String || id.trim().isEmpty) {
+        _toast('Catatan sesi tidak tersedia.');
+        return;
+      }
+      try {
+        final sessions = await api.listCareSessions(
+            accessToken: token, scope: 'all', sessionId: id);
+        if (!mounted || !_ownerMatches) return;
+        final ownerId = session.backendUserId;
+        final selected = sessions
+            .where((item) =>
+                item.id == id &&
+                (_isPatient
+                    ? item.patientId == ownerId &&
+                        item.professionalId == widget.otherUserId
+                    : item.professionalId == ownerId &&
+                        item.patientId == widget.otherUserId))
+            .firstOrNull;
+        if (selected == null) {
+          _toast('Catatan sesi tidak tersedia.');
+          return;
+        }
+        await Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => Consumer(builder: (context, ref, _) {
             ref.watch(currentSessionProvider);
-            final notes = _ownerMatches
-                ? _messages.where((item) => item.id == message.id).firstOrNull
-                : null;
-            final summary = notes?.metadata?['summary_for_patient'];
-            if (summary is! String || summary.trim().isEmpty) {
-              return Scaffold(
-                appBar: AppBar(title: const Text('Catatan Sesi')),
-                body:
-                    const Center(child: Text('Ringkasan sesi tidak tersedia.')),
-              );
-            }
-            final session = BackendCareSession.fromJson({
-              ...notes!.metadata!,
-              'id': notes.metadata!['session_id'],
-            });
+            if (!_ownerMatches) return const Scaffold(body: SizedBox.shrink());
             return Scaffold(
               backgroundColor: const Color(0xfff7f7fa),
               appBar: AppBar(
-                title: const Text('Catatan Sesi'),
-                backgroundColor: const Color(0xff78349d),
-                foregroundColor: Colors.white,
-              ),
-              body: ListView(
-                padding: const EdgeInsets.all(15),
-                children: [
-                  sessionNoteIdentity(
-                    session,
-                    _isPatient ? session.professionalName : session.patientName,
-                  ),
-                  sessionNoteId(context, session.id),
-                  ...sessionPublishedNoteCards(parseSessionNotes(summary)),
-                ],
-              ),
+                  title: const Text('Catatan Sesi'),
+                  backgroundColor: const Color(0xff78349d),
+                  foregroundColor: Colors.white),
+              body: ListView(padding: const EdgeInsets.all(15), children: [
+                sessionNoteIdentity(
+                    selected,
+                    _isPatient
+                        ? selected.professionalName
+                        : selected.patientName),
+                sessionNoteId(context, selected.id),
+                if (selected.summaryForPatient.trim().isEmpty)
+                  const Text('Catatan sesi belum tersedia.')
+                else
+                  ...sessionPublishedNoteCards(
+                      parseSessionNotes(selected.summaryForPatient)),
+              ]),
             );
           }),
-        ),
-      ));
+        ));
+      } catch (error) {
+        if (mounted && _ownerMatches) _toast(friendlyErrorMessage(error));
+      }
       return;
     }
     if (message.kind == 'attachment') {
@@ -2186,6 +2211,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                   'assessment_request',
                                   'therapy_request',
                                   'session_summary',
+                                  'clinical_profile',
                                   'attachment'
                                 ].contains(msg.kind) ||
                                 (msg.kind == 'goals' &&
@@ -2213,6 +2239,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                   .width *
                                               (const [
                                                 'session_summary',
+                                                'clinical_profile',
                                                 'assessment_request',
                                                 'therapy_request'
                                               ].contains(msg.kind)

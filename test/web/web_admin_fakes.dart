@@ -597,6 +597,7 @@ class FakeAdminApi extends MalvaApiClient {
     required String accessToken,
     String scope = 'all',
     String? patientId,
+    String? sessionId,
   }) async {
     _maybeFail();
     return careSessions;

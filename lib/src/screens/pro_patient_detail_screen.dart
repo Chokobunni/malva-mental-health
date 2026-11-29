@@ -11,6 +11,7 @@ import '../models.dart';
 import '../assessment_engine.dart';
 import '../professional_role.dart';
 import '../providers/providers.dart';
+import '../services/client_intent_id.dart';
 import '../services/malva_api_client.dart';
 import '../services/server_clock.dart';
 import '../time/wib.dart';
@@ -22,7 +23,7 @@ import '../widgets/malva_components.dart';
 import '../widgets/therapy_library.dart';
 import '../widgets/shared_record_detail.dart';
 import 'chat_screen.dart';
-import 'portal/e_prescription_screen.dart';
+import 'portal/prescription_wizard_screen.dart';
 import 'assessment_history_screen.dart';
 
 // ============================================================
@@ -481,25 +482,28 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
       if (start != null && end != null) yield (start: start, end: end);
     }
     for (final session in _sessions) {
-      if (session.packageId?.isNotEmpty == true ||
-          session.status != 'scheduled' ||
+      if (!{'scheduled', 'completed'}.contains(session.status) ||
           session.patientId != widget.patientId ||
           session.professionalId != id) continue;
       final start = session.scheduledDateTime;
       if (start != null)
         yield (
           start: start,
-          end: start.add(Duration(minutes: session.durationMinutes))
+          end: start.add(Duration(minutes: session.durationMinutes, hours: 24))
         );
     }
   }
 
   bool get _canEditDiagnosis {
-    final now = ServerClock.now();
     return _healthRecord != null &&
         !_isUnshared('Rekam Medis') &&
-        _diagnosisWindows.any((window) =>
-            !now.isBefore(window.start) && now.isBefore(window.end));
+        _profileWindowOpen;
+  }
+
+  bool get _profileWindowOpen {
+    final now = ServerClock.now();
+    return _diagnosisWindows.any(
+        (window) => !now.isBefore(window.start) && now.isBefore(window.end));
   }
 
   Iterable<({DateTime? start, DateTime end})> get _readWindows sync* {
@@ -515,19 +519,8 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
         yield (start: null, end: end);
       }
     }
-    for (final session in _sessions) {
-      // A package session cannot extend access beyond its package.
-      if (session.packageId?.isNotEmpty == true ||
-          session.status != 'scheduled' ||
-          session.patientId != widget.patientId ||
-          session.professionalId != id) continue;
-      final start = session.scheduledDateTime;
-      if (start != null) {
-        yield (
-          start: start,
-          end: start.add(Duration(minutes: session.durationMinutes))
-        );
-      }
+    for (final window in _diagnosisWindows) {
+      yield (start: window.start, end: window.end);
     }
   }
 
@@ -565,6 +558,7 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
     setState(() {
       _healthRecord = null;
       _allergies = const [];
+      _medications = const [];
       _effectiveAccess = null;
     });
     _clinicalAccess.value = false;
@@ -610,6 +604,7 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
     const diagnosis = 'Rekam Medis';
     const allergies = 'Alergi & Reaksi Obat';
     const access = 'Akses data';
+    const medications = 'Obat';
     final results = await Future.wait([
       fetch(diagnosis,
           () => _api.getHealthRecord(accessToken: token, patientId: patientId)),
@@ -621,6 +616,10 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
           access,
           () => _api.getClinicalProfileAccess(
               accessToken: token, patientId: patientId)),
+      fetch(
+          medications,
+          () => _api.listMedications(
+              accessToken: token, patientId: patientId, limit: 100)),
     ]);
     if (!mounted ||
         _accountChanged ||
@@ -632,14 +631,21 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
       _allergies =
           (results[1] as List<BackendHealthRecordAllergy>?) ?? const [];
       _effectiveAccess = results[2] as BackendPatientDataConsent?;
+      _medications = (results[3] as List<BackendMedication>?) ?? const [];
       _failedSections = [
         ..._failedSections.where((label) =>
-            label != diagnosis && label != allergies && label != access),
+            label != diagnosis &&
+            label != allergies &&
+            label != access &&
+            label != medications),
         ...failed,
       ];
       _unsharedSections = [
         ..._unsharedSections.where((label) =>
-            label != diagnosis && label != allergies && label != access),
+            label != diagnosis &&
+            label != allergies &&
+            label != access &&
+            label != medications),
         ...unshared,
       ];
     });
@@ -969,7 +975,10 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
                     art: 'medication',
                     action: _isPsychiatrist
                         ? TextButton.icon(
-                            onPressed: () => _openPrescribeMedication(context),
+                            onPressed:
+                                _profileWindowOpen && !_isUnavailable('Obat')
+                                    ? () => _openPrescribeMedication(context)
+                                    : null,
                             icon: const Icon(Icons.add),
                             label: const Text('Resepkan obat'),
                           )
@@ -992,6 +1001,16 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
                           ),
                         for (final medication in _medications) ...[
                           ClinicalMedicationCard(med: medication),
+                          if (_isPsychiatrist && _profileWindowOpen)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: IconButton(
+                                tooltip: 'Ubah obat',
+                                onPressed: () => _openPrescribeMedication(
+                                    context, medication),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                            ),
                           const SizedBox(height: 8),
                         ],
                       ],
@@ -1014,16 +1033,61 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
         ));
   }
 
-  Future<void> _openPrescribeMedication(BuildContext context) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => EPrescriptionDraftScreen(
+  Future<void> _openPrescribeMedication(BuildContext context,
+      [BackendMedication? medication]) async {
+    final intent = newClientIntentId();
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => EPrescriptionFormScreen(
         session: widget.session,
         apiClient: _api,
         preselectedPatientId: widget.patientId,
         preselectedPatientName: widget.patientName,
+        lockPatient: true,
+        initialMedication: medication?.toMedication(),
+        onSaveMedication: (value) async {
+          final token = _token;
+          if (token == null || !_profileWindowOpen || _isUnavailable('Obat')) {
+            throw StateError('Akses Profil Klinis pasien telah berakhir.');
+          }
+          final reminder = value.reminders.firstOrNull;
+          if (medication == null) {
+            await _api.createMedication(
+              accessToken: token,
+              patientId: widget.patientId,
+              idempotencyKey: intent,
+              name: value.name,
+              dosage: value.dosage,
+              form: value.form,
+              reminderTime: reminder?.label ?? '',
+              relationToMeal: reminder?.relationToMeal ?? '',
+              currentStock: value.currentStock,
+              alertBelow: value.alertBelow,
+              source: 'Profesional',
+              schedule: value.schedule,
+            );
+          } else {
+            await _api.updateMedication(
+              accessToken: token,
+              patientId: widget.patientId,
+              medicationId: medication.id,
+              name: value.name,
+              dosage: value.dosage,
+              form: value.form,
+              reminderTime: reminder?.label ?? '',
+              relationToMeal:
+                  reminder?.relationToMeal ?? medication.relationToMeal,
+              currentStock: value.currentStock,
+              preserveStock: value.currentStock == medication.currentStock &&
+                  value.form == medication.form,
+              alertBelow: value.alertBelow,
+              source: medication.source,
+              schedule: value.schedule,
+            );
+          }
+        },
       ),
     ));
-    if (mounted) await _load();
+    if (mounted && saved == true) await _refreshClinical(force: true);
   }
 
   Future<void> _openHealthRecordEdit(BuildContext context) async {

@@ -549,8 +549,19 @@ Record consent.
 The Flutter picker searches a cached ICD-10 asset regenerated from the supplied
 master file with `node tools/build_mh_dataset.js <path-to-master_icd_x.json>`.
 Selections use the existing `diagnosis_summary` field as ordered code/title
-lines. The Go store checks the active package or standalone session window,
-professional verification, link, and Health Record consent in the update statement.
+lines. The Go store checks the active package or the selected session's
+24-hour window, credentials, active link and consent before writing. A lock
+on the patient–professional link serializes diagnosis and medication changes
+that share a single clinical-profile chat card per session.
+
+Session-note medicine changes and the note commit together. A deterministic
+message ID keeps one reference per shared note, and authenticated readers
+resolve the reference against the current session.
+
+Hourly medication routines restart from the first configured clock time on
+each WIB date for intervals up to 24 hours. Flutter's schedule preview,
+notifications and adherence use the same times as the Go dose window. Older
+hour intervals above 24 keep their continuous recurrence.
 
 
 Flexible weekly yes/no session counts (2026-11-27) reuse the daily habit value

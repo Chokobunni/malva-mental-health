@@ -21,6 +21,10 @@ class ClinicalChatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final meta = message.metadata ?? const <String, dynamic>{};
+    if (message.kind == 'clinical_profile' ||
+        (message.kind == 'session_summary' && meta['published_note'] == true)) {
+      return _ClinicalNotificationCard(message: message, onOpen: onAction);
+    }
     if (message.kind == 'session_summary') {
       if (meta['session_id'] is String &&
           meta['summary_for_patient'] is String) {
@@ -262,6 +266,118 @@ class ClinicalChatCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ClinicalNotificationCard extends StatelessWidget {
+  const _ClinicalNotificationCard({required this.message, this.onOpen});
+  final ChatMessage message;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = message.kind == 'clinical_profile';
+    final color = profile ? const Color(0xff086c91) : const Color(0xff7d248b);
+    final tint = profile ? const Color(0xffeff9fd) : const Color(0xfff5e9f5);
+    final gradient = LinearGradient(
+        colors: profile
+            ? const [Color(0xff076b98), Color(0xff11988c)]
+            : const [Color(0xff701684), Color(0xffa22b9c)]);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+          gradient: gradient,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: .18))),
+      padding: const EdgeInsets.only(left: 4),
+      child: ColoredBox(
+          color: Colors.white,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                      color: tint, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(Icons.description_outlined, color: color)),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                              child: Text(
+                                  profile
+                                      ? 'Profil Klinis Pasien'
+                                      : 'Catatan Sesi Konseling',
+                                  style: const TextStyle(
+                                      color: Color(0xff192132),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800))),
+                          const SizedBox(width: 8),
+                          Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 5),
+                              decoration: BoxDecoration(
+                                  color: tint,
+                                  borderRadius: BorderRadius.circular(9)),
+                              child: Text(profile ? 'Diperbarui' : 'Ringkasan',
+                                  style: TextStyle(
+                                      color: color,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700))),
+                        ]),
+                    const SizedBox(height: 5),
+                    Text('Dibagikan oleh Profesional',
+                        style: TextStyle(
+                            color: color,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 12),
+                    Text(
+                        profile
+                            ? 'Profesional telah memperbarui Profil Klinis Anda.'
+                            : 'Hasil evaluasi klinis, rekomendasi praktis, resep elektronik, target dan rencana tindak lanjut sesi telah tersedia.',
+                        style: const TextStyle(
+                            color: Color(0xff647282), height: 1.5)),
+                    const Divider(height: 24, color: Color(0xffedf0f2)),
+                    Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                              child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                      gradient: gradient,
+                                      borderRadius: BorderRadius.circular(12)),
+                                  child: TextButton.icon(
+                                      onPressed: onOpen,
+                                      style: TextButton.styleFrom(
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 13, vertical: 11)),
+                                      icon: const Icon(
+                                          Icons.visibility_outlined,
+                                          size: 17),
+                                      label: Text(
+                                          profile
+                                              ? 'Lihat Profil Klinis'
+                                              : 'Lihat Isi Catatan Sesi',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700))))),
+                          const SizedBox(width: 8),
+                          Text(formatWibBubbleTime(message.timestamp),
+                              style: const TextStyle(
+                                  color: Color(0xff8a98a6), fontSize: 11)),
+                        ]),
+                  ])),
+            ]),
+          )),
     );
   }
 }

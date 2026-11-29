@@ -274,6 +274,17 @@ class MedicationSchedule {
   final String relationToMeal;
   final String instructions;
   final Map<String, dynamic> additional;
+
+  bool get resetsHourlyAtMidnight => intervalHours > 0 && intervalHours <= 24;
+
+  // Weekly routines need only their anchor weekday. Older schedules beyond
+  // the daily limit stored the same recurrence as a multiple of seven days.
+  int get intervalWeeks => intervalDays > 0 &&
+          intervalDays <= 84 &&
+          intervalDays % 7 == 0 &&
+          (weekdays.length == 1 || intervalDays > 30)
+      ? intervalDays ~/ 7
+      : 0;
   Map<String, double> get doseAmounts {
     final raw = additional['dose_amounts'];
     if (raw is! Map) return const {};
@@ -317,9 +328,9 @@ class MedicationSchedule {
         ? '$intervalMonths bulan'
         : intervalHours > 0
             ? '$intervalHours jam'
-            : intervalDays > 1
-                ? intervalDays % 7 == 0 && intervalDays <= 28
-                    ? '${intervalDays ~/ 7} minggu'
+            : intervalDays > 0
+                ? intervalWeeks > 0
+                    ? '$intervalWeeks minggu'
                     : '$intervalDays hari'
                 : null;
     if (interval != null) return 'Setiap $interval • ${times.join(', ')} WIB';
@@ -332,6 +343,16 @@ class MedicationSchedule {
             .join(', ');
     return '${intervalDays > 1 ? 'Setiap $intervalDays hari • ' : ''}$days • ${times.join(', ')} WIB';
   }
+}
+
+List<TimeOfDay> dailyHourlyMedicationTimes(TimeOfDay start, int hours) {
+  if (hours < 1) return const [];
+  return [
+    for (var minute = start.hour * 60 + start.minute;
+        minute < 24 * 60;
+        minute += hours * 60)
+      TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
+  ];
 }
 
 class Medication {

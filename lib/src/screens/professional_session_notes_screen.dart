@@ -78,6 +78,8 @@ class _ProfessionalSessionNotesScreenState
     extends ConsumerState<ProfessionalSessionNotesScreen> {
   late List<TextEditingController> _fields;
   late TextEditingController _private;
+  late final String _initialSummary;
+  String _restoredDraftData = '';
   bool _busy = false;
   bool _restoredDraft = false;
   late final List<TextEditingController> _recommendations;
@@ -89,6 +91,8 @@ class _ProfessionalSessionNotesScreenState
   List<BackendGoal> _patientGoals = [];
   List<BackendMedication> _patientMedications = [];
   bool _canPrescribe = false;
+  final _medicationDrafts = <String, BackendMedication>{};
+  String? _saveIntent;
   @override
   void initState() {
     super.initState();
@@ -111,12 +115,14 @@ class _ProfessionalSessionNotesScreenState
             draft.every((v) => v is String)) {
           values = List<String>.of(draft.cast<String>());
           if (values.length == 5) values.addAll(['', '']);
+          _restoredDraftData = private.substring(marker);
           private = private.substring(0, marker);
           _restoredDraft = true;
         }
       } catch (_) {/* Preserve unrecognized legacy text intact. */}
     }
     _fields = values.map((v) => TextEditingController(text: v)).toList();
+    _initialSummary = formatSessionNotes(values);
     _private = TextEditingController(text: private);
     final recommendations = values[2].trim();
     _recommendations = (RegExp(r'^1[.)]\s').hasMatch(recommendations)
@@ -155,8 +161,8 @@ class _ProfessionalSessionNotesScreenState
       return;
     _refreshingSession = true;
     try {
-      final sessions =
-          await api.listCareSessions(accessToken: token, scope: 'past');
+      final sessions = await api.listCareSessions(
+          accessToken: token, sessionId: _editingSession.id);
       if (!mounted || !_isOwner(ref.read(currentSessionProvider))) return;
       final updated =
           sessions.where((item) => item.id == _editingSession.id).firstOrNull;
@@ -376,7 +382,6 @@ class _ProfessionalSessionNotesScreenState
         throw StateError(
             'Resep hanya dapat diterbitkan psikiater terverifikasi.');
       }
-      final intent = newClientIntentId();
       await Navigator.push<bool>(
           context,
           MaterialPageRoute(
@@ -395,36 +400,8 @@ class _ProfessionalSessionNotesScreenState
                         throw StateError(
                             'Waktu pengisian catatan sesi telah berakhir.');
                       }
-                      final currentToken =
-                          current?.accessToken ?? widget.accessToken;
-                      if (currentToken == null || currentToken.isEmpty) {
-                        throw StateError('Sesi akun telah berakhir.');
-                      }
-                      final reminder = value.reminders.firstOrNull;
-                      final medication = await api.createMedication(
-                        accessToken: currentToken,
-                        sessionId: widget.session.id,
-                        patientId: widget.session.patientId,
-                        idempotencyKey: intent,
-                        name: value.name,
-                        dosage: value.dosage,
-                        form: value.form,
-                        reminderTime: reminder?.label ?? '',
-                        relationToMeal: reminder?.relationToMeal ?? '',
-                        currentStock: value.currentStock,
-                        alertBelow: value.alertBelow,
-                        source: 'Profesional',
-                        schedule: value.schedule,
-                      );
-                      if (!mounted ||
-                          !_isOwner(ref.read(currentSessionProvider)) ||
-                          !_editingSession.canManageNoteResources) return;
-                      setState(() => _patientMedications = [
-                            ..._patientMedications
-                                .where((item) => item.id != medication.id),
-                            medication,
-                          ]);
-                      _append(5, _medicationLine(medication));
+                      final draft = _stageMedication(value);
+                      _append(5, _medicationLine(draft));
                     },
                   )));
     } catch (error) {
@@ -601,45 +578,40 @@ class _ProfessionalSessionNotesScreenState
                 throw StateError(
                     'Waktu pengisian catatan sesi telah berakhir.');
               }
-              final token = current?.accessToken ?? widget.accessToken;
-              if (token == null || token.isEmpty)
-                throw StateError('Sesi akun telah berakhir.');
-              final reminder = value.reminders.firstOrNull;
-              final updated = await api.updateMedication(
-                accessToken: token,
-                sessionId: widget.session.id,
-                patientId: widget.session.patientId,
-                medicationId: medication.id,
-                name: value.name,
-                dosage: value.dosage,
-                form: value.form,
-                reminderTime: reminder?.label ?? '',
-                relationToMeal:
-                    reminder?.relationToMeal ?? medication.relationToMeal,
-                currentStock: value.currentStock,
-                preserveStock: value.currentStock == medication.currentStock &&
-                    value.form == medication.form,
-                alertBelow: value.alertBelow,
-                source: medication.source,
-                schedule: value.schedule,
-              );
-              if (!mounted ||
-                  !_isOwner(ref.read(currentSessionProvider)) ||
-                  !_editingSession.canManageNoteResources) return;
-              setState(() => _patientMedications = [
-                    for (final item in _patientMedications)
-                      item.id == updated.id ? updated : item,
-                  ]);
+              final draft = _stageMedication(value, medication);
               setState(() => _fields[5].text = _fields[5]
                   .text
                   .split('\n\n')
                   .map((line) => line == _medicationLine(medication)
-                      ? _medicationLine(updated)
+                      ? _medicationLine(draft)
                       : line)
                   .join('\n\n'));
             },
           ),
         ));
+  }
+
+  BackendMedication _stageMedication(Medication value,
+      [BackendMedication? previous]) {
+    final reminder = value.reminders.firstOrNull;
+    final draft = BackendMedication(
+      id: previous?.id ?? 'draft-${newClientIntentId()}',
+      name: value.name,
+      dosage: value.dosage,
+      form: value.form,
+      currentStock: value.currentStock,
+      alertBelow: value.alertBelow,
+      reminderTime: reminder?.label ?? '',
+      relationToMeal:
+          reminder?.relationToMeal ?? previous?.relationToMeal ?? '',
+      source: previous?.source ?? 'Profesional',
+      schedule: value.schedule,
+    );
+    setState(() {
+      _medicationDrafts[draft.id] = draft;
+      _saveIntent = null;
+    });
+    return draft;
   }
 
   bool _canManageMedication(BackendMedication medication) =>
@@ -669,6 +641,14 @@ class _ProfessionalSessionNotesScreenState
         !mounted ||
         _busy ||
         !_editingSession.canManageNoteResources) return;
+    if (medication.id.startsWith('draft-')) {
+      setState(() {
+        _medicationDrafts.remove(medication.id);
+        _saveIntent = null;
+        _removeMedicationLine(medication);
+      });
+      return;
+    }
     final owner = ref.read(currentSessionProvider);
     final api = widget.apiClient ?? ref.read(apiClientProvider);
     final token = owner?.accessToken ?? widget.accessToken;
@@ -685,11 +665,9 @@ class _ProfessionalSessionNotesScreenState
       if (!mounted || !_isOwner(ref.read(currentSessionProvider))) return;
       setState(() {
         _patientMedications.removeWhere((item) => item.id == medication.id);
-        _fields[5].text = _fields[5]
-            .text
-            .split('\n\n')
-            .where((line) => line != _medicationLine(medication))
-            .join('\n\n');
+        _medicationDrafts.remove(medication.id);
+        _saveIntent = null;
+        _removeMedicationLine(medication);
       });
     } on Object catch (error) {
       if (mounted && _isOwner(ref.read(currentSessionProvider))) {
@@ -701,6 +679,14 @@ class _ProfessionalSessionNotesScreenState
     }
   }
 
+  void _removeMedicationLine(BackendMedication medication) {
+    _fields[5].text = _fields[5]
+        .text
+        .split('\n\n')
+        .where((line) => line != _medicationLine(medication))
+        .join('\n\n');
+  }
+
   Future<void> _save() async {
     if (_busy || !_editingSession.canWriteNotes) return;
     final owner = ref.read(currentSessionProvider);
@@ -710,11 +696,57 @@ class _ProfessionalSessionNotesScreenState
     if (api == null || token.isEmpty) return;
     setState(() => _busy = true);
     try {
-      final updated = await api.updateCareSession(
-          accessToken: token,
-          sessionId: widget.session.id,
-          summaryForPatient: formatSessionNotes(_values),
-          privateNote: _private.text);
+      final summary = formatSessionNotes(_values);
+      final sharedSummary = summary == _initialSummary ? null : summary;
+      final privateNote =
+          _private.text + (sharedSummary == null ? _restoredDraftData : '');
+      final persistedById = {
+        for (final med in _patientMedications) med.id: med
+      };
+      final items = <BackendEPrescriptionItem>[];
+      final keepStock = <String>{};
+      for (final draft in _medicationDrafts.values) {
+        final previous = persistedById[draft.id];
+        if (previous != null &&
+            previous.currentStock == draft.currentStock &&
+            previous.form == draft.form) {
+          keepStock.add(draft.id);
+        }
+        final unit = draft.dosage.trim().split(RegExp(r'\s+')).last;
+        final schedule = draft.schedule;
+        items.add(BackendEPrescriptionItem(
+          medicationId: previous?.id,
+          name: draft.name,
+          dosage: draft.dosage,
+          form: draft.form,
+          unit: {'mg', 'mcg', 'g', 'ml', 'IU', 'tab'}.contains(unit)
+              ? unit
+              : 'mg',
+          frequency: schedule?.label ?? '',
+          unitsPerDay: schedule == null
+              ? 1
+              : schedule.unitsPerDose *
+                  (schedule.times.isEmpty ? 1 : schedule.times.length),
+          currentStock: draft.currentStock,
+          alertBelow: draft.alertBelow,
+          schedule: schedule,
+        ));
+      }
+      final updated = items.isEmpty
+          ? await api.updateCareSession(
+              accessToken: token,
+              sessionId: widget.session.id,
+              summaryForPatient: sharedSummary,
+              privateNote: privateNote)
+          : await api.saveCareSessionWithPrescription(
+              accessToken: token,
+              sessionId: widget.session.id,
+              intent: _saveIntent ??= newClientIntentId(),
+              summaryForPatient: sharedSummary,
+              privateNote: privateNote,
+              items: items,
+              preserveStockMedicationIds: keepStock,
+            );
       if (!mounted ||
           !_isOwner(ref.read(currentSessionProvider)) ||
           ModalRoute.of(context)?.isCurrent != true) return;
@@ -756,7 +788,12 @@ class _ProfessionalSessionNotesScreenState
     final patientGoals =
         goals.where((goal) => goal.createdByRole == 'patient').toList();
     final medications = index == 5 && _editingSession.canManageNoteResources
-        ? _patientMedications
+        ? [
+            for (final med in _patientMedications)
+              _medicationDrafts[med.id] ?? med,
+            for (final med in _medicationDrafts.values)
+              if (med.id.startsWith('draft-')) med,
+          ]
         : <BackendMedication>[];
     final lines = _fields[index]
         .text

@@ -147,14 +147,14 @@ func TestClinicalProfessionalCards(t *testing.T) {
 	}
 }
 
-func TestClinicalGoalAndDiagnosisRequireActiveSession(t *testing.T) {
+func TestClinicalWritesAfterTheirAccessWindowsClose(t *testing.T) {
 	f := newClinicalFixture(t)
 	body := map[string]any{"patient_id": f.patient.ID, "title": "Daily walk", "target_per_week": 3}
 	out := f.call(t, "POST", "/v1/goals", "professional", f.prof.ID, body)
 	if out.Code != 201 {
 		t.Fatalf("professional goal status %d: %s", out.Code, out.Body)
 	}
-	if _, err := f.db.Exec(`UPDATE care_sessions SET scheduled_at=$2 WHERE id=$1`, f.sessionID, clock.Now().Add(-2*time.Hour)); err != nil {
+	if _, err := f.db.Exec(`UPDATE care_sessions SET scheduled_at=$2,status='completed' WHERE id=$1`, f.sessionID, clock.Now().Add(-25*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

@@ -341,14 +341,19 @@ void main() {
       expect(
           schedule['interval_days'],
           mode == 'days'
-              ? 2
+              ? 8
               : mode == 'weeks'
                   ? 14
                   : 0);
-      expect(schedule['interval_months'], mode == 'months' ? 1 : 0);
+      expect(schedule['interval_months'], mode == 'months' ? 8 : 0);
       expect(schedule['refill_enabled'], true);
-      expect(schedule['weekdays'],
-          mode == 'weekdays' ? [1, 2, 5, 6, 7] : [1, 2, 3, 4, 5, 6, 7]);
+      expect(
+          schedule['weekdays'],
+          mode == 'weekdays'
+              ? [1, 2, 5, 6, 7]
+              : mode == 'weeks'
+                  ? [parseWibStored(schedule['start_at'] as String)!.weekday]
+                  : [1, 2, 3, 4, 5, 6, 7]);
       if (mode == 'flexible') {
         expect(schedule['start_at'], contains('T00:00:00'));
         final med = BackendMedication.fromJson({

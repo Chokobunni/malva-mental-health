@@ -3,7 +3,34 @@ package store
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
+
+func TestMedicationHourlyDoseWindowRestartsAtWibDailyClock(t *testing.T) {
+	raw := json.RawMessage(`{"times":["08:00"],"weekdays":[1,2,3,4,5],"start_at":"2026-11-26T16:00:00+07:00","interval_hours":5,"units_per_dose":1}`)
+	for _, tc := range []struct{ at, start, end string }{
+		{"2026-11-26T17:30:00+07:00", "", "2026-11-26T18:00:00+07:00"},
+		{"2026-11-26T18:00:00+07:00", "2026-11-26T18:00:00+07:00", "2026-11-26T23:00:00+07:00"},
+		{"2026-11-26T23:30:00+07:00", "2026-11-26T23:00:00+07:00", "2026-11-27T00:00:00+07:00"},
+		{"2026-11-27T04:00:00+07:00", "", "2026-11-27T08:00:00+07:00"},
+		{"2026-11-27T08:00:00+07:00", "2026-11-27T08:00:00+07:00", "2026-11-27T13:00:00+07:00"},
+		{"2026-11-27T13:01:00+07:00", "2026-11-27T13:00:00+07:00", "2026-11-27T18:00:00+07:00"},
+		{"2026-11-28T13:01:00+07:00", "", "2026-11-29T00:00:00+07:00"},
+	} {
+		at, err := time.Parse(time.RFC3339, tc.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, end, _ := medicationDoseWindow(raw, at)
+		gotStart := ""
+		if !start.IsZero() {
+			gotStart = start.Format(time.RFC3339)
+		}
+		if gotStart != tc.start || end.Format(time.RFC3339) != tc.end {
+			t.Errorf("at %s: got [%s,%s), want [%s,%s)", tc.at, gotStart, end.Format(time.RFC3339), tc.start, tc.end)
+		}
+	}
+}
 
 func TestMedicationScheduleValidation(t *testing.T) {
 	valid := map[string]any{"times": []string{"08:00", "20:00"}, "weekdays": []int{1, 2, 3, 4, 5, 6, 7}, "start_at": "2026-11-10T08:00:00+07:00", "units_per_dose": 2, "refill_enabled": true}

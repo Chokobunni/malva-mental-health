@@ -18,6 +18,9 @@ void main() {
     testWidgets(
         'dirty notes do not save on ${deviceBack ? 'device' : 'header'} back',
         (tester) async {
+      tester.view.physicalSize = const Size(430, 2100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       const owner = AuthSession(
           role: UserRole.professional,
           identifier: 'pro',
@@ -29,6 +32,11 @@ void main() {
           baseUrl: 'https://synthetic.test',
           httpClient: MockClient((request) async {
             if (request.method != 'GET') writes.add(request);
+            if (request.url.path == '/v1/credentials/me') {
+              return http.Response(
+                  '{"credential":{"specialization":"Sp.KJ","verification_status":"VERIFIED"}}',
+                  200);
+            }
             return http.Response('{"goals":[],"medications":[]}', 200);
           }));
       await tester.pumpWidget(ProviderScope(
@@ -60,6 +68,25 @@ void main() {
       expect(find.byTooltip('Simpan Draf'), findsNothing);
       await tester.enterText(
           find.byType(TextField).first, 'Belum boleh tersimpan');
+      await tester.scrollUntilVisible(find.text('Tambah Obat'), 250,
+          scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Tambah Obat'));
+      await tester.pumpAndSettle();
+      final wizard = find.byType(EPrescriptionFormScreen);
+      await tester.widget<EPrescriptionFormScreen>(wizard).onSaveMedication!(
+        const Medication(
+          id: '',
+          name: 'Obat draf',
+          dosage: '5 mg',
+          form: 'Tablet',
+          reminders: [],
+          currentStock: 3,
+          alertBelow: 1,
+          source: 'Profesional',
+        ),
+      );
+      Navigator.pop(tester.element(wizard));
+      await tester.pumpAndSettle();
       if (deviceBack) {
         await tester.binding.handlePopRoute();
       } else {
@@ -72,7 +99,7 @@ void main() {
   }
   for (final live in [true, false]) {
     testWidgets(
-        'add medication persists directly in ${live ? 'live' : 'completed'} notes context and rejects stale owner',
+        'add medication saves with ${live ? 'live' : 'completed'} notes and rejects stale owner',
         (tester) async {
       tester.view.physicalSize = const Size(430, 2100);
       tester.view.devicePixelRatio = 1;
@@ -96,11 +123,9 @@ void main() {
               return http.Response(
                   '{"credential":{"specialization":"Sp.KJ","verification_status":"VERIFIED"}}',
                   200);
-            if (request.method == 'POST') {
+            if (request.method != 'GET') {
               posts.add(request);
-              return http.Response(
-                  '{"medication":{"id":"saved-med","name":"Obat dari server","dosage":"5 mg"}}',
-                  201);
+              return http.Response('{"session":{"id":"session"}}', 200);
             }
             return http.Response('{"goals":[],"medications":[]}', 200);
           }));
@@ -134,14 +159,16 @@ void main() {
           alertBelow: 3,
           source: 'Profesional');
       await editor.onSaveMedication!(value);
-      expect(posts, hasLength(1));
-      expect(posts.single.url.path, '/v1/medications');
-      expect(posts.single.url.queryParameters['session_id'], 'session');
-      expect(jsonDecode(posts.single.body)['patient_id'], 'patient');
+      expect(posts, isEmpty);
       Navigator.pop(tester.element(find.byType(EPrescriptionFormScreen)));
       await tester.pumpAndSettle();
-      expect(find.text('Obat dari server'), findsOneWidget);
-      expect(find.text('Obat input'), findsNothing);
+      expect(find.text('Obat input'), findsOneWidget);
+      await tester.tap(find.text('Simpan Catatan'));
+      await tester.pumpAndSettle();
+      expect(posts, hasLength(1));
+      expect(posts.single.url.path, '/v1/care-sessions/session');
+      final payload = jsonDecode(posts.single.body) as Map<String, dynamic>;
+      expect(payload['prescription_items'].single['name'], 'Obat input');
       container.read(account.notifier).state = null;
       await tester.pump();
       await expectLater(editor.onSaveMedication!(value), throwsStateError);

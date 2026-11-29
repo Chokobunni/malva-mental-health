@@ -1334,6 +1334,7 @@ func (s *Server) requestPayoutAll(w http.ResponseWriter, r *http.Request, claims
 // ============================================================
 
 type createEPrescriptionRequest struct {
+	sessionNote  bool
 	Status       string           `json:"status"`
 	Diagnosis    string           `json:"diagnosis"`
 	PatientID    string           `json:"patient_id"`

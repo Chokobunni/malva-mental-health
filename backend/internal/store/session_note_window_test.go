@@ -69,6 +69,7 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 		defer cancel()
 		for _, query := range []string{
 			"DELETE FROM chat_messages WHERE patient_id=$1",
+			"DELETE FROM patient_data_consents WHERE patient_id=$1",
 			"DELETE FROM audit_logs WHERE patient_id=$1",
 			"DELETE FROM e_prescriptions WHERE patient_id=$1",
 			"DELETE FROM medications WHERE patient_id=$1",
@@ -76,12 +77,20 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 		} {
 			_, _ = db.ExecContext(cleanup, query, patientID)
 		}
+		_, _ = db.ExecContext(cleanup, "DELETE FROM professional_credentials WHERE user_id=$1", professionalID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM users WHERE id IN ($1,$2)", patientID, professionalID)
 	})
 	if _, err := db.ExecContext(ctx, `INSERT INTO care_sessions
 		(id,patient_id,professional_id,session_type,scheduled_at,duration_minutes,status)
 		VALUES ($1,$2,$3,'chat',$4,60,'completed')`,
 		sessionID, patientID, professionalID, clock.Now().Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO professional_credentials (user_id, specialization, verification_status)
+		VALUES ($1,'Sp.KJ','VERIFIED')`, professionalID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdatePatientDataConsent(ctx, PatientDataConsent{PatientID: patientID, ProfessionalID: professionalID, ShareMedications: true}); err != nil {
 		t.Fatal(err)
 	}
 	note := "Saved note"
@@ -116,10 +125,56 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 	if err != nil || message != nil || retryID != "" {
 		t.Fatalf("replay after QR rotation: %q %+v %v", retryID, message, err)
 	}
+	revised := "Another private note after a lost response"
+	saved, retryID, message, err = s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &revised, token, rx, []EPrescriptionItem{item, item})
+	if err != nil || retryID != "" || message != nil || saved.PrivateNote != revised {
+		t.Fatalf("replay lost the further note edit: %q %q %+v %v", saved.PrivateNote, retryID, message, err)
+	}
+	saved, _, _, err = s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &note, token, rx, []EPrescriptionItem{item, item})
+	if err != nil || saved.PrivateNote != revised {
+		t.Fatalf("stale replay overwrote the newer note: %q %v", saved.PrivateNote, err)
+	}
 	medications, err := s.ListMedications(ctx, patientID, 10)
 	if err != nil || len(medications) != 2 {
 		t.Fatalf("two intentional rows, no leaked or retried rows: %d %v", len(medications), err)
 	}
+	expectMessages(0)
+	medID := medications[0].ID
+	edit := item
+	edit.MedicationID = &medID
+	edit.Name = "Edited medicine"
+	edit.KeepStock = true
+	edit.CurrentStock = 0
+	editIntent := mustUUID(t, db, ctx)
+	if _, err := s.UpdatePatientDataConsent(ctx, PatientDataConsent{PatientID: patientID, ProfessionalID: professionalID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, &summary, &note, editIntent, rx, []EPrescriptionItem{edit}); !errors.Is(err, ErrSessionMedicationAccess) {
+		t.Fatalf("missing consent was accepted: %v", err)
+	}
+	if _, err := s.UpdatePatientDataConsent(ctx, PatientDataConsent{PatientID: patientID, ProfessionalID: professionalID, ShareMedications: true}); err != nil {
+		t.Fatal(err)
+	}
+	missingID := mustUUID(t, db, ctx)
+	missing := edit
+	missing.MedicationID = &missingID
+	if _, _, _, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, &summary, &note, editIntent, rx, []EPrescriptionItem{edit, missing}); !errors.Is(err, ErrMedicationNotFound) {
+		t.Fatalf("invalid second edit: %v", err)
+	}
+	checkMedication := func(name string) {
+		t.Helper()
+		var savedName string
+		var stock int
+		if err := db.QueryRowContext(ctx, "SELECT name,current_stock FROM medications WHERE id=$1", medID).Scan(&savedName, &stock); err != nil || savedName != name || stock != 10 {
+			t.Fatalf("medicine: name=%q stock=%d err=%v", savedName, stock, err)
+		}
+	}
+	checkMedication(item.Name)
+	expectMessages(0)
+	if _, _, message, err := s.SaveCareSessionNotes(ctx, sessionID, professionalID, nil, nil, &note, editIntent, rx, []EPrescriptionItem{edit}); err != nil || message != nil {
+		t.Fatalf("private save with medicine edit: message=%+v err=%v", message, err)
+	}
+	checkMedication(edit.Name)
 	expectMessages(0)
 
 	saveSummary := func(value string, wantBroadcast bool) {
@@ -129,7 +184,7 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 			t.Fatalf("summary %q: message=%+v err=%v", value, message, err)
 		}
 	}
-	expectSummary := func(message ChatMessage, want string) {
+	expectSummary := func(message ChatMessage) {
 		t.Helper()
 		var metadata map[string]any
 		if err := json.Unmarshal(message.Metadata, &metadata); err != nil {
@@ -137,7 +192,7 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 		}
 		if message.Kind != "session_summary" || message.Text != "Catatan Sesi Konseling" ||
 			message.SenderID != professionalID || metadata["session_id"] != sessionID ||
-			metadata["summary_for_patient"] != want || metadata["private_note"] != nil {
+			metadata["published_note"] != true || len(metadata) != 2 {
 			t.Fatalf("unexpected summary message: %+v metadata=%v", message, metadata)
 		}
 	}
@@ -145,16 +200,23 @@ func TestSaveCareSessionNotesIssuesPrescriptionOnce(t *testing.T) {
 	expectMessages(0)
 	saveSummary(summary, true)
 	first := expectMessages(1)[0]
-	expectSummary(first, summary)
-	saveSummary("Updated summary", true)
+	expectSummary(first)
 	saveSummary("Updated summary", false)
+	var before, after time.Time
+	if err := db.QueryRowContext(ctx, "SELECT updated_at FROM care_sessions WHERE id=$1", sessionID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	saveSummary("Updated summary", false)
+	if err := db.QueryRowContext(ctx, "SELECT updated_at FROM care_sessions WHERE id=$1", sessionID).Scan(&after); err != nil || !after.Equal(before) {
+		t.Fatalf("no-op rewrote the session: before=%s after=%s err=%v", before, after, err)
+	}
 	updated := expectMessages(1)[0]
-	expectSummary(updated, "Updated summary")
+	expectSummary(updated)
 	if updated.ID != first.ID || !updated.CreatedAt.Equal(first.CreatedAt) {
 		t.Fatalf("summary update moved the existing chat message")
 	}
-	saveSummary("", true)
-	expectSummary(expectMessages(1)[0], "")
+	saveSummary("", false)
+	expectSummary(expectMessages(1)[0])
 	if _, _, err := s.DeleteOwnChatMessage(ctx, first.ID, professionalID, "professional"); err != nil {
 		t.Fatal(err)
 	}
