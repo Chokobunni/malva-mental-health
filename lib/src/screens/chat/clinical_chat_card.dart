@@ -364,12 +364,11 @@ class _ClinicalNotificationCard extends StatelessWidget {
                                       icon: const Icon(
                                           Icons.visibility_outlined,
                                           size: 17),
-                                      label: Text(
-                                          profile
-                                              ? 'Lihat Profil Klinis'
-                                              : 'Lihat Isi Catatan Sesi',
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w700))))),
+                                      label: profile
+                                          ? const Text('Lihat Profil Klinis',
+                                              style: TextStyle(
+                                                  fontWeight: FontWeight.w700))
+                                          : const _SessionNoteButtonLabel()))),
                           const SizedBox(width: 8),
                           Text(formatWibBubbleTime(message.timestamp),
                               style: const TextStyle(
@@ -380,6 +379,22 @@ class _ClinicalNotificationCard extends StatelessWidget {
           )),
     );
   }
+}
+
+class _SessionNoteButtonLabel extends StatelessWidget {
+  const _SessionNoteButtonLabel();
+
+  @override
+  Widget build(BuildContext context) => const FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          'Lihat Isi Catatan Sesi',
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+      );
 }
 
 class _PublishedNoteCard extends StatelessWidget {
@@ -480,7 +495,7 @@ class _PublishedNoteCard extends StatelessWidget {
                               FilledButton.styleFrom(backgroundColor: _purple),
                           onPressed: onOpen,
                           icon: const Icon(Icons.visibility_outlined, size: 16),
-                          label: const Text('Lihat Isi Catatan Sesi'),
+                          label: const _SessionNoteButtonLabel(),
                         ),
                       Text(formatWibBubbleTime(message.timestamp),
                           style: const TextStyle(color: Color(0xff788899))),

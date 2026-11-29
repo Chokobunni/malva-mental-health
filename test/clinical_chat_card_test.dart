@@ -115,6 +115,13 @@ void main() {
           onAction: () {},
         ))),
       )));
+      if (kind == 'session_summary') {
+        final label = find.text('Lihat Isi Catatan Sesi');
+        expect(tester.widget<Text>(label).maxLines, 1);
+        expect(tester.widget<Text>(label).softWrap, isFalse);
+        expect(find.ancestor(of: label, matching: find.byType(FittedBox)),
+            findsWidgets);
+      }
       expect(tester.takeException(), isNull);
     });
   }
