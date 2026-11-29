@@ -1316,7 +1316,9 @@ func (s *Store) SaveCareSessionNotes(ctx context.Context, sessionID, authorID st
 			return CareSession{}, "", nil, err
 		}
 		specialization = strings.ToUpper(specialization)
-		if verification != "VERIFIED" || !(strings.Contains(specialization, "KJ") || strings.Contains(specialization, "PSIKIATER") || strings.Contains(specialization, "PSIKIATRI")) {
+		psychiatrist := strings.Contains(specialization, "KJ") ||
+			strings.Contains(specialization, "PSIKIATER") || strings.Contains(specialization, "PSIKIATRI")
+		if verification != "VERIFIED" || !psychiatrist {
 			return CareSession{}, "", nil, ErrSessionMedicationAccess
 		}
 		var allowed bool

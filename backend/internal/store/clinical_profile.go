@@ -9,7 +9,7 @@ import (
 	"malva/backend/internal/clock"
 )
 
-var ErrClinicalProfileForbidden = errors.New("Profil Klinis memerlukan izin pasien, paket aktif, atau sesi dalam batas 24 jam")
+var ErrClinicalProfileForbidden = errors.New("profil klinis memerlukan izin pasien, paket aktif, atau sesi dalam batas 24 jam")
 
 // A booked future session reserves a slot but does not consume clinical access.
 const clinicalPackageActiveSQL = `EXISTS (

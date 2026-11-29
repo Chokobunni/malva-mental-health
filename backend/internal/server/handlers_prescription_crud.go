@@ -53,7 +53,8 @@ func validatePrescriptionRequest(req createEPrescriptionRequest) error {
 			if len(parts) > 0 {
 				dose, _ = strconv.ParseFloat(strings.ReplaceAll(parts[0], ",", "."), 64)
 			}
-			if !(dose > 0) || dose > 1e9 || (item.CurrentStock <= 0 && item.ID == "" && !(req.sessionNote && item.MedicationID != nil) && req.Status != "draft") || !oneOf(item.Form, "Tablet", "Kapsul", "Sirup", "Injeksi") || !oneOf(item.Unit, "mg", "mcg", "g", "ml", "IU", "tab") {
+			isSessionMedicationEdit := req.sessionNote && item.MedicationID != nil
+			if !(dose > 0) || dose > 1e9 || (item.CurrentStock <= 0 && item.ID == "" && !isSessionMedicationEdit && req.Status != "draft") || !oneOf(item.Form, "Tablet", "Kapsul", "Sirup", "Injeksi") || !oneOf(item.Unit, "mg", "mcg", "g", "ml", "IU", "tab") {
 				return errors.New("dosis, stok, bentuk dan satuan obat wajib valid")
 			}
 		}
