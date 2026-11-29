@@ -27,10 +27,15 @@ String moodCalendarDate(DateTime date) {
 
 class MoodInsights extends StatefulWidget {
   const MoodInsights(
-      {super.key, required this.entries, this.now, this.ownerKey});
+      {super.key,
+      required this.entries,
+      this.now,
+      this.ownerKey,
+      this.checkinLayout = false});
   final List<MoodEntry> entries;
   final DateTime? now;
   final String? ownerKey;
+  final bool checkinLayout;
   @override
   State<MoodInsights> createState() => _MoodInsightsState();
 }
@@ -76,27 +81,49 @@ class _MoodInsightsState extends State<MoodInsights> {
     final recent = [...widget.entries]
       ..sort((a, b) => b.date.compareTo(a.date));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
+      Row(spacing: widget.checkinLayout ? 11 : 0, children: [
         for (final metric in [
-          ('✅ Runtutan Terpanjang', stats.longestStreak),
-          ('🔥 Runtutan Saat Ini', stats.currentStreak),
-          ('🗓️ Total Hari', stats.totalDays)
+          ('✅', 'Runtutan Terpanjang', stats.longestStreak, 'streak-best'),
+          ('🔥', 'Runtutan Saat Ini', stats.currentStreak, 'streak-current'),
+          ('🗓️', 'Total Hari', stats.totalDays, 'streak-days')
         ])
           Expanded(
               child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: widget.checkinLayout ? 0 : 3),
                   child: SoftCard(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 14),
+                      color: widget.checkinLayout ? Colors.white : null,
+                      radius: widget.checkinLayout ? 22 : 18,
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: widget.checkinLayout ? 18 : 14),
                       child: Column(children: [
-                        Text('${metric.$2}',
-                            style: const TextStyle(
-                                fontSize: 25, fontWeight: FontWeight.w900)),
-                        const SizedBox(height: 4),
-                        Text(metric.$1,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.w700)),
+                        Text('${metric.$3}',
+                            style: TextStyle(
+                                fontSize: widget.checkinLayout ? 27 : 25,
+                                fontWeight: FontWeight.w900)),
+                        SizedBox(height: widget.checkinLayout ? 10 : 4),
+                        if (widget.checkinLayout)
+                          Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Image.asset('assets/checkin/${metric.$4}.png',
+                                    width: 15,
+                                    height: 15,
+                                    excludeFromSemantics: true),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                    child: Text(metric.$2,
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700))),
+                              ])
+                        else
+                          Text('${metric.$1} ${metric.$2}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.w700)),
                       ])))),
       ]),
       const SizedBox(height: 18),

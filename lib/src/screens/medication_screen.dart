@@ -257,16 +257,29 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                   Icon(Icons.medication_rounded, color: Colors.white, size: 34),
             ),
           Padding(
-            padding: const EdgeInsets.all(18),
+            padding: EdgeInsets.all(widget.embedded ? 15 : 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
                   padding: const EdgeInsets.all(22),
                   decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                          colors: [Color(0xff53236c), Color(0xff783298)]),
-                      borderRadius: BorderRadius.circular(22)),
+                      gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: widget.embedded
+                              ? const [Color(0xff552071), Color(0xff742693)]
+                              : const [Color(0xff53236c), Color(0xff783298)]),
+                      borderRadius:
+                          BorderRadius.circular(widget.embedded ? 27 : 22),
+                      boxShadow: widget.embedded
+                          ? const [
+                              BoxShadow(
+                                  color: Color(0x17000000),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 3))
+                            ]
+                          : null),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -275,7 +288,7 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                               color: Colors.white70,
                               fontSize: 12,
                               letterSpacing: .4)),
-                      const SizedBox(height: 12),
+                      SizedBox(height: widget.embedded ? 9 : 12),
                       Row(children: [
                         const Expanded(
                             child: Text('Kepatuhan hari ini',
@@ -284,6 +297,8 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                                     fontSize: 18,
                                     fontWeight: FontWeight.w900))),
                         Container(
+                            constraints: BoxConstraints(
+                                minWidth: widget.embedded ? 94 : 0),
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
                                 color: Colors.white.withValues(alpha: .12),
@@ -298,7 +313,7 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                                   style: const TextStyle(color: Colors.white70))
                             ])),
                       ]),
-                      const SizedBox(height: 6),
+                      SizedBox(height: widget.embedded ? 16 : 6),
                       const Text('Ketuk Minum Sekarang setelah obat diminum.',
                           style: TextStyle(color: Colors.white70)),
                       const SizedBox(height: 18),
@@ -307,12 +322,13 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                           color: const Color(0xffd19de5),
                           backgroundColor: const Color(0xff48205e),
                           borderRadius: BorderRadius.circular(8),
-                          minHeight: 8),
+                          minHeight: widget.embedded ? 10 : 8),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
                 _MedicationConsistencyCard(
+                  checkinLayout: widget.embedded,
                   summary: weekly,
                   longTerm: longTerm,
                   medicationCount: storeState.medications.length,
@@ -1050,6 +1066,7 @@ class _MedicationConsistencyCard extends StatelessWidget {
     required this.showStreak,
     required this.onChanged,
     this.onHistory,
+    this.checkinLayout = false,
   });
 
   final MedicationAdherence summary;
@@ -1060,6 +1077,7 @@ class _MedicationConsistencyCard extends StatelessWidget {
   final bool showStreak;
   final ValueChanged<bool> onChanged;
   final VoidCallback? onHistory;
+  final bool checkinLayout;
 
   @override
   Widget build(BuildContext context) {
@@ -1087,8 +1105,25 @@ class _MedicationConsistencyCard extends StatelessWidget {
             : last != null && latestMiss.takenAt.isAfter(last)
                 ? '${latestMiss.medicationName} tidak tercatat diminum sejak ${_shortDate(last)} ($elapsed hari)'
                 : '${latestMiss.medicationName} terlewat pada ${_shortDate(latestMiss.takenAt)}';
-    return SoftCard(
+    final historyRow = Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        const Text('Catatan konsumsi & kepatuhan',
+            style: TextStyle(color: Color(0xff6c7381), fontSize: 12)),
+        TextButton.icon(
+          key: const Key('open-medication-history'),
+          onPressed: onHistory,
+          icon: const Icon(Icons.history, size: 18),
+          label: const Text('Lihat riwayat obat'),
+        ),
+      ],
+    );
+    final card = SoftCard(
       color: Colors.white,
+      radius: checkinLayout ? 24 : 18,
+      padding: EdgeInsets.all(checkinLayout ? 19 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1102,7 +1137,7 @@ class _MedicationConsistencyCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                    color: const Color(0xffedf9f7),
+                    color: const Color(0xffe6f8f1),
                     borderRadius: BorderRadius.circular(20)),
                 child: const Text('Ringkasan Konsistensi',
                     style: TextStyle(
@@ -1169,11 +1204,13 @@ class _MedicationConsistencyCard extends StatelessWidget {
             Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                    color: const Color(0xfff8f9fc),
+                    color: const Color(0xfff4f5f7),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: const Color(0xfff0f1f4))),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: checkinLayout
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
                   children: [
                     SizedBox(
                       width: 75,
@@ -1185,7 +1222,7 @@ class _MedicationConsistencyCard extends StatelessWidget {
                               child: CircularProgressIndicator(
                             value: progress,
                             color: showStreak ? teal : const Color(0xffea950c),
-                            backgroundColor: const Color(0xffe6e8eb),
+                            backgroundColor: const Color(0xffe0e3e7),
                             strokeWidth: 7,
                             strokeCap: StrokeCap.round,
                             semanticsLabel: title,
@@ -1266,23 +1303,20 @@ class _MedicationConsistencyCard extends StatelessWidget {
                     ),
                   ],
                 )),
-          const Divider(height: 28, color: Color(0xfff0f1f4)),
-          Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              children: [
-                const Text('Catatan konsumsi & kepatuhan',
-                    style: TextStyle(color: Color(0xff8c97a3), fontSize: 12)),
-                TextButton.icon(
-                    key: const Key('open-medication-history'),
-                    onPressed: onHistory,
-                    icon: const Icon(Icons.history, size: 18),
-                    label: const Text('Lihat riwayat obat')),
-              ]),
+          if (!checkinLayout) ...[
+            const Divider(height: 28, color: Color(0xfff0f1f4)),
+            historyRow,
+          ],
         ],
       ),
     );
+    if (!checkinLayout) return card;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      card,
+      Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          child: historyRow),
+    ]);
   }
 
   static String _shortDate(DateTime value) {
