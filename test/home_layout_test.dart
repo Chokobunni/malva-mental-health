@@ -74,4 +74,28 @@ void main() {
     await pumpHome(tester);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('check-in header uses the supplied icon to open activity history',
+      (tester) async {
+    await pumpHome(tester);
+    final history = find.byTooltip('Riwayat Aktivitas');
+    expect(history, findsNothing);
+    await tester.tap(find.text('Check-in Mood & Obat').hitTestable());
+    await tester.pumpAndSettle();
+
+    final icon = find.descendant(
+      of: history,
+      matching: find.byWidgetPredicate((widget) =>
+          widget is Image &&
+          widget.image ==
+              const AssetImage('assets/checkin/activity-history.png')),
+    );
+    expect(icon, findsOneWidget);
+    expect(tester.getCenter(history).dx,
+        greaterThan(tester.getCenter(find.text('Check-in Mood & Obat')).dx));
+
+    await tester.tap(history);
+    await tester.pumpAndSettle();
+    expect(find.text('Riwayat Aktivitas'), findsOneWidget);
+  });
 }
