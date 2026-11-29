@@ -191,6 +191,14 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
     });
     final storeState = ref.watch(malvaStoreProvider);
     final store = ref.read(malvaStoreProvider.notifier);
+    final medications = [...storeState.medications]..sort((a, b) {
+        final aCreated = a.createdAt;
+        final bCreated = b.createdAt;
+        if (aCreated == null && bCreated != null) return -1;
+        if (aCreated != null && bCreated == null) return 1;
+        final byDate = aCreated == null ? 0 : aCreated.compareTo(bCreated!);
+        return byDate == 0 ? a.id.compareTo(b.id) : byDate;
+      });
     final now = ServerClock.now();
     final today = medicationDay(now);
     final weekStart = today.subtract(const Duration(days: 6));
@@ -370,8 +378,9 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                     ),
                   )
                 else
-                  for (final med in storeState.medications) ...[
+                  for (final med in medications) ...[
                     _MedicationCard(
+                      key: ValueKey(med.id),
                       medication: med,
                       serverReady: _looksLikeServerId(med.id),
                       busy: _pendingLogs.contains(med.id),
@@ -1298,6 +1307,7 @@ class _MedicationConsistencyCard extends StatelessWidget {
 
 class _MedicationCard extends StatelessWidget {
   const _MedicationCard({
+    super.key,
     required this.medication,
     required this.onTake,
     required this.onReport,

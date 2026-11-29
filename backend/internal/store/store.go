@@ -1590,7 +1590,7 @@ var ErrMedicationNotFound = errors.New("medication not found")
 // Filter patient_id WAJIB ikut di klausa WHERE. Tanpa itu, pasien dapat
 // mengubah obat milik pasien lain hanya dengan menebak id (IDOR), dan
 // profesional dapat menyentuh pasien di luar izinnya.
-func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID string, input Medication) (Medication, error) {
+func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID string, input Medication, professionalOnly ...bool) (Medication, error) {
 	if patientID == "" || medicationID == "" || input.Name == "" {
 		return Medication{}, errors.New("patient_id, medication_id, and name are required")
 	}
@@ -1607,6 +1607,7 @@ func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID st
 		input.Schedule = json.RawMessage(`{}`)
 	}
 	var saved Medication
+	limited := len(professionalOnly) > 0 && professionalOnly[0]
 	err := s.db.QueryRowContext(ctx, `
 		UPDATE medications
 		SET name = $1, dosage = $2, form = $3, reminder_time = $4,
@@ -1617,11 +1618,12 @@ func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID st
 		           THEN '{"stock_half_used":true}'::jsonb ELSE '{}'::jsonb END,
 		    updated_at = now()
 		WHERE id = $9 AND patient_id = $10 AND active
+		  AND (NOT $13 OR lower(trim(source)) IN ('profesional', 'prescription'))
 		RETURNING id, patient_id, name, dosage, form, reminder_time, relation_to_meal,
 		          current_stock, alert_below, source, active, created_at, updated_at, schedule
 	`, input.Name, input.Dosage, input.Form, input.ReminderTime,
 		input.RelationToMeal, input.CurrentStock, input.AlertBelow,
-		input.Source, medicationID, patientID, input.Schedule, input.KeepStock).
+		input.Source, medicationID, patientID, input.Schedule, input.KeepStock, limited).
 		Scan(&saved.ID, &saved.PatientID, &saved.Name, &saved.Dosage,
 			&saved.Form, &saved.ReminderTime, &saved.RelationToMeal,
 			&saved.CurrentStock, &saved.AlertBelow, &saved.Source,
@@ -1642,15 +1644,17 @@ func (s *Store) UpdateMedication(ctx context.Context, patientID, medicationID st
 // ON DELETE SET NULL, sehingga riwayat kepatuhan minum obat akan kehilangan
 // keterkaitan ke obatnya bila barisnya benar-benar dihapus. ListMedications
 // sudah memfilter `active`, jadi obat nonaktif otomatis hilang dari daftar.
-func (s *Store) DeleteMedication(ctx context.Context, patientID, medicationID string) error {
+func (s *Store) DeleteMedication(ctx context.Context, patientID, medicationID string, professionalOnly ...bool) error {
 	if patientID == "" || medicationID == "" {
 		return errors.New("patient_id and medication_id are required")
 	}
+	limited := len(professionalOnly) > 0 && professionalOnly[0]
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE medications
 		SET active = false, updated_at = now()
 		WHERE id = $1 AND patient_id = $2 AND active
-	`, medicationID, patientID)
+		  AND (NOT $3 OR lower(trim(source)) IN ('profesional', 'prescription'))
+	`, medicationID, patientID, limited)
 	if err != nil {
 		return err
 	}

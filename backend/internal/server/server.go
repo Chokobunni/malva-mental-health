@@ -1508,7 +1508,7 @@ func (s *Server) updateMedication(w http.ResponseWriter, r *http.Request, claims
 		AlertBelow:     req.AlertBelow,
 		Source:         req.Source,
 		Schedule:       req.Schedule,
-	})
+	}, claims.Role == "professional" && strings.TrimSpace(r.URL.Query().Get("session_id")) != "")
 	if err != nil {
 		if errors.Is(err, store.ErrMedicationNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "obat tidak ditemukan"})
@@ -1534,7 +1534,8 @@ func (s *Server) deleteMedication(w http.ResponseWriter, r *http.Request, claims
 	if !ok {
 		return
 	}
-	if err := s.store.DeleteMedication(r.Context(), patientID, medicationID); err != nil {
+	if err := s.store.DeleteMedication(r.Context(), patientID, medicationID,
+		claims.Role == "professional" && strings.TrimSpace(r.URL.Query().Get("session_id")) != ""); err != nil {
 		if errors.Is(err, store.ErrMedicationNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "obat tidak ditemukan"})
 			return

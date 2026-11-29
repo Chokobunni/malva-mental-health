@@ -971,20 +971,6 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen>
                   verticalPadding: 3),
               if (goal.createdByRole != null)
                 GoalSourcePill(goal.createdByRole),
-              if (inArchive ||
-                  configured != null &&
-                      configured.time.isNotEmpty &&
-                      configured.reminders.isNotEmpty)
-                Tooltip(
-                    message: inArchive
-                        ? 'Pengingat nonaktif pada target diarsipkan'
-                        : 'Pengingat aktif • jadwal pukul ${configured!.time.replaceAll(':', '.')} WIB',
-                    child: Icon(
-                        inArchive
-                            ? Icons.notifications_off_outlined
-                            : Icons.notifications_active_outlined,
-                        color: goalPurple,
-                        size: 17)),
               if (goal.streakDays > 0)
                 GoalPill('${goal.streakDays} hari',
                     icon: Icons.local_fire_department_rounded,
@@ -1008,6 +994,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen>
                           size: 17, color: goalMuted))),
             _goalMenu(goal),
           ]),
+          GoalTimingPills(configured, archived: inArchive || !goal.isActive),
           const SizedBox(height: 4),
           Text(goal.title,
               style: TextStyle(

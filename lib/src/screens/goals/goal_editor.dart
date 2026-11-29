@@ -1392,38 +1392,147 @@ class _GoalEditorState extends State<GoalEditor> {
 
   Future<void> _addReminder() async {
     final controller = TextEditingController(text: '30');
-    final form = GlobalKey<FormState>();
+    const purple = Color(0xff79379d);
+    const tint = Color(0xffecddf8);
     final value = await showDialog<int>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-                title: const Text('Tambah Pengingat'),
-                content: Form(
-                    key: form,
-                    child: TextFormField(
-                        controller: controller,
-                        keyboardType: TextInputType.number,
-                        validator: (value) {
-                          final minutes = int.tryParse(value ?? '');
-                          return minutes == null ||
-                                  minutes < 0 ||
-                                  minutes > 10080
-                              ? 'Masukkan angka 0–10080.'
-                              : null;
-                        },
-                        decoration: const InputDecoration(
-                            labelText: 'Menit sebelum jadwal'))),
-                actions: [
-                  TextButton(
+      context: context,
+      barrierColor: const Color(0xb04b3659),
+      builder: (ctx) => StatefulBuilder(builder: (context, refresh) {
+        final minutes = int.tryParse(controller.text);
+        final valid = minutes != null && minutes >= 0 && minutes <= 10080;
+        void choose(int value) => refresh(() => controller.text = '$value');
+        Widget step(IconData icon, String label, int offset) => IconButton(
+              tooltip: label,
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xfff7f1fc),
+                foregroundColor: purple,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13)),
+              ),
+              onPressed: () =>
+                  choose(((minutes ?? 30) + offset).clamp(0, 10080)),
+              icon: Icon(icon),
+            );
+        return Dialog(
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+          backgroundColor: const Color(0xfff5edf9),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const CircleAvatar(
+                        backgroundColor: Color(0xfff3e5fb),
+                        foregroundColor: purple,
+                        child: Icon(Icons.notification_add_outlined)),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text('Tambah Pengingat',
+                              style: TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.w900)),
+                          Text('Atur waktu notifikasi sebelum jadwal',
+                              style: TextStyle(color: purple)),
+                        ])),
+                    IconButton(
+                        tooltip: 'Tutup',
+                        color: purple,
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close)),
+                  ]),
+                  const SizedBox(height: 20),
+                  const Text('MENIT SEBELUM JADWAL',
+                      style: TextStyle(
+                          color: purple, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 10),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: tint, width: 2)),
+                    child: Padding(
+                        padding: const EdgeInsets.all(7),
+                        child: Row(children: [
+                          step(Icons.remove_rounded, 'Kurangi menit', -5),
+                          Expanded(
+                              child: TextField(
+                            controller: controller,
+                            textAlign: TextAlign.center,
+                            keyboardType: TextInputType.number,
+                            style: const TextStyle(
+                                fontSize: 27, fontWeight: FontWeight.w900),
+                            onChanged: (_) => refresh(() {}),
+                            decoration: const InputDecoration(
+                              hintText: '30',
+                              suffixText: 'menit',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding:
+                                  EdgeInsets.symmetric(horizontal: 4),
+                            ),
+                          )),
+                          step(Icons.add_rounded, 'Tambah menit', 5),
+                        ])),
+                  ),
+                  if (!valid) const Text('Masukkan angka 0–10080.'),
+                  const SizedBox(height: 16),
+                  const Text('Pilihan cepat', style: TextStyle(color: purple)),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 6, runSpacing: 4, children: [
+                    for (final (quick, label) in const [
+                      (10, '10 mnt'),
+                      (15, '15 mnt'),
+                      (30, '30 mnt'),
+                      (60, '1 jam')
+                    ])
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(label),
+                        selected: minutes == quick,
+                        backgroundColor: Colors.white,
+                        selectedColor: tint,
+                        labelStyle: const TextStyle(
+                            color: purple, fontWeight: FontWeight.w700),
+                        onSelected: (_) => choose(quick),
+                      ),
+                  ]),
+                  const SizedBox(height: 18),
+                  Row(children: [
+                    Expanded(
+                        child: FilledButton(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: tint,
+                          foregroundColor: purple,
+                          minimumSize: const Size(0, 45)),
                       onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Batal')),
-                  FilledButton(
-                      onPressed: () {
-                        if (form.currentState!.validate())
-                          Navigator.pop(ctx, int.parse(controller.text));
-                      },
-                      child: const Text('Tambah'))
-                ]));
-    // Dialog route keeps its TextField alive through the reverse transition.
+                      child: const Text('Batal'),
+                    )),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: purple,
+                          minimumSize: const Size(0, 45)),
+                      onPressed:
+                          valid ? () => Navigator.pop(ctx, minutes) : null,
+                      icon: const Icon(Icons.check),
+                      label: const Text('Tambah'),
+                    )),
+                  ]),
+                ]),
+          ),
+        );
+      }),
+    );
     await Future<void>.delayed(const Duration(milliseconds: 250));
     controller.dispose();
     if (value != null && mounted && !_reminders.contains(value)) {

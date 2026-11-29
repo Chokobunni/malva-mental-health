@@ -1820,6 +1820,7 @@ class MalvaApiClient {
     required String accessToken,
     required String medicationId,
     String? patientId,
+    String? sessionId,
   }) async {
     final trimmed = patientId?.trim() ?? '';
     await _sendUri(
@@ -1828,6 +1829,8 @@ class MalvaApiClient {
         path: '/v1/medications/$medicationId',
         queryParameters: {
           if (trimmed.isNotEmpty) 'patient_id': trimmed,
+          if (sessionId != null && sessionId.isNotEmpty)
+            'session_id': sessionId,
         },
       ),
       accessToken: accessToken,
@@ -5582,27 +5585,16 @@ class BackendCareSession {
   DateTime? get notesDeadline => _joinClosesAt?.add(const Duration(hours: 24));
 
   bool get canWriteNotes {
+    final start = scheduledDateTime;
     final end = _joinClosesAt;
     final deadline = notesDeadline;
     final now = ServerClock.now();
-    return status == 'completed' &&
-        end != null &&
-        deadline != null &&
-        !now.isBefore(end) &&
-        now.isBefore(deadline);
+    if (start == null || end == null || deadline == null) return false;
+    if (status == 'completed') return now.isBefore(deadline);
+    return isScheduled && !now.isBefore(start) && now.isBefore(end);
   }
 
-  bool get canManageNoteResources {
-    final start = scheduledDateTime;
-    final end = _joinClosesAt;
-    final now = ServerClock.now();
-    return canWriteNotes ||
-        (isScheduled &&
-            start != null &&
-            end != null &&
-            !now.isBefore(start) &&
-            now.isBefore(end));
-  }
+  bool get canManageNoteResources => canWriteNotes;
 
   bool get isScheduled => status == 'scheduled';
   bool get isVideo => sessionType == 'video';

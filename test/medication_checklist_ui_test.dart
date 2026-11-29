@@ -33,6 +33,59 @@ class _QueueStorage implements SecureStore {
 }
 
 void main() {
+  testWidgets('taking a dose keeps medications in creation order',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const session = AuthSession(
+      role: UserRole.patient,
+      identifier: 'patient',
+      displayName: 'Pasien',
+      backendUserId: 'patient',
+    );
+    final container = ProviderContainer(overrides: [
+      authStateProvider
+          .overrideWith((ref) => AuthNotifier()..setSession(session)),
+    ]);
+    addTearDown(container.dispose);
+    final store = container.read(malvaStoreProvider.notifier);
+    Medication medication(String suffix, String name, DateTime createdAt) =>
+        Medication(
+          id: '00000000-0000-4000-8000-00000000000$suffix',
+          name: name,
+          dosage: '5 mg',
+          form: 'Tablet',
+          reminders: const [],
+          currentStock: 10,
+          alertBelow: 2,
+          source: 'Pasien',
+          createdAt: createdAt,
+        );
+    final old = medication('1', 'Obat Lama', DateTime(2025, 1, 1));
+    final recent = medication('2', 'Obat Baru', DateTime(2025, 1, 2));
+    store.replaceMedications([recent, old]);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: MedicationScreen(session: session)),
+    ));
+    await tester.pumpAndSettle();
+    final oldCard = find.text(old.name);
+    final newCard = find.text(recent.name);
+    expect(
+        tester.getTopLeft(oldCard).dy, lessThan(tester.getTopLeft(newCard).dy));
+    await tester.tap(find.text('Minum Sekarang').first);
+    await tester.pumpAndSettle();
+    expect(
+        container.read(malvaStoreProvider).medicationLogs.single.medicationId,
+        old.id);
+    store.replaceMedications([recent, old]);
+    await tester.pumpAndSettle();
+    expect(
+        tester.getTopLeft(oldCard).dy, lessThan(tester.getTopLeft(newCard).dy));
+  });
+
   testWidgets(
       'failed queue write can retry the original dose without consuming twice',
       (tester) async {

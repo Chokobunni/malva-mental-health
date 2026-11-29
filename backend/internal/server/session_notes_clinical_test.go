@@ -58,7 +58,7 @@ func TestSessionNotesGoalMutationsRequireSelectedAuthorizedSession(t *testing.T)
 		t.Fatalf("delete without selected session: %d %s", out.Code, out.Body)
 	}
 	removePath += "&session_id=" + f.sessionID
-	goal, err := f.st.CreateGoal(context.Background(), store.UpsertGoalParams{PatientID: f.patient.ID, Title: "Edit me"})
+	goal, err := f.st.CreateGoal(context.Background(), store.UpsertGoalParams{PatientID: f.patient.ID, ActorID: f.prof.ID, ActorRole: "professional", Title: "Edit me"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,15 +80,17 @@ func TestSessionNotesGoalMutationsRequireSelectedAuthorizedSession(t *testing.T)
 	}
 	editPatientGoal := "/v1/goals/" + created.Goal.ID + "?session_id=" + f.sessionID
 	edited := f.call(t, "PATCH", editPatientGoal, "professional", f.prof.ID, body)
-	updated := created
-	updated.Goal.CreatedByRole = ""
-	if err := json.Unmarshal(edited.Body.Bytes(), &updated); err != nil || edited.Code != http.StatusOK || updated.Goal.CreatedByRole != "patient" {
-		t.Fatalf("creator after professional edit: %d %s, err=%v", edited.Code, edited.Body, err)
-	}
-	if out := f.call(t, "DELETE", removePath, "professional", f.prof.ID, nil); out.Code != http.StatusOK {
-		t.Fatalf("delete with valid session: %d %s", out.Code, out.Body)
+	if edited.Code != http.StatusNotFound {
+		t.Fatalf("professional edited patient-owned goal: %d %s", edited.Code, edited.Body)
 	}
 	if out := f.call(t, "DELETE", removePath, "professional", f.prof.ID, nil); out.Code != http.StatusNotFound {
+		t.Fatalf("professional deleted patient-owned goal: %d %s", out.Code, out.Body)
+	}
+	deletion := path + "&patient_id=" + f.patient.ID
+	if out := f.call(t, "DELETE", deletion, "professional", f.prof.ID, nil); out.Code != http.StatusOK {
+		t.Fatalf("delete professional goal with valid session: %d %s", out.Code, out.Body)
+	}
+	if out := f.call(t, "DELETE", deletion, "professional", f.prof.ID, nil); out.Code != http.StatusNotFound {
 		t.Fatalf("repeat valid delete: %d %s", out.Code, out.Body)
 	}
 	if _, err := f.db.Exec(`UPDATE care_sessions SET scheduled_at=$2 WHERE id=$1`, f.sessionID, clock.Now().Add(-25*time.Hour)); err != nil {
@@ -104,7 +106,7 @@ func TestSessionNotesMedicationEditKeepsConsentRoleAndWindow(t *testing.T) {
 	if _, err := f.db.Exec(`UPDATE care_sessions SET scheduled_at=$2,duration_minutes=60,status='completed' WHERE id=$1`, f.sessionID, clock.Now().Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	med, err := f.st.UpsertMedication(context.Background(), store.Medication{PatientID: f.patient.ID, Name: "Before", Dosage: "5 mg", Form: "Tablet"})
+	med, err := f.st.UpsertMedication(context.Background(), store.Medication{PatientID: f.patient.ID, Name: "Before", Dosage: "5 mg", Form: "Tablet", Source: "Profesional"})
 	if err != nil {
 		t.Fatal(err)
 	}

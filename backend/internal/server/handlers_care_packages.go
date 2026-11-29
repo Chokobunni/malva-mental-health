@@ -520,7 +520,7 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 			updated, err = s.store.PatchCareSessionDetail(r.Context(), sessionID, req.MeetingURL, nil, nil)
 		}
 		if errors.Is(err, store.ErrSessionNotesClosed) {
-			writeUserError(w, http.StatusForbidden, "Catatan sesi hanya dapat disimpan dalam 24 jam setelah sesi selesai.")
+			writeUserError(w, http.StatusForbidden, "Catatan sesi dapat disimpan selama sesi berlangsung hingga 24 jam setelah jadwal sesi berakhir.")
 			return
 		}
 		if err != nil {

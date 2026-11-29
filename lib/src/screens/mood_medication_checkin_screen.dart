@@ -6,6 +6,7 @@ import '../services/malva_api_client.dart';
 import '../services/medication_reminder_service.dart';
 import '../theme.dart';
 import '../widgets/malva_components.dart';
+import 'history_log_screen.dart';
 import 'medication_screen.dart';
 import 'mood_screen.dart';
 
@@ -40,11 +41,25 @@ class _MoodMedicationCheckinScreenState
     return Scaffold(
       body: Column(
         children: [
-          const GradientHeader(
+          GradientHeader(
             title: 'Check-in Mood & Obat',
             subtitle: 'Pantau mood harian & kepatuhan obat',
-            leading: Icon(Icons.monitor_heart_rounded,
-                color: Colors.white, size: 34),
+            leading: BackButton(
+              color: Colors.white,
+              onPressed: () => Navigator.maybePop(context),
+            ),
+            trailing: IconButton(
+              tooltip: 'Riwayat Aktivitas',
+              color: Colors.white,
+              icon: const Icon(Icons.history_rounded),
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => HistoryLogScreen(
+                      session: widget.session, apiClient: widget.apiClient),
+                ),
+              ),
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),

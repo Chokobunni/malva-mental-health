@@ -167,28 +167,23 @@ void main() {
       await _tapDisclosure(tester, 'Tampilkan lebih sedikit sesi video');
       expect(find.text('$prefix video 1'), findsOneWidget);
       expect(find.text('$prefix video 6'), findsNothing);
-      await tester.scrollUntilVisible(find.text('Sesi berjalan'), -250,
-          scrollable: find.byType(Scrollable).first);
-      expect(find.text('Sesi berjalan'), findsOneWidget);
+      expect(find.text('Sesi berjalan'),
+          professional ? findsOneWidget : findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   }
 
-  testWidgets('patient Home shows all illustrated empty session sections',
+  testWidgets('patient Home uses one card for an empty session list',
       (tester) async {
     await _mount(tester, noSessions: true);
     expect(find.byTooltip('Notifikasi'), findsOneWidget);
-    for (final label in [
-      'Tidak ada sesi berjalan saat ini.',
-      'Tidak ada chat mendatang.',
-      'Tidak ada panggilan video mendatang.'
-    ]) {
-      await tester.scrollUntilVisible(find.text(label), 120,
-          scrollable: find.byType(Scrollable).first);
-      expect(find.text(label), findsOneWidget);
-    }
-    expect(tester.getTopLeft(find.text('Panggilan video mendatang')).dy,
-        lessThan(tester.getTopLeft(find.text('Chat mendatang')).dy));
+    final empty = find.text('Tidak ada sesi mendatang');
+    await tester.scrollUntilVisible(empty, 120,
+        scrollable: find.byType(Scrollable).first);
+    expect(empty, findsOneWidget);
+    expect(find.text('Sesi berjalan'), findsNothing);
+    expect(find.text('Panggilan video mendatang'), findsNothing);
+    expect(find.text('Chat mendatang'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

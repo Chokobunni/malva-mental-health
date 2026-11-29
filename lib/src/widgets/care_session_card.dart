@@ -51,6 +51,7 @@ class CareSessionCard extends ConsumerWidget {
       this.onConfirmAttendance,
       this.subtitle,
       this.detailLabel = 'Lihat Detail Sesi',
+      this.homePresentation = false,
       this.allowPreSessionChat = false,
       this.liveActionsOnly = false});
   final BackendCareSession session;
@@ -64,6 +65,7 @@ class CareSessionCard extends ConsumerWidget {
   final String? subtitle;
   final String detailLabel;
   final bool allowPreSessionChat, liveActionsOnly;
+  final bool homePresentation;
   final Future<BackendCareSession?> Function()? onConfirmAttendance;
 
   @override
@@ -158,6 +160,7 @@ class _SessionPresentationState extends State<_SessionPresentation> {
         ? 'Jadwal belum tersedia'
         : '${wibWeekdayDate(at)} • ${formatWibBubbleTime(at)}${live ? ' – ${formatWibBubbleTime(at.add(Duration(minutes: s.durationMinutes)))}' : ''} WIB';
     final initials = name
+        .replaceFirst(RegExp(r'^(dr\.?|prof\.?)\s+', caseSensitive: false), '')
         .split(RegExp(r'\s+'))
         .where((v) => v.isNotEmpty)
         .take(2)
@@ -296,13 +299,14 @@ class _SessionPresentationState extends State<_SessionPresentation> {
             child: s.isVideo
                 ? MeetJoinButton(
                     session: s,
-                    joinLabel: c.liveActionsOnly ||
+                    joinLabel: (c.homePresentation && live) ||
+                            c.liveActionsOnly ||
                             (!professional && c.onConfirmAttendance == null)
                         ? 'Gabung Sesi'
                         : null,
-                    joinStyle: c.liveActionsOnly
+                    joinStyle: c.homePresentation || c.liveActionsOnly
                         ? FilledButton.styleFrom(
-                            backgroundColor: const Color(0xff21ad84),
+                            backgroundColor: const Color(0xff219e73),
                             foregroundColor: Colors.white,
                             minimumSize: const Size(0, 48),
                             shape: const StadiumBorder())
@@ -322,7 +326,9 @@ class _SessionPresentationState extends State<_SessionPresentation> {
                     ),
                     icon: const Icon(Icons.chat_bubble_outline, size: 18),
                     label: Text(
-                        c.liveActionsOnly && live ? 'Chat' : 'Gabung Sesi'),
+                        (c.homePresentation || c.liveActionsOnly) && live
+                            ? 'Chat'
+                            : 'Gabung Sesi'),
                   ),
           ),
           if (s.isVideo) const SizedBox(width: 8),
@@ -370,7 +376,8 @@ class _SessionPresentationState extends State<_SessionPresentation> {
         ]),
       ],
       if (upcoming &&
-          (c.liveActionsOnly ? live : (!live || c.otherActions != null)) &&
+          (c.homePresentation ||
+              (c.liveActionsOnly ? live : (!live || c.otherActions != null))) &&
           (c.otherActions != null ||
               c.onCancel != null ||
               c.onReschedule != null ||
@@ -435,8 +442,10 @@ class _DetailButton extends StatelessWidget {
 }
 
 class CareSessionDetailScreen extends ConsumerStatefulWidget {
-  const CareSessionDetailScreen({super.key, required this.card});
+  const CareSessionDetailScreen(
+      {super.key, required this.card, this.patientNotesOnly = false});
   final CareSessionCard card;
+  final bool patientNotesOnly;
   @override
   ConsumerState<CareSessionDetailScreen> createState() =>
       _CareSessionDetailScreenState();
@@ -485,6 +494,9 @@ class _CareSessionDetailScreenState
   bool _canShowSummary = false;
   bool get _completed => _session.status == 'completed' && _canShowSummary;
   bool get _live => _session.canJoinNow;
+  bool get _inProgress =>
+      _live &&
+      !(_session.scheduledDateTime?.isAfter(ServerClock.now()) ?? true);
   bool get _packageChat =>
       _session.isScheduled &&
       !_session.isVideo &&
@@ -508,7 +520,10 @@ class _CareSessionDetailScreenState
     _providerOwned = viewer != null;
     _poll = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted) setState(() {});
-      if (timer.tick % 30 == 0) {
+      if (timer.tick % 30 == 0 ||
+          (_professional &&
+              _session.isScheduled &&
+              _session.isAfterJoinWindow)) {
         unawaited(_refresh().then((_) => _offerCompletion()));
       }
     });
@@ -540,6 +555,7 @@ class _CareSessionDetailScreenState
           for (final s in sessions) {
             if (s.id == _session.id) {
               _session = s;
+              if (s.status == 'completed') _canShowSummary = true;
               break;
             }
           }
@@ -630,7 +646,7 @@ class _CareSessionDetailScreenState
       widget.card.onNotes!();
       return;
     }
-    await Navigator.push<BackendCareSession>(
+    final updated = await Navigator.push<BackendCareSession>(
         context,
         MaterialPageRoute(
             builder: (_) => ProfessionalSessionNotesScreen(
@@ -639,8 +655,76 @@ class _CareSessionDetailScreenState
                 apiClient: _api,
                 packageLabel: _packageLabel)));
     if (!mounted || !_owns) return;
+    if (updated != null && updated.id == _session.id) {
+      setState(() {
+        _session = updated;
+        _revision++;
+      });
+    }
     await widget.card.onChanged();
     await _refresh();
+  }
+
+  Future<void> _readPatientNotes() async {
+    if (!_owns || _professional) return;
+    await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CareSessionDetailScreen(
+            patientNotesOnly: true,
+            card: CareSessionCard(
+              session: _session,
+              role: UserRole.patient,
+              accessToken: _token,
+              apiClient: _api,
+              onOpenChat: widget.card.onOpenChat,
+              onChanged: widget.card.onChanged,
+            ),
+          ),
+        ));
+    if (mounted) await _refresh();
+  }
+
+  Widget _attendanceCard(String label, String attendance) {
+    final attended = attendance == 'attended';
+    final color = attended ? const Color(0xff0d765b) : const Color(0xffb32546);
+    final tint = attended ? const Color(0xffe9fbf4) : const Color(0xfffdf0f2);
+    return _block(Row(children: [
+      Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: attended ? const Color(0xfff2e8f8) : tint,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Icon(
+            attended ? Icons.check_circle_outline : Icons.cancel_outlined,
+            color: attended ? _purple : color),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Status Kehadiran',
+            style: TextStyle(color: Color(0xff6b7280))),
+        _text(label, size: 15),
+      ])),
+      const SizedBox(width: 5),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: ShapeDecoration(
+            color: tint,
+            shape: StadiumBorder(
+                side: BorderSide(color: color.withValues(alpha: .2)))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.circle, color: color, size: 7),
+          const SizedBox(width: 5),
+          Text(attended ? 'Hadir' : 'Tidak Hadir',
+              style: TextStyle(
+                  color: color, fontWeight: FontWeight.w800, fontSize: 12)),
+        ]),
+      ),
+    ]));
   }
 
   Future<void> _finish() async {
@@ -999,17 +1083,20 @@ class _CareSessionDetailScreenState
                     'expired_unpaid' => 'Pembayaran kedaluwarsa',
                     _ => 'Dibatalkan'
                   };
-    final title =
-        _completed && !professional ? 'Catatan Sesi Konsultasi' : 'Detail Sesi';
-    final subtitle = _completed
-        ? professional
-            ? 'Ringkasan Sesi Selesai'
-            : 'Ringkasan Medis & Evaluasi Sesi'
-        : _live
-            ? 'Sesi Konsultasi Aktif'
-            : _session.isScheduled
-                ? 'Sesi Terjadwal'
-                : 'Riwayat Konsultasi';
+    final showPatientNotes =
+        !professional && (_completed || widget.patientNotesOnly);
+    final title = showPatientNotes ? 'Catatan Sesi Konsultasi' : 'Detail Sesi';
+    final subtitle = showPatientNotes
+        ? 'Dokumentasi Sesi & Rencana Tindak Lanjut'
+        : _completed
+            ? professional
+                ? 'Ringkasan Sesi Selesai'
+                : 'Dokumentasi Sesi & Rencana Tindak Lanjut'
+            : _live
+                ? 'Sesi Konsultasi Aktif'
+                : _session.isScheduled
+                    ? 'Sesi Terjadwal'
+                    : 'Riwayat Konsultasi';
     final notesSaved = _session.summaryForPatient.trim().isNotEmpty;
     final notesDeadline = _session.notesDeadline;
     final notesExpired = _completed &&
@@ -1033,12 +1120,12 @@ class _CareSessionDetailScreenState
         Center(child: _text('Sesi Selesai', size: 25)),
         const SizedBox(height: 20),
       ],
-      if (_completed && !professional) ...[
+      if (showPatientNotes) ...[
         sessionNoteIdentity(_session, name, packageLabel: _packageLabel),
         sessionNoteId(context, _session.id),
       ] else if (!_completed)
         _identity(name, initials),
-      if (!_completed || professional)
+      if (!showPatientNotes && (!_completed || professional))
         _information(
             _completed
                 ? 'Selesai'
@@ -1050,8 +1137,11 @@ class _CareSessionDetailScreenState
             completedIdentity: _completed && professional
                 ? _identity(name, initials, white: true)
                 : null),
-      if (_session.isScheduled && !_session.isAfterJoinWindow) _timer(),
-      if (_completed && !professional) ...[
+      if (!showPatientNotes &&
+          _session.isScheduled &&
+          !_session.isAfterJoinWindow)
+        _timer(),
+      if (showPatientNotes) ...[
         ..._publishedSummary(),
         const Center(
             child: Chip(
@@ -1149,8 +1239,22 @@ class _CareSessionDetailScreenState
                       color: Color(0xff08765a), fontWeight: FontWeight.w700)),
               color: const Color(0xffeafaf2)),
       ],
-      if (_session.isScheduled &&
+      if (!showPatientNotes &&
+          !professional &&
+          _inProgress &&
+          _session.patientAttendance.isNotEmpty)
+        _attendanceCard('Kehadiran Saya', _session.patientAttendance),
+      if (!showPatientNotes &&
+          !professional &&
+          _inProgress &&
+          _session.professionalAttendance == 'absent')
+        _attendanceCard('Kehadiran Profesional', 'absent'),
+      if (!showPatientNotes &&
+          _session.isScheduled &&
           !_session.isBeforeJoinWindow &&
+          (professional ||
+              !_inProgress ||
+              _session.patientAttendance.isEmpty) &&
           (!professional || !_session.isAfterJoinWindow))
         _block(SessionAttendanceActions(
             session: _session,
@@ -1165,11 +1269,14 @@ class _CareSessionDetailScreenState
         _block(Text('Alasan: ${_session.cancelReason}')),
     ];
     final actions = <Widget>[];
-    if (_completed) {
+    if (widget.patientNotesOnly) {
+      actions.add(_cta('Kembali ke Detail Sesi', Icons.arrow_back,
+          () => Navigator.maybePop(context)));
+    } else if (_completed) {
       if (professional) {
         if (!notesExpired || !notesSaved)
           actions.add(_cta(
-              notesSaved ? 'Lihat / Edit Catatan Sesi' : 'Isi Catatan Sesi',
+              'Isi Catatan Sesi',
               notesExpired ? Icons.lock_outline : Icons.edit_note,
               _session.canWriteNotes ? _notes : null));
         actions.add(const SizedBox(height: 8));
@@ -1204,11 +1311,17 @@ class _CareSessionDetailScreenState
                 ? Icons.videocam_outlined
                 : Icons.chat_bubble_outline,
             !_session.isVideo && _canChat ? _openChat : null));
+      if (!professional && _inProgress) {
+        actions.add(const SizedBox(height: 8));
+        actions.add(_cta(
+            'Lihat Catatan Sesi', Icons.description_outlined, _readPatientNotes,
+            outline: true));
+      }
       if (professional) {
         actions.add(const SizedBox(height: 8));
         if (_session.canManageNoteResources) {
-          actions.add(_cta('Tulis Catatan Sesi', Icons.edit_note, _notes,
-              outline: true));
+          actions.add(
+              _cta('Isi Catatan Sesi', Icons.edit_note, _notes, outline: true));
           actions.add(const SizedBox(height: 8));
         }
         actions.add(_cta(_finishing ? 'Menyelesaikan…' : 'Tandai Sesi Selesai',
@@ -1313,16 +1426,14 @@ Future<bool> showCompletedSessionPrompt({
   required bool Function() isOwner,
   required Future<void> Function() onNotes,
 }) async {
-  if (!session.canWriteNotes ||
-      session.patientAttendance != 'attended' ||
-      session.professionalAttendance != 'attended' ||
-      session.summaryForPatient.trim().isNotEmpty ||
+  if (session.status != 'completed' ||
+      !session.canWriteNotes ||
       session.id.isEmpty ||
       token.isEmpty ||
       !isCurrent()) return false;
   final key =
       'session_completion_shown_${session.professionalId}_${session.id}';
-  if (!_claimingCompletionPrompts.add(key)) return false;
+  if (!_claimingCompletionPrompts.add(session.professionalId)) return false;
   try {
     final store = ref.read(secureStoreProvider);
     try {
@@ -1339,8 +1450,9 @@ Future<bool> showCompletedSessionPrompt({
       }
       return false;
     }
-    final open = await showDialog<bool>(
+    await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (_) => Consumer(builder: (dialogContext, dialogRef, _) {
         dialogRef.watch(currentSessionProvider);
         if (!isOwner()) {
@@ -1350,13 +1462,16 @@ Future<bool> showCompletedSessionPrompt({
           return const SizedBox.shrink();
         }
         return _CompletedSessionPrompt(
-            session: session, token: token, api: api, isOwner: isOwner);
+            session: session,
+            token: token,
+            api: api,
+            isOwner: isOwner,
+            onNotes: onNotes);
       }),
     );
-    if (open == true && context.mounted && isCurrent()) await onNotes();
     return true;
   } finally {
-    _claimingCompletionPrompts.remove(key);
+    _claimingCompletionPrompts.remove(session.professionalId);
   }
 }
 
@@ -1365,11 +1480,13 @@ class _CompletedSessionPrompt extends StatefulWidget {
       {required this.session,
       required this.token,
       required this.api,
-      required this.isOwner});
+      required this.isOwner,
+      required this.onNotes});
   final BackendCareSession session;
   final String token;
   final MalvaApiClient api;
   final bool Function() isOwner;
+  final Future<void> Function() onNotes;
 
   @override
   State<_CompletedSessionPrompt> createState() =>
@@ -1379,7 +1496,10 @@ class _CompletedSessionPrompt extends StatefulWidget {
 class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
   final _focus = TextEditingController();
   int _days = 7;
-  bool _recommend = false, _sending = false;
+  bool _recommend = false,
+      _sending = false,
+      _openingNotes = false,
+      _sent = false;
   String? _error;
 
   @override
@@ -1389,34 +1509,55 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
   }
 
   Future<void> _openNotes() async {
-    if (_sending || !widget.isOwner() || !widget.session.canWriteNotes) return;
-    if (_recommend && widget.session.packageId == null) {
-      setState(() {
-        _sending = true;
-        _error = null;
-      });
-      try {
-        await widget.api.sendChatMessage(
-          accessToken: widget.token,
-          recipientId: widget.session.patientId,
-          text: 'Rekomendasi Sesi Lanjutan',
-          kind: 'session_follow_up',
-          metadata: {
-            'session_id': widget.session.id,
-            'interval_days': _days,
-            'insight': _focus.text.trim()
-          },
-        );
-      } on Object catch (error) {
-        if (mounted)
-          setState(() {
-            _error = friendlyErrorMessage(error);
-            _sending = false;
-          });
-        return;
-      }
+    if (_sending ||
+        _openingNotes ||
+        !widget.isOwner() ||
+        !widget.session.canWriteNotes) return;
+    if (ProfessionalSessionNotesScreen.isOpenFor(widget.session)) {
+      Navigator.pop(context);
+      return;
     }
-    if (mounted && widget.isOwner()) Navigator.pop(context, true);
+    setState(() => _openingNotes = true);
+    try {
+      await widget.onNotes();
+    } finally {
+      if (mounted) setState(() => _openingNotes = false);
+    }
+  }
+
+  Future<void> _sendRecommendation() async {
+    if (_sending ||
+        _sent ||
+        !_recommend ||
+        !widget.isOwner() ||
+        widget.session.packageId != null ||
+        !widget.session.canWriteNotes) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await widget.api.sendChatMessage(
+        accessToken: widget.token,
+        recipientId: widget.session.patientId,
+        text: 'Rekomendasi Sesi Lanjutan',
+        kind: 'session_follow_up',
+        metadata: {
+          'session_id': widget.session.id,
+          'interval_days': _days,
+          'insight': _focus.text.trim()
+        },
+      );
+    } on Object catch (error) {
+      if (mounted)
+        setState(() {
+          _error = friendlyErrorMessage(error);
+        });
+      return;
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+    if (mounted && widget.isOwner()) setState(() => _sent = true);
   }
 
   @override
@@ -1429,12 +1570,18 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
         scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+        titlePadding: const EdgeInsets.fromLTRB(20, 15, 15, 7),
+        contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 7, 20, 19),
         title: Row(children: [
           const Expanded(
               child: Text('Sesi Selesai',
                   style: TextStyle(fontWeight: FontWeight.w900))),
           IconButton(
               tooltip: 'Tutup',
+              style: IconButton.styleFrom(
+                  backgroundColor: const Color(0xfff3edf7)),
               onPressed: _sending ? null : () => Navigator.pop(context),
               icon: const Icon(Icons.close_rounded)),
         ]),
@@ -1463,7 +1610,8 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
             ),
           ),
           const SizedBox(height: 10),
-          const Text('Lengkapi ringkasan klinis untuk pasien Anda'),
+          const Text('Lengkapi ringkasan klinis untuk pasien Anda',
+              style: TextStyle(color: Color(0xff6b7280))),
           const SizedBox(height: 12),
           ListTile(
             shape:
@@ -1480,66 +1628,170 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
                   .map((part) => part.characters.first.toUpperCase())
                   .join()),
             ),
-            title: Text(
-                session.patientName.isEmpty ? 'Pasien' : session.patientName),
+            title: Wrap(
+                spacing: 6,
+                runSpacing: 3,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                      session.patientName.isEmpty
+                          ? 'Pasien'
+                          : session.patientName,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  DecoratedBox(
+                      decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(7)),
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 3),
+                          child: Text(
+                              session.packageId == null
+                                  ? 'Sesi Sekali'
+                                  : 'Paket',
+                              style: const TextStyle(
+                                  color: MalvaColors.seed,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700)))),
+                ]),
             subtitle: Text(
-                '${session.packageId == null ? 'Sesi Sekali' : 'Paket'}${end == null ? '' : '\nSelesai ${formatWibDateTime(end)} WIB'}'),
+                end == null ? '' : 'Selesai ${formatWibDateTime(end)} WIB'),
           ),
           if (session.packageId == null) ...[
             const SizedBox(height: 12),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.event_available_outlined,
-                  color: MalvaColors.seed),
-              title: const Text('Rekomendasikan sesi lanjutan',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Kirim pengingat jadwal ke pasien'),
-              value: _recommend,
-              onChanged: _sending
-                  ? null
-                  : (value) => setState(() => _recommend = value),
+            Container(
+              decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: const Color(0xffe7e5eb)),
+                  borderRadius: BorderRadius.circular(16)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 10),
+                        secondary: const Icon(Icons.event_available_outlined,
+                            color: MalvaColors.seed),
+                        title: const Text('Rekomendasikan sesi lanjutan',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle:
+                            const Text('Kirim pengingat jadwal ke pasien'),
+                        value: _recommend,
+                        onChanged: _sending || _sent
+                            ? null
+                            : (value) => setState(() => _recommend = value),
+                      ),
+                    ),
+                    if (_recommend)
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: const BoxDecoration(
+                            color: Color(0xfff9f5fa),
+                            borderRadius: BorderRadius.vertical(
+                                bottom: Radius.circular(16))),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text('Pilih jadwal yang tersedia',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 4),
+                              IntrinsicHeight(
+                                child: Row(
+                                  spacing: 6,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final entry
+                                        in sessionFollowUpIntervals.entries)
+                                      Expanded(
+                                        child: Semantics(
+                                          selected: _days == entry.key,
+                                          child: OutlinedButton(
+                                            onPressed: _sending || _sent
+                                                ? null
+                                                : () => setState(
+                                                    () => _days = entry.key),
+                                            style: OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 4,
+                                                      vertical: 8),
+                                              minimumSize: const Size(0, 44),
+                                              backgroundColor:
+                                                  _days == entry.key
+                                                      ? const Color(0xff722592)
+                                                      : Colors.white,
+                                              foregroundColor:
+                                                  _days == entry.key
+                                                      ? Colors.white
+                                                      : const Color(0xff374151),
+                                              side: const BorderSide(
+                                                  color: Color(0xffe1d2ea)),
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          12)),
+                                              textStyle: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700),
+                                            ),
+                                            child: Text(entry.value,
+                                                textAlign: TextAlign.center),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                  controller: _focus,
+                                  enabled: !_sending && !_sent,
+                                  maxLines: 3,
+                                  maxLength: 2000,
+                                  decoration: const InputDecoration(
+                                      labelText:
+                                          'Fokus & Tujuan Pendampingan')),
+                            ]),
+                      ),
+                  ]),
             ),
-            if (_recommend) ...[
-              const Text('Pilih jadwal yang tersedia',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Wrap(spacing: 6, children: [
-                for (final entry in sessionFollowUpIntervals.entries)
-                  ChoiceChip(
-                      label: Text(entry.value),
-                      selected: _days == entry.key,
-                      onSelected: _sending
-                          ? null
-                          : (_) => setState(() => _days = entry.key)),
-              ]),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: _focus,
-                  enabled: !_sending,
-                  maxLines: 3,
-                  maxLength: 2000,
-                  decoration: const InputDecoration(
-                      labelText: 'Fokus & Tujuan Pendampingan')),
-            ],
           ],
           if (_error != null)
             Text(_error!, style: const TextStyle(color: MalvaColors.danger)),
         ]),
         actions: [
+          if (_recommend)
+            SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _sending || _sent ? null : _sendRecommendation,
+                  icon: Icon(_sent ? Icons.check : Icons.send_outlined),
+                  label: Text(_sent
+                      ? 'Terkirim'
+                      : _sending
+                          ? 'Mengirim…'
+                          : 'Kirim'),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xff722592),
+                      minimumSize: const Size(0, 48)),
+                )),
           SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                  onPressed: _sending ? null : _openNotes,
+                  onPressed: _sending || _openingNotes ? null : _openNotes,
                   icon: const Icon(Icons.edit_note),
                   style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xff722592)),
+                      minimumSize: const Size(0, 48),
+                      backgroundColor: _recommend
+                          ? const Color(0xfff3ebf8)
+                          : const Color(0xff722592),
+                      foregroundColor:
+                          _recommend ? MalvaColors.seed : Colors.white),
                   label: const Text('Isi Catatan Sesi'))),
-          SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                  onPressed: _sending ? null : () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                  label: const Text('Nanti'))),
         ],
       ),
     );

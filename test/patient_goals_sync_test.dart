@@ -395,8 +395,8 @@ void main() {
             'time': value == 2 ? '' : '06:30',
             'reminders': value == 0 ? [] : [0]
           }));
-      expect(find.byTooltip('Pengingat aktif • jadwal pukul 06.30 WIB'),
-          value == 1 ? findsOneWidget : findsNothing);
+      expect(
+          find.text('Saat jadwal'), value == 1 ? findsOneWidget : findsNothing);
     });
   }
   testWidgets(
@@ -408,15 +408,17 @@ void main() {
         home: GoalEditor(onSave: (_) async => false)));
     await tap(t, find.text('Tambah Pengingat'));
     expect(find.textContaining('0–10080 menit (0 ='), findsNothing);
-    final field = find.descendant(
-        of: find.byType(AlertDialog), matching: find.byType(TextField));
+    final dialog = find.byType(Dialog);
+    final field = find.descendant(of: dialog, matching: find.byType(TextField));
+    await tap(t, find.text('15 mnt'));
+    expect(t.widget<TextField>(field).controller!.text, '15');
     await t.enterText(field, '10081');
-    await tap(t, find.text('Tambah'));
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(t.widget<TextField>(field).decoration!.errorText, isNotNull);
+    await t.pumpAndSettle();
+    expect(find.text('Masukkan angka 0–10080.'), findsOneWidget);
     await t.enterText(field, '0');
+    await t.pumpAndSettle();
     await tap(t, find.text('Tambah'));
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(dialog, findsNothing);
     expect(find.text('Saat waktunya'), findsOneWidget);
   });
   test(

@@ -178,9 +178,13 @@ func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request, claims auth.
 		writeError(w, http.StatusForbidden, errors.New("hanya pasien yang bisa mengubah goals"))
 		return
 	}
-	goal, err := s.store.UpdateGoal(r.Context(), patientID, goalID,
-		security.SanitizeText(req.Title), security.SanitizeText(strings.ToLower(req.Category)),
-		req.TargetPerWeek, req.IsActive, req.Details)
+	title, category := security.SanitizeText(req.Title), security.SanitizeText(strings.ToLower(req.Category))
+	var goal store.Goal
+	if claims.Role == "professional" {
+		goal, err = s.store.UpdateProfessionalGoal(r.Context(), patientID, goalID, title, category, req.TargetPerWeek, req.IsActive, req.Details)
+	} else {
+		goal, err = s.store.UpdateGoal(r.Context(), patientID, goalID, title, category, req.TargetPerWeek, req.IsActive, req.Details)
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, errors.New("goal tidak ditemukan"))
@@ -209,7 +213,7 @@ func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request, claims auth.
 		writeError(w, http.StatusForbidden, errors.New("hanya pasien yang bisa menghapus goals"))
 		return
 	}
-	if err := s.store.DeleteGoal(r.Context(), scopeID, goalID); err != nil {
+	if err := s.store.DeleteGoal(r.Context(), scopeID, goalID, claims.Role == "professional"); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, errors.New("goal tidak ditemukan"))
 			return

@@ -135,7 +135,8 @@ void main() {
     expect(find.descendant(of: dialog, matching: find.text('Sesi Selesai')),
         findsOneWidget);
     expect(find.text('Rekomendasikan sesi lanjutan'), findsNothing);
-    await tester.tap(find.text('Nanti'));
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.byTooltip('Tutup')));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
     await openSchedule();

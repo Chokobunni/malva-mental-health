@@ -17,7 +17,7 @@ func TestSessionNoteWindow(t *testing.T) {
 		when    time.Time
 		allowed bool
 	}{
-		{end.Add(-time.Nanosecond), false},
+		{end.Add(-time.Nanosecond), true},
 		{end, true},
 		{end.Add(24*time.Hour - time.Nanosecond), true},
 		{end.Add(24 * time.Hour), false},
@@ -27,6 +27,9 @@ func TestSessionNoteWindow(t *testing.T) {
 		}
 	}
 	session.Status = "scheduled"
+	if session.CanWriteNotesAt(start.Add(-time.Nanosecond)) || !session.CanWriteNotesAt(start) || !session.CanWriteNotesAt(end.Add(-time.Nanosecond)) {
+		t.Fatal("scheduled session must allow notes only during the session")
+	}
 	if session.CanWriteNotesAt(end) {
 		t.Fatal("incomplete session allowed")
 	}

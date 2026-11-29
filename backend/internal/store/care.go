@@ -1223,12 +1223,14 @@ func (s *Store) ListSessionsForReminder(ctx context.Context, from, to time.Time)
 
 func (cs CareSession) CanWriteNotesAt(now time.Time) bool {
 	end := cs.ScheduledAt.Add(time.Duration(cs.DurationMinutes) * time.Minute)
-	return cs.Status == "completed" && !now.Before(end) && now.Before(end.Add(24*time.Hour))
+	if cs.Status == "completed" {
+		return now.Before(end.Add(24 * time.Hour))
+	}
+	return cs.Status == "scheduled" && !now.Before(cs.ScheduledAt) && now.Before(end)
 }
 
 func (cs CareSession) CanManageNoteResourcesAt(now time.Time) bool {
-	end := cs.ScheduledAt.Add(time.Duration(cs.DurationMinutes) * time.Minute)
-	return cs.CanWriteNotesAt(now) || (cs.Status == "scheduled" && !now.Before(cs.ScheduledAt) && now.Before(end))
+	return cs.CanWriteNotesAt(now)
 }
 
 var ErrSessionNotesClosed = errors.New("batas waktu pengisian catatan sesi berakhir")
