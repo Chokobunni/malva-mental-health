@@ -137,7 +137,7 @@ class _MoodScreenState extends ConsumerState<MoodScreen> {
                         color: Colors.white, size: 34)),
               if (_loading) const LinearProgressIndicator(),
               Padding(
-                  padding: const EdgeInsets.all(18),
+                  padding: EdgeInsets.all(widget.embedded ? 15 : 18),
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -151,11 +151,26 @@ class _MoodScreenState extends ConsumerState<MoodScreen> {
                                           .error))),
                         FilledButton.icon(
                             onPressed: _saving ? null : _openEntry,
+                            style: widget.embedded
+                                ? FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 54),
+                                    backgroundColor: const Color(0xff803b9e),
+                                    foregroundColor: Colors.white,
+                                    textStyle: const TextStyle(
+                                        fontFamily: 'Roboto',
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w800),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                  )
+                                : null,
                             icon: const Icon(Icons.add_rounded),
                             label: const Text('Tambah Catatan Mood')),
                         const SizedBox(height: 18),
                         MoodInsights(
                             entries: _entries,
+                            checkinLayout: widget.embedded,
                             ownerKey: _session?.backendUserId ??
                                 _session?.identifier),
                       ])),

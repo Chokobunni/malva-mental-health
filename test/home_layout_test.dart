@@ -98,4 +98,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Riwayat Aktivitas'), findsOneWidget);
   });
+
+  testWidgets('check-in tabs and back work on a narrow phone', (tester) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpHome(tester);
+    final checkin = find.text('Check-in Mood & Obat');
+    await tester.drag(find.byType(ListView).first, const Offset(0, -280));
+    await tester.pumpAndSettle();
+    await tester.tap(checkin);
+    await tester.pumpAndSettle();
+    expect(find.text('Tambah Catatan Mood'), findsOneWidget);
+
+    await tester.tap(find.text('Obat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kepatuhan hari ini'), findsOneWidget);
+    expect(find.text('Ringkasan Konsistensi'), findsOneWidget);
+    expect(find.byTooltip('Riwayat Aktivitas'), findsOneWidget);
+
+    await tester.tap(find.text('Mood'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tambah Catatan Mood'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Beranda'), findsOneWidget);
+  });
 }
