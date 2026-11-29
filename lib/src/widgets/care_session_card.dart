@@ -1698,19 +1698,54 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
                                   style:
                                       TextStyle(fontWeight: FontWeight.w700)),
                               const SizedBox(height: 4),
-                              Wrap(spacing: 6, children: [
-                                for (final entry
-                                    in sessionFollowUpIntervals.entries)
-                                  ChoiceChip(
-                                      label: Text(entry.value),
-                                      showCheckmark: false,
-                                      selectedColor: const Color(0xffead9f2),
-                                      selected: _days == entry.key,
-                                      onSelected: _sending || _sent
-                                          ? null
-                                          : (_) => setState(
-                                              () => _days = entry.key)),
-                              ]),
+                              IntrinsicHeight(
+                                child: Row(
+                                  spacing: 6,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final entry
+                                        in sessionFollowUpIntervals.entries)
+                                      Expanded(
+                                        child: Semantics(
+                                          selected: _days == entry.key,
+                                          child: OutlinedButton(
+                                            onPressed: _sending || _sent
+                                                ? null
+                                                : () => setState(
+                                                    () => _days = entry.key),
+                                            style: OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 4,
+                                                      vertical: 8),
+                                              minimumSize: const Size(0, 44),
+                                              backgroundColor:
+                                                  _days == entry.key
+                                                      ? const Color(0xff722592)
+                                                      : Colors.white,
+                                              foregroundColor:
+                                                  _days == entry.key
+                                                      ? Colors.white
+                                                      : const Color(0xff374151),
+                                              side: const BorderSide(
+                                                  color: Color(0xffe1d2ea)),
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          12)),
+                                              textStyle: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700),
+                                            ),
+                                            child: Text(entry.value,
+                                                textAlign: TextAlign.center),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                               const SizedBox(height: 8),
                               TextField(
                                   controller: _focus,
