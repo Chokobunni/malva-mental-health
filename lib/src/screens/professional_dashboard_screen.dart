@@ -60,6 +60,7 @@ class _ProfessionalDashboardScreenState
     with WidgetsBindingObserver {
   late final CareSessionRefresh _sessionRefresh;
   bool _checkingCompletion = false;
+  bool _dashboardVisible = false;
 
   /// Pasien yang menolak/tidak membagikan data screening (403 access_denied
   /// per-pasien). Dipakai untuk menampilkan penanda kecil di kartu pasien,
@@ -118,7 +119,18 @@ class _ProfessionalDashboardScreenState
     });
     _syncService.startSync();
     unawaited(_loadOnlineProfessionalData());
-    unawaited(_offerCompletedSessions());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = ModalRoute.isCurrentOf(context) ?? true;
+    if (visible && !_dashboardVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_offerCompletedSessions());
+      });
+    }
+    _dashboardVisible = visible;
   }
 
   @override
@@ -175,6 +187,7 @@ class _ProfessionalDashboardScreenState
     bool foreground() {
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       return owns() &&
+          (ModalRoute.isCurrentOf(context) ?? true) &&
           (lifecycle == null || lifecycle == AppLifecycleState.resumed);
     }
 
