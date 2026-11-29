@@ -50,8 +50,12 @@ class _MoodMedicationCheckinScreenState
             ),
             trailing: IconButton(
               tooltip: 'Riwayat Aktivitas',
-              color: Colors.white,
-              icon: const Icon(Icons.history_rounded),
+              icon: const Image(
+                image: AssetImage('assets/checkin/activity-history.png'),
+                width: 28,
+                height: 28,
+                excludeFromSemantics: true,
+              ),
               onPressed: () => Navigator.push<void>(
                 context,
                 MaterialPageRoute(
