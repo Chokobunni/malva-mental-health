@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models.dart';
+import '../models/goal_details.dart';
 import '../providers/providers.dart';
 import '../services/malva_api_client.dart';
 import '../services/client_intent_id.dart';
@@ -53,6 +54,11 @@ List<String> parseSessionNotes(String text) {
 
 /// Uses existing shared-summary and professional-only private-note contracts.
 class ProfessionalSessionNotesScreen extends ConsumerStatefulWidget {
+  static final _openEditors = <(String, String), int>{};
+
+  static bool isOpenFor(BackendCareSession session) =>
+      _openEditors.containsKey((session.professionalId, session.id));
+
   const ProfessionalSessionNotesScreen(
       {super.key,
       required this.session,
@@ -78,12 +84,20 @@ class _ProfessionalSessionNotesScreenState
   String? _ownerId;
   bool _ownerChanged = false;
   Timer? _notesWindowTimer;
+  late BackendCareSession _editingSession;
+  bool _refreshingSession = false;
   List<BackendGoal> _patientGoals = [];
   List<BackendMedication> _patientMedications = [];
   bool _canPrescribe = false;
   @override
   void initState() {
     super.initState();
+    ProfessionalSessionNotesScreen._openEditors.update(
+      (widget.session.professionalId, widget.session.id),
+      (count) => count + 1,
+      ifAbsent: () => 1,
+    );
+    _editingSession = widget.session;
     _ownerId = ref.read(currentSessionProvider)?.backendUserId;
     var values = parseSessionNotes(widget.session.summaryForPatient);
     var private = widget.session.privateNote;
@@ -112,9 +126,13 @@ class _ProfessionalSessionNotesScreenState
             : [if (recommendations.isNotEmpty) recommendations])
         .map((text) => TextEditingController(text: text))
         .toList();
-    if (widget.session.canManageNoteResources) {
+    if (_editingSession.canManageNoteResources) {
       _notesWindowTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (widget.session.canManageNoteResources) return;
+        if (_editingSession.canManageNoteResources) return;
+        if (_editingSession.isScheduled && _editingSession.isAfterJoinWindow) {
+          if (timer.tick % 5 == 0) unawaited(_refreshEndedSession());
+          return;
+        }
         timer.cancel();
         if (mounted)
           setState(() {
@@ -128,6 +146,28 @@ class _ProfessionalSessionNotesScreenState
     }
   }
 
+  Future<void> _refreshEndedSession() async {
+    if (_refreshingSession || !mounted) return;
+    final owner = ref.read(currentSessionProvider);
+    final api = widget.apiClient ?? ref.read(apiClientProvider);
+    final token = owner?.accessToken ?? widget.accessToken;
+    if (!_isOwner(owner) || api == null || token == null || token.isEmpty)
+      return;
+    _refreshingSession = true;
+    try {
+      final sessions =
+          await api.listCareSessions(accessToken: token, scope: 'past');
+      if (!mounted || !_isOwner(ref.read(currentSessionProvider))) return;
+      final updated =
+          sessions.where((item) => item.id == _editingSession.id).firstOrNull;
+      if (updated != null) setState(() => _editingSession = updated);
+    } on MalvaApiException {
+      // Keep the open note and retry the session transition.
+    } finally {
+      _refreshingSession = false;
+    }
+  }
+
   Future<void> _loadPatientContext() async {
     final owner = ref.read(currentSessionProvider);
     final api = widget.apiClient ?? ref.read(apiClientProvider);
@@ -138,7 +178,7 @@ class _ProfessionalSessionNotesScreenState
       final data = await api.getCareSessionNoteContext(
           accessToken: token, sessionId: widget.session.id);
       if (!mounted ||
-          !widget.session.canManageNoteResources ||
+          !_editingSession.canManageNoteResources ||
           !_isOwner(ref.read(currentSessionProvider))) return;
       setState(() {
         _patientGoals = data.goals.where((goal) => goal.isActive).toList();
@@ -146,14 +186,14 @@ class _ProfessionalSessionNotesScreenState
       });
       final credential = await api.getMyCredentials(accessToken: token);
       if (!mounted ||
-          !widget.session.canManageNoteResources ||
+          !_editingSession.canManageNoteResources ||
           !_isOwner(ref.read(currentSessionProvider))) return;
       setState(() => _canPrescribe = credential != null &&
           credential.verificationStatus.toUpperCase() == 'VERIFIED' &&
           isPsychiatristSpecialization(credential.specialization));
     } on Object catch (error) {
       if (!mounted ||
-          !widget.session.canManageNoteResources ||
+          !_editingSession.canManageNoteResources ||
           !_isOwner(ref.read(currentSessionProvider))) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(friendlyErrorMessage(error))));
@@ -162,6 +202,14 @@ class _ProfessionalSessionNotesScreenState
 
   @override
   void dispose() {
+    final key = (widget.session.professionalId, widget.session.id);
+    final open = ProfessionalSessionNotesScreen._openEditors;
+    final remaining = (open[key] ?? 1) - 1;
+    if (remaining == 0) {
+      open.remove(key);
+    } else {
+      open[key] = remaining;
+    }
     _notesWindowTimer?.cancel();
     for (final c in _fields) {
       c.dispose();
@@ -190,20 +238,31 @@ class _ProfessionalSessionNotesScreenState
   String _goalLine(BackendGoal goal) => [
         goal.title,
         if (goal.details case final details?) ...[
+          'Metode: ${goalMethodLabel(details.method)}',
+          if (details.time.isNotEmpty) 'Jam: ${details.time}',
+          if (details.reminders.isNotEmpty)
+            'Pengingat: ${details.reminders.join(', ')}',
           details.scheduleLabel,
+          if (details.method == 'numeric')
+            'Nilai: ${goal.todayValue}/${details.target} ${details.unit}',
+          'Progres minggu ini: ${goal.doneThisWeek}/${goal.effectiveWeeklyTarget(wibNow())} sesi',
           for (final step in details.steps) '• ${step.label}',
-          if (details.note.isNotEmpty) details.note,
+          if (details.note.isNotEmpty)
+            'Catatan: ${details.note.replaceAll(RegExp(r'\n{2,}'), '\n')}',
         ],
       ].join('\n');
 
   String _medicationLine(BackendMedication medication) => [
-        '${medication.name} ${medication.dosage}',
-        [
-          medication.schedule?.label ?? medication.reminderTime,
-          medication.form,
-          medication.relationToMeal,
-          'Stok ${medication.currentStock}'
-        ].where((part) => part.isNotEmpty).join(' • '),
+        medication.name,
+        'Dosis: ${[
+          medication.dosage,
+          medication.form
+        ].where((part) => part.isNotEmpty).join(' • ')}',
+        'Jadwal: ${medication.schedule?.label ?? medication.reminderTime}',
+        'Stok: ${medication.currentStock}',
+        if (medication.schedule?.instructions case final instructions?)
+          if (instructions.isNotEmpty)
+            'Catatan: ${instructions.replaceAll(RegExp(r'\n{2,}'), '\n')}',
       ].join('\n');
 
   List<String> get _values =>
@@ -211,7 +270,7 @@ class _ProfessionalSessionNotesScreenState
 
   Future<void> _preview() async {
     final values = _values;
-    final session = widget.session;
+    final session = _editingSession;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -297,7 +356,7 @@ class _ProfessionalSessionNotesScreenState
 
   Future<void> _addPrescription() async {
     final owner = ref.read(currentSessionProvider);
-    if (!widget.session.canManageNoteResources ||
+    if (!_editingSession.canManageNoteResources ||
         !_isOwner(owner) ||
         owner == null) return;
     final token = owner.accessToken ?? widget.accessToken;
@@ -309,7 +368,7 @@ class _ProfessionalSessionNotesScreenState
     try {
       final credential = await api.getMyCredentials(accessToken: token);
       if (!mounted ||
-          !widget.session.canManageNoteResources ||
+          !_editingSession.canManageNoteResources ||
           !_isOwner(ref.read(currentSessionProvider))) return;
       if (credential == null ||
           !isPsychiatristSpecialization(credential.specialization) ||
@@ -332,7 +391,7 @@ class _ProfessionalSessionNotesScreenState
                       final current = ref.read(currentSessionProvider);
                       if (!mounted ||
                           !_isOwner(current) ||
-                          !widget.session.canManageNoteResources) {
+                          !_editingSession.canManageNoteResources) {
                         throw StateError(
                             'Waktu pengisian catatan sesi telah berakhir.');
                       }
@@ -359,7 +418,7 @@ class _ProfessionalSessionNotesScreenState
                       );
                       if (!mounted ||
                           !_isOwner(ref.read(currentSessionProvider)) ||
-                          !widget.session.canManageNoteResources) return;
+                          !_editingSession.canManageNoteResources) return;
                       setState(() => _patientMedications = [
                             ..._patientMedications
                                 .where((item) => item.id != medication.id),
@@ -380,7 +439,8 @@ class _ProfessionalSessionNotesScreenState
 
   Future<void> _addGoal([BackendGoal? existing]) async {
     final owner = ref.read(currentSessionProvider);
-    if (!widget.session.canManageNoteResources ||
+    if (existing != null && existing.createdByRole != 'professional') return;
+    if (!_editingSession.canManageNoteResources ||
         !_isOwner(owner) ||
         owner == null ||
         widget.session.patientId.isEmpty) return;
@@ -393,7 +453,7 @@ class _ProfessionalSessionNotesScreenState
             builder: (_) => GoalEditor(
                   goal: existing,
                   onSave: (result) async {
-                    if (!mounted || !widget.session.canManageNoteResources)
+                    if (!mounted || !_editingSession.canManageNoteResources)
                       return false;
                     final current = ref.read(currentSessionProvider);
                     if (!_isOwner(current)) return false;
@@ -445,7 +505,9 @@ class _ProfessionalSessionNotesScreenState
   }
 
   Future<void> _deleteGoal(BackendGoal goal) async {
-    if (_busy || !widget.session.canManageNoteResources) return;
+    if (_busy ||
+        goal.createdByRole != 'professional' ||
+        !_editingSession.canManageNoteResources) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -466,7 +528,7 @@ class _ProfessionalSessionNotesScreenState
     );
     if (!mounted ||
         confirmed != true ||
-        !widget.session.canManageNoteResources) {
+        !_editingSession.canManageNoteResources) {
       return;
     }
     final owner = ref.read(currentSessionProvider);
@@ -502,106 +564,21 @@ class _ProfessionalSessionNotesScreenState
   }
 
   Widget _sessionGoal(BackendGoal goal) {
-    final details = goal.details;
-    final method = details?.method ?? 'yes_no';
-    final patient = goal.createdByRole == 'patient';
-    final (textColor, tint) = switch (method) {
-      'numeric' => (const Color(0xff8b6419), const Color(0xfffff3c9)),
-      'checklist' => (const Color(0xff8c3166), const Color(0xfff6e0ec)),
-      _ => (const Color(0xff6b378b), const Color(0xffede0f5)),
-    };
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: GoalSurface(
-        color: patient ? const Color(0xfff5f9f7) : const Color(0xfff5f2f9),
-        radius: 18,
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-                child: Wrap(spacing: 5, runSpacing: 5, children: [
-              GoalPill(goalMethodLabel(method).toUpperCase(),
-                  icon: goalMethodIcon(method),
-                  color: textColor,
-                  background: tint),
-              if (goal.createdByRole != null)
-                GoalSourcePill(goal.createdByRole),
-              if (details != null && details.time.isNotEmpty)
-                GoalPill(details.time.replaceAll(':', '.'),
-                    icon: Icons.notifications_none, background: Colors.white),
-              if (goal.streakDays > 0)
-                GoalPill('${goal.streakDays} hari',
-                    icon: Icons.local_fire_department_outlined,
-                    color: textColor,
-                    background: tint),
-            ])),
-            IconButton(
-              tooltip: 'Edit target',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              onPressed: _busy ? null : () => _addGoal(goal),
-            ),
-            IconButton(
-              tooltip: 'Hapus target',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.delete_outline, size: 18),
-              onPressed: _busy ? null : () => _deleteGoal(goal),
-            ),
-          ]),
-          const SizedBox(height: 7),
-          Text(goal.title,
-              style:
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
-          Text(details?.scheduleLabel ?? '${goal.targetPerWeek}x/minggu',
-              style: const TextStyle(color: Color(0xff657181))),
-          if (goal.doneToday == true)
-            const Text('Selesai hari ini',
-                style: TextStyle(color: Color(0xff187659))),
-          if (details != null &&
-              (details.note.isNotEmpty || details.steps.isNotEmpty)) ...[
-            const SizedBox(height: 10),
-            GoalSurface(
-              padding: const EdgeInsets.all(11),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (details.steps.isNotEmpty)
-                      Text(
-                          method == 'checklist'
-                              ? 'Daftar Langkah'
-                              : 'Rincian Aktivitas',
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                    for (final step in details.steps)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Row(children: [
-                          Icon(
-                            method == 'checklist'
-                                ? goal.todayCompletedStepIds.contains(step.id)
-                                    ? Icons.check_box_outlined
-                                    : Icons.check_box_outline_blank
-                                : Icons.circle,
-                            color: _notesPurple,
-                            size: method == 'checklist' ? 17 : 7,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(step.label)),
-                        ]),
-                      ),
-                    if (details.note.isNotEmpty) Text(details.note),
-                  ]),
-            ),
-          ],
-        ]),
-      ),
+    final canEdit = goal.createdByRole == 'professional' &&
+        _editingSession.canManageNoteResources &&
+        !_busy;
+    return _SessionGoalCard(
+      goal,
+      onEdit: canEdit ? () => _addGoal(goal) : null,
+      onDelete: canEdit ? () => _deleteGoal(goal) : null,
     );
   }
 
   Future<void> _editMedication(BackendMedication medication) async {
     final owner = ref.read(currentSessionProvider);
     final api = widget.apiClient ?? ref.read(apiClientProvider);
-    if (!widget.session.canManageNoteResources ||
+    if (!_canManageMedication(medication) ||
+        !_editingSession.canManageNoteResources ||
         !_isOwner(owner) ||
         !_canPrescribe ||
         owner == null ||
@@ -620,7 +597,7 @@ class _ProfessionalSessionNotesScreenState
               final current = ref.read(currentSessionProvider);
               if (!mounted ||
                   !_isOwner(current) ||
-                  !widget.session.canManageNoteResources) {
+                  !_editingSession.canManageNoteResources) {
                 throw StateError(
                     'Waktu pengisian catatan sesi telah berakhir.');
               }
@@ -648,11 +625,10 @@ class _ProfessionalSessionNotesScreenState
               );
               if (!mounted ||
                   !_isOwner(ref.read(currentSessionProvider)) ||
-                  !widget.session.canManageNoteResources) return;
+                  !_editingSession.canManageNoteResources) return;
               setState(() => _patientMedications = [
-                    ..._patientMedications
-                        .where((item) => item.id != medication.id),
-                    updated,
+                    for (final item in _patientMedications)
+                      item.id == updated.id ? updated : item,
                   ]);
               setState(() => _fields[5].text = _fields[5]
                   .text
@@ -666,8 +642,67 @@ class _ProfessionalSessionNotesScreenState
         ));
   }
 
+  bool _canManageMedication(BackendMedication medication) =>
+      _canPrescribe &&
+      {'Profesional', 'Resep'}
+          .contains(medicationSourceLabel(medication.source));
+
+  Future<void> _deleteMedication(BackendMedication medication) async {
+    if (_busy || !_canManageMedication(medication)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Hapus obat?'),
+        content: Text(
+            '“${medication.name}” akan dihapus dari daftar obat aktif. Riwayat dosis tetap tersimpan.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        _busy ||
+        !_editingSession.canManageNoteResources) return;
+    final owner = ref.read(currentSessionProvider);
+    final api = widget.apiClient ?? ref.read(apiClientProvider);
+    final token = owner?.accessToken ?? widget.accessToken;
+    if (!_isOwner(owner) || api == null || token == null || token.isEmpty)
+      return;
+    setState(() => _busy = true);
+    try {
+      await api.deleteMedication(
+        accessToken: token,
+        medicationId: medication.id,
+        patientId: widget.session.patientId,
+        sessionId: widget.session.id,
+      );
+      if (!mounted || !_isOwner(ref.read(currentSessionProvider))) return;
+      setState(() {
+        _patientMedications.removeWhere((item) => item.id == medication.id);
+        _fields[5].text = _fields[5]
+            .text
+            .split('\n\n')
+            .where((line) => line != _medicationLine(medication))
+            .join('\n\n');
+      });
+    } on Object catch (error) {
+      if (mounted && _isOwner(ref.read(currentSessionProvider))) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(friendlyErrorMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _save() async {
-    if (_busy || !widget.session.canWriteNotes) return;
+    if (_busy || !_editingSession.canWriteNotes) return;
     final owner = ref.read(currentSessionProvider);
     if (!_isOwner(owner)) return;
     final api = widget.apiClient ?? ref.read(apiClientProvider);
@@ -696,7 +731,7 @@ class _ProfessionalSessionNotesScreenState
   Widget _field(int index, String hint, {int minLines = 3}) => TextField(
         key: ValueKey(sessionNoteSections[index]),
         controller: _fields[index],
-        readOnly: _busy || !widget.session.canWriteNotes,
+        readOnly: _busy || !_editingSession.canWriteNotes,
         minLines: minLines,
         maxLines: null,
         decoration: _noteInput(hint),
@@ -715,12 +750,12 @@ class _ProfessionalSessionNotesScreenState
       );
 
   Widget _resource(int index, String empty, String label, VoidCallback action) {
-    final goals = index == 6 && widget.session.canManageNoteResources
+    final goals = index == 6 && _editingSession.canManageNoteResources
         ? _patientGoals
         : <BackendGoal>[];
     final patientGoals =
         goals.where((goal) => goal.createdByRole == 'patient').toList();
-    final medications = index == 5 && widget.session.canManageNoteResources
+    final medications = index == 5 && _editingSession.canManageNoteResources
         ? _patientMedications
         : <BackendMedication>[];
     final lines = _fields[index]
@@ -733,60 +768,68 @@ class _ProfessionalSessionNotesScreenState
             !medications
                 .any((medication) => _medicationLine(medication) == text))
         .toList();
-    return _NotesPanel(
-      section: index,
-      count: lines.length + goals.length + medications.length,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (lines.isEmpty && goals.isEmpty && medications.isEmpty)
-          _noteInset(Center(child: Text(empty))),
-        for (final goal
-            in goals.where((goal) => goal.createdByRole != 'patient'))
-          _sessionGoal(goal),
-        if (patientGoals.isNotEmpty) ...[
-          const Divider(),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text('TARGET MANDIRI DARI PASIEN (${patientGoals.length})',
-                style: const TextStyle(
-                    color: Color(0xff657181), fontWeight: FontWeight.w700)),
-          ),
-          for (final goal in patientGoals) _sessionGoal(goal),
-        ],
-        for (final med in medications)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.medication_outlined),
-            title: Text(med.name),
-            subtitle: Text([med.dosage, med.schedule?.label ?? med.reminderTime]
-                .where((value) => value.isNotEmpty)
-                .join(' • ')),
-            trailing: !_canPrescribe
-                ? null
-                : IconButton(
-                    tooltip: 'Edit obat',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: _busy ? null : () => _editMedication(med)),
-          ),
-        for (final (position, line) in lines.indexed)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _noteInset(Row(children: [
-              Expanded(child: _snapshotRow(line, prescription: index == 5)),
-              IconButton(
-                  tooltip: 'Lepas dari ringkasan',
-                  icon: const Icon(Icons.link_off),
-                  onPressed: _busy || !widget.session.canWriteNotes
-                      ? null
-                      : () => setState(() {
-                            lines.removeAt(position);
-                            _fields[index].text = lines.join('\n\n');
-                          })),
-            ])),
-          ),
-        const SizedBox(height: 8),
-        if (widget.session.canManageNoteResources) _add(label, action),
-      ]),
-    );
+    final resourceContent =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (lines.isEmpty && goals.isEmpty && medications.isEmpty)
+        _noteInset(Center(child: Text(empty))),
+      for (final goal in goals.where((goal) => goal.createdByRole != 'patient'))
+        _sessionGoal(goal),
+      if (patientGoals.isNotEmpty) ...[
+        const Divider(),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text('TARGET MANDIRI DARI PASIEN (${patientGoals.length})',
+              style: const TextStyle(
+                  color: Color(0xff657181), fontWeight: FontWeight.w700)),
+        ),
+        for (final goal in patientGoals) _sessionGoal(goal),
+      ],
+      for (final med in medications)
+        _SessionMedicationCard(
+          name: med.name,
+          source: medicationSourceLabel(med.source),
+          dose: [med.dosage, med.form].where((v) => v.isNotEmpty).join(' • '),
+          schedule: med.schedule?.label ?? med.reminderTime,
+          stock: '${med.currentStock} stok',
+          instructions: med.schedule?.instructions ?? '',
+          onEdit: _canManageMedication(med) && !_busy
+              ? () => _editMedication(med)
+              : null,
+          onDelete: _canManageMedication(med) && !_busy
+              ? () => _deleteMedication(med)
+              : null,
+        ),
+      for (final (position, line) in lines.indexed)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _noteInset(Row(children: [
+            Expanded(child: _snapshotRow(line, prescription: index == 5)),
+            IconButton(
+                tooltip: 'Lepas dari ringkasan',
+                icon: const Icon(Icons.link_off),
+                onPressed: _busy || !_editingSession.canWriteNotes
+                    ? null
+                    : () => setState(() {
+                          lines.removeAt(position);
+                          _fields[index].text = lines.join('\n\n');
+                        })),
+          ])),
+        ),
+      const SizedBox(height: 8),
+      if (_editingSession.canManageNoteResources &&
+          (index != 5 || _canPrescribe))
+        _add(label, action),
+    ]);
+    final count = lines.length + goals.length + medications.length;
+    if (index == 6 && count > 0) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _NotesPanel(
+            section: index, count: count, child: const SizedBox.shrink()),
+        resourceContent,
+        const SizedBox(height: 14),
+      ]);
+    }
+    return _NotesPanel(section: index, count: count, child: resourceContent);
   }
 
   @override
@@ -800,7 +843,7 @@ class _ProfessionalSessionNotesScreenState
           body: const Center(
               child: Text('Catatan ini hanya tersedia untuk profesional.')));
     }
-    final session = widget.session;
+    final session = _editingSession;
     return PopScope(
         canPop: !_busy,
         child: Scaffold(
@@ -831,7 +874,7 @@ class _ProfessionalSessionNotesScreenState
                   Text('Tulis Catatan Sesi',
                       style:
                           TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
-                  Text('Rekam Medis & Evaluasi Pasien',
+                  Text('Dokumentasi Sesi & Rencana Tindak Lanjut',
                       style: TextStyle(color: Colors.white70, fontSize: 13)),
                 ]),
           ),
@@ -840,12 +883,6 @@ class _ProfessionalSessionNotesScreenState
                 session.patientName.isEmpty ? 'Pasien' : session.patientName,
                 packageLabel: widget.packageLabel),
             sessionNoteId(context, session.id),
-            if (session.isScheduled && session.canManageNoteResources)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text(
-                    'Catatan dapat diisi setelah sesi selesai. Target dan obat dapat dikelola selama sesi.'),
-              ),
             if (_restoredDraft)
               const Align(
                   alignment: Alignment.centerLeft,
@@ -1047,7 +1084,10 @@ class _NotesPanel extends StatelessWidget {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text(sessionNoteSections[section],
+                  Text(
+                      section == 6
+                          ? 'Target & Kebiasaan'
+                          : sessionNoteSections[section],
                       style: const TextStyle(
                           fontSize: 15, fontWeight: FontWeight.w800)),
                   if (!(readOnly && section == 5))
@@ -1167,27 +1207,354 @@ Widget sessionNoteId(BuildContext context, String id) => Container(
       ]),
     );
 
+class _SessionGoalCard extends StatelessWidget {
+  const _SessionGoalCard(this.goal, {this.onEdit, this.onDelete});
+  final BackendGoal goal;
+  final VoidCallback? onEdit, onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = goal.details;
+    final method = details?.method ?? 'yes_no';
+    final target = goal.effectiveWeeklyTarget(wibNow());
+    final steps = details?.steps ?? const <GoalStep>[];
+    final (ink, tint) = switch (method) {
+      'numeric' => (const Color(0xff8b6419), const Color(0xfffff3c9)),
+      'checklist' => (const Color(0xff983658), const Color(0xfff9e0e8)),
+      _ => (const Color(0xff6b378b), const Color(0xffefe6f5)),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GoalSurface(
+          radius: 22,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Expanded(
+                    child: Wrap(spacing: 6, runSpacing: 5, children: [
+                  GoalPill(goalMethodLabel(method).toUpperCase(),
+                      icon: goalMethodIcon(method),
+                      color: ink,
+                      background: tint),
+                  if (goal.createdByRole != null)
+                    GoalSourcePill(goal.createdByRole),
+                ])),
+                if (onEdit != null)
+                  IconButton(
+                      tooltip: 'Edit target',
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined,
+                          size: 18, color: goalMuted)),
+                if (onDelete != null)
+                  IconButton(
+                      tooltip: 'Hapus target',
+                      onPressed: onDelete,
+                      icon: const Icon(Icons.delete_outline,
+                          size: 18, color: goalMuted)),
+              ]),
+              GoalTimingPills(details, archived: !goal.isActive),
+              const SizedBox(height: 6),
+              Text(goal.title,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w800)),
+              if (details != null && details.note.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Text(details.note,
+                    style: const TextStyle(
+                        color: Color(0xff697482), height: 1.45)),
+              ],
+              if (details != null &&
+                  method == 'checklist' &&
+                  details.recurrence == 'weekly' &&
+                  details.weeklyTarget == null) ...[
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                      child: Text(
+                          'Hari terpilih (${details.weekdays.length}×/minggu)')),
+                  if (goal.isDue)
+                    const Text('Jadwal hari ini',
+                        style: TextStyle(color: goalPurple)),
+                ]),
+                const SizedBox(height: 7),
+                Wrap(spacing: 4, runSpacing: 4, children: [
+                  for (final (index, day) in const [
+                    'Sen',
+                    'Sel',
+                    'Rab',
+                    'Kam',
+                    'Jum',
+                    'Sab',
+                    'Min'
+                  ].indexed)
+                    GoalPill(day,
+                        color: details.weekdays.contains(index + 1)
+                            ? goalPurple
+                            : goalMuted,
+                        background: details.weekdays.contains(index + 1)
+                            ? goalTint
+                            : const Color(0xfff5f5f7)),
+                ]),
+              ],
+              if (steps.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                ...(method == 'checklist'
+                    ? [_noteInset(_steps(steps, true))]
+                    : [_steps(steps, false)]),
+              ],
+              if (target > 0 &&
+                  (method != 'checklist' || details?.weeklyTarget != null)) ...[
+                const SizedBox(height: 12),
+                Row(children: [
+                  const Expanded(
+                      child: Text('Minggu ini',
+                          style: TextStyle(color: Color(0xff697482)))),
+                  Text('${goal.doneThisWeek}/$target sesi',
+                      style: const TextStyle(
+                          color: goalPurple, fontWeight: FontWeight.w700)),
+                ]),
+                const SizedBox(height: 5),
+                LinearProgressIndicator(
+                  value: (goal.doneThisWeek / target).clamp(0.0, 1.0),
+                  minHeight: 5,
+                  borderRadius: BorderRadius.circular(12),
+                  color: goalPurple,
+                  backgroundColor: goalTint,
+                ),
+              ],
+              if (method == 'numeric' &&
+                  details != null &&
+                  details.target > 0) ...[
+                const SizedBox(height: 12),
+                _noteInset(Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                          'Progres: ${goal.todayValue} / ${details.target} ${details.unit}',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        value:
+                            (goal.todayValue / details.target).clamp(0.0, 1.0),
+                        minHeight: 5,
+                        color: goalPurple,
+                        backgroundColor: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ])),
+              ],
+            ],
+          )),
+    );
+  }
+
+  Widget _steps(List<GoalStep> steps, bool checklist) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(
+                child: Text(checklist ? 'Daftar Langkah' : 'Rincian Aktivitas',
+                    style: const TextStyle(fontWeight: FontWeight.w700))),
+            if (checklist)
+              Text(
+                  '${steps.where((step) => goal.todayCompletedStepIds.contains(step.id)).length}/${steps.length} selesai',
+                  style: const TextStyle(
+                      color: goalPurple, fontWeight: FontWeight.w700)),
+          ]),
+          for (final step in steps)
+            Padding(
+                padding: const EdgeInsets.only(top: 7),
+                child: Row(children: [
+                  Icon(
+                      checklist
+                          ? goal.todayCompletedStepIds.contains(step.id)
+                              ? Icons.check_box
+                              : Icons.square_rounded
+                          : Icons.circle,
+                      color: goalPurple,
+                      size: checklist ? 15 : 6),
+                  const SizedBox(width: 9),
+                  Expanded(child: Text(step.label)),
+                ])),
+        ],
+      );
+}
+
+class _SessionMedicationCard extends StatelessWidget {
+  const _SessionMedicationCard({
+    required this.name,
+    required this.source,
+    required this.dose,
+    required this.schedule,
+    required this.stock,
+    required this.instructions,
+    this.onEdit,
+    this.onDelete,
+  });
+  final String name, source, dose, schedule, stock, instructions;
+  final VoidCallback? onEdit, onDelete;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: GoalSurface(
+            radius: 22,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Image.asset('assets/care/session-note-medication-row.png',
+                      width: 52, height: 52, excludeFromSemantics: true),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        Text(name,
+                            style: const TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.w800)),
+                        if (source.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          GoalPill(source,
+                              icon: Icons.verified_user_rounded,
+                              color: const Color(0xff9b6719),
+                              background: const Color(0xfffcf3df)),
+                        ],
+                        if (dose.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(dose,
+                              style: const TextStyle(color: Color(0xff69727c))),
+                        ],
+                      ])),
+                  if (onEdit != null)
+                    IconButton(
+                        tooltip: 'Edit obat',
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined, size: 19)),
+                  if (onDelete != null)
+                    IconButton(
+                        tooltip: 'Hapus obat',
+                        onPressed: onDelete,
+                        color: const Color(0xffc83232),
+                        icon: const Icon(Icons.delete_outline, size: 19)),
+                ]),
+                if (schedule.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _band(Icons.schedule, schedule, const Color(0xfff2e8f9),
+                      const Color(0xff7928a3)),
+                ],
+                if (stock.isNotEmpty) ...[
+                  const SizedBox(height: 9),
+                  _band(Icons.inventory_2_rounded, stock,
+                      const Color(0xffe6f8f3), const Color(0xff168f7a),
+                      center: true),
+                ],
+                if (instructions.isNotEmpty) ...[
+                  const SizedBox(height: 9),
+                  _band(Icons.description_outlined, instructions,
+                      const Color(0xfff5f6f8), const Color(0xff69727c)),
+                ],
+              ],
+            )),
+      );
+
+  Widget _band(IconData icon, String value, Color background, Color color,
+          {bool center = false}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+            color: background, borderRadius: BorderRadius.circular(13)),
+        child: Row(
+            mainAxisAlignment:
+                center ? MainAxisAlignment.center : MainAxisAlignment.start,
+            children: [
+              Icon(icon, color: color, size: 18),
+              const SizedBox(width: 8),
+              Flexible(
+                  child: Text(value,
+                      style: TextStyle(
+                          color: color, fontWeight: FontWeight.w600))),
+            ]),
+      );
+}
+
 Widget _snapshotRow(String text, {bool prescription = false}) {
   final parts = text.split('\n');
+  String value(String prefix) =>
+      parts
+          .skip(1)
+          .where((line) => line.startsWith(prefix))
+          .firstOrNull
+          ?.substring(prefix.length)
+          .trim() ??
+      '';
+  final noteStart = text.indexOf('\nCatatan:');
+  final note = noteStart >= 0 ? text.substring(noteStart + 9).trim() : '';
+  if (prescription) {
+    final stock = value('Stok:');
+    return _SessionMedicationCard(
+      name: parts.first,
+      source: 'Profesional',
+      dose: value('Dosis:'),
+      schedule: value('Jadwal:'),
+      stock: stock.isEmpty ? '' : '$stock stok',
+      instructions: noteStart >= 0
+          ? note
+          : stock.isEmpty
+              ? parts.skip(1).join('\n')
+              : '',
+    );
+  }
+  final method = value('Metode:');
+  if (method.isNotEmpty) {
+    final numeric = RegExp(r'^(\d+)/(\d+)\s*(.*)$').firstMatch(value('Nilai:'));
+    final weekly =
+        RegExp(r'^(\d+)/(\d+)').firstMatch(value('Progres minggu ini:'));
+    final snapshotBody = noteStart < 0 ? text : text.substring(0, noteStart);
+    return _SessionGoalCard(BackendGoal(
+      id: '',
+      title: parts.first,
+      category: 'general',
+      isActive: true,
+      targetPerWeek: 0,
+      doneThisWeek: int.tryParse(weekly?.group(1) ?? '') ?? 0,
+      todayValue: int.tryParse(numeric?.group(1) ?? '') ?? 0,
+      createdByRole: 'professional',
+      isDue: false,
+      details: GoalDetails(
+        startDate: '',
+        note: note,
+        method: method == goalMethodLabel('numeric')
+            ? 'numeric'
+            : method == goalMethodLabel('checklist')
+                ? 'checklist'
+                : 'yes_no',
+        target: int.tryParse(numeric?.group(2) ?? '') ?? 1,
+        unit: numeric?.group(3) ?? '',
+        weeklyTarget: int.tryParse(weekly?.group(2) ?? ''),
+        time: value('Jam:'),
+        reminders: value('Pengingat:')
+            .split(',')
+            .map((n) => int.tryParse(n.trim()))
+            .whereType<int>()
+            .toList(),
+        steps: [
+          for (final (index, line) in snapshotBody.split('\n').indexed)
+            if (line.startsWith('• '))
+              GoalStep(id: '$index', label: line.substring(2)),
+        ],
+      ),
+    ));
+  }
   final details =
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Text(parts.first, style: const TextStyle(fontWeight: FontWeight.w800)),
     if (parts.length > 1)
       Text(parts.skip(1).join('\n'),
           style: const TextStyle(height: 1.45, color: Color(0xff657181))),
-    if (prescription)
-      const Padding(
-          padding: EdgeInsets.only(top: 4),
-          child: Text('Resep Profesional',
-              style: TextStyle(color: _notesPurple, fontSize: 11))),
   ]);
-  if (!prescription) return details;
-  return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Image.asset('assets/care/session-note-medication-row.png',
-        width: 32, height: 32),
-    const SizedBox(width: 9),
-    Expanded(child: details),
-  ]);
+  return details;
 }
 
 List<Widget> sessionPublishedNoteCards(List<String> values) => [
@@ -1197,6 +1564,9 @@ List<Widget> sessionPublishedNoteCards(List<String> values) => [
           _NotesPanel(
             section: section,
             readOnly: true,
+            count: section == 5 || section == 6
+                ? values[section].trim().split('\n\n').length
+                : null,
             child: section == 5 || section == 6
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1204,8 +1574,9 @@ List<Widget> sessionPublishedNoteCards(List<String> values) => [
                         for (final row in values[section].trim().split('\n\n'))
                           Padding(
                               padding: const EdgeInsets.only(bottom: 8),
-                              child: _noteInset(_snapshotRow(row,
-                                  prescription: section == 5))),
+                              child: section == 5
+                                  ? _snapshotRow(row, prescription: true)
+                                  : _noteInset(_snapshotRow(row))),
                       ])
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

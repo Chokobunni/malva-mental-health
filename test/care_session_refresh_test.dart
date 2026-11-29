@@ -24,8 +24,10 @@ void main() {
     ]);
     await tester.pump(const Duration(seconds: 3));
     expect(refreshes, 1, reason: 'opening refresh fires without a reload');
+    await tester.pump(const Duration(minutes: 10));
+    expect(refreshes, 2, reason: 'the home card switches at the actual start');
     await tester.pump(const Duration(minutes: 40));
-    expect(refreshes, 2,
+    expect(refreshes, 3,
         reason: 'end refresh must not depend on network success');
     refresh.dispose();
     ServerClock.reset();

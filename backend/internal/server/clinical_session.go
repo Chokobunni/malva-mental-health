@@ -14,9 +14,6 @@ import (
 // The selected notes session extends only this editor's clinical mutations.
 func (s *Server) requireSessionNoteMutation(w http.ResponseWriter, r *http.Request, claims auth.Claims, patientID, scope string) bool {
 	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
-	if r.Method == http.MethodDelete && scope != "goals" {
-		sessionID = ""
-	}
 	if sessionID == "" {
 		if !s.consentAllows(r, patientID, claims.Subject, scope) {
 			writeUserError(w, http.StatusForbidden, "Pasien belum membagikan data ini.")

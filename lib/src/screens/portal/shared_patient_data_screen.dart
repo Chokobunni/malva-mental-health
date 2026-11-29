@@ -19,8 +19,8 @@ import '../assessment_history_screen.dart';
 // ============================================================
 // DATA PASIEN DIBAGIKAN (professional) — SATU PINTU dari dashboard.
 //
-// Menampilkan data yang dibagikan pasien terhubung dalam 7 kategori:
-// Mood, Diary, Obat, Health Record, Goals, Screening, Terapi. Semua READ-ONLY.
+// Menampilkan data yang dibagikan pasien terhubung dalam 6 kategori:
+// Mood, Jurnal, Obat, Target, Skrining, Terapi. Semua READ-ONLY.
 //
 // PENTING:
 // - Pemilih pasien HANYA berisi pasien dari link aktif. Data pasien di luar
@@ -60,7 +60,6 @@ class _SharedPatientDataScreenState
     _TabSpec('Mood', Icons.mood_rounded),
     _TabSpec('Jurnal', Icons.menu_book_rounded),
     _TabSpec('Obat', Icons.medication_rounded),
-    _TabSpec('Rekam Medis', Icons.medical_information_rounded),
     _TabSpec('Target', Icons.flag_rounded),
     _TabSpec('Skrining', Icons.fact_check_rounded),
     _TabSpec('Terapi', Icons.psychology_rounded),
@@ -72,7 +71,7 @@ class _SharedPatientDataScreenState
     _owner = ref.read(currentSessionProvider);
     _tabController = TabController(
       length: _tabs.length,
-      initialIndex: widget.initialAssessmentPatientId == null ? 0 : 5,
+      initialIndex: widget.initialAssessmentPatientId == null ? 0 : 4,
       vsync: this,
     );
     unawaited(_loadLinks());
@@ -234,11 +233,6 @@ class _SharedPatientDataScreenState
                   session: widget.session,
                   apiClient: widget.apiClient,
                   patientId: patientId),
-              _HealthRecordTab(
-                  key: ValueKey('hr_$patientId'),
-                  session: widget.session,
-                  apiClient: widget.apiClient,
-                  patientId: patientId),
               _GoalTab(
                   key: ValueKey('goal_$patientId'),
                   session: widget.session,
@@ -344,7 +338,7 @@ abstract class _PatientDataTabStateBase<T, W extends _PatientDataTabState<T>>
   String get categoryLabel;
 
   /// Ikon empty state.
-  IconData get emptyIcon;
+  String get emptyAsset;
 
   /// Pesan empty state (data kosong tetapi berhasil dimuat).
   String get emptyMessage;
@@ -408,7 +402,7 @@ abstract class _PatientDataTabStateBase<T, W extends _PatientDataTabState<T>>
         return const Center(child: CircularProgressIndicator());
       case _LoadState.notShared:
         return _DataNotice(
-          icon: Icons.lock_outline_rounded,
+          asset: emptyAsset,
           message: 'Pasien belum membagikan data $categoryLabel.',
         );
       case _LoadState.error:
@@ -420,7 +414,7 @@ abstract class _PatientDataTabStateBase<T, W extends _PatientDataTabState<T>>
       case _LoadState.ready:
         final data = _data;
         if (data == null || isEmpty(data)) {
-          return _DataNotice(icon: emptyIcon, message: emptyMessage);
+          return _DataNotice(asset: emptyAsset, message: emptyMessage);
         }
         return RefreshIndicator(
           onRefresh: _load,
@@ -435,12 +429,14 @@ abstract class _PatientDataTabStateBase<T, W extends _PatientDataTabState<T>>
 
 class _DataNotice extends StatelessWidget {
   const _DataNotice({
-    required this.icon,
+    this.icon,
+    this.asset,
     required this.message,
     this.onRetry,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final String? asset;
   final String message;
   final VoidCallback? onRetry;
 
@@ -452,7 +448,14 @@ class _DataNotice extends StatelessWidget {
         SoftCard(
           child: Column(
             children: [
-              Icon(icon, size: 40, color: Colors.black38),
+              if (asset case final asset?)
+                Image.asset(asset,
+                    width: 100,
+                    height: 100,
+                    cacheWidth: 300,
+                    excludeFromSemantics: true)
+              else
+                Icon(icon, size: 40, color: Colors.black38),
               const SizedBox(height: 12),
               Text(
                 message,
@@ -496,7 +499,7 @@ class _MoodTabState
   String get categoryLabel => 'mood';
 
   @override
-  IconData get emptyIcon => Icons.mood_outlined;
+  String get emptyAsset => 'assets/care/shared-empty-mood.png';
 
   @override
   String get emptyMessage => 'Belum ada catatan mood yang dibagikan.';
@@ -541,7 +544,7 @@ class _DiaryTabState
   String get categoryLabel => 'diary';
 
   @override
-  IconData get emptyIcon => Icons.menu_book_outlined;
+  String get emptyAsset => 'assets/care/shared-empty-journal.png';
 
   @override
   String get emptyMessage => 'Belum ada jurnal yang dibagikan.';
@@ -619,7 +622,7 @@ class _MedicationTabState
   String get categoryLabel => 'obat';
 
   @override
-  IconData get emptyIcon => Icons.medication_outlined;
+  String get emptyAsset => 'assets/care/shared-empty-medication.png';
 
   @override
   String get emptyMessage => 'Belum ada data obat yang dibagikan.';
@@ -682,106 +685,6 @@ class _MedicationTabState
   }
 }
 
-// ---------------- HEALTH RECORD ----------------
-
-class _HealthRecordTab extends _PatientDataTabState<BackendHealthRecord> {
-  const _HealthRecordTab({
-    super.key,
-    required super.session,
-    required super.apiClient,
-    required super.patientId,
-  });
-
-  @override
-  ConsumerState<_HealthRecordTab> createState() => _HealthRecordTabState();
-}
-
-class _HealthRecordTabState
-    extends _PatientDataTabStateBase<BackendHealthRecord, _HealthRecordTab> {
-  @override
-  String get categoryLabel => 'Rekam Medis';
-
-  @override
-  IconData get emptyIcon => Icons.medical_information_outlined;
-
-  @override
-  String get emptyMessage => 'Rekam Medis belum diisi.';
-
-  @override
-  bool isEmpty(BackendHealthRecord data) =>
-      !data.hasDiagnosis && data.diagnosisSummary.trim().isEmpty;
-
-  @override
-  Future<BackendHealthRecord> loadData(
-      MalvaApiClient apiClient, String accessToken) {
-    return apiClient.getHealthRecord(
-        accessToken: accessToken, patientId: widget.patientId);
-  }
-
-  @override
-  Widget buildContent(BuildContext context, BackendHealthRecord data) {
-    return Column(
-      children: [
-        SoftCard(
-          bordered: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Ringkasan diagnosis',
-                  style: TextStyle(fontWeight: FontWeight.w900)),
-              const SizedBox(height: 6),
-              Text(
-                data.diagnosisSummary.trim().isEmpty
-                    ? 'Belum ada diagnosis.'
-                    : data.diagnosisSummary,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: Colors.black87),
-              ),
-              if (data.authorName.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text('Oleh: ${data.authorName}',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ],
-              if (data.updatedAt != null)
-                Text('Diperbarui ${_wibDate(data.updatedAt)}',
-                    style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
-        if (data.medications.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          const Text('Obat aktif',
-              style: TextStyle(fontWeight: FontWeight.w900)),
-          const SizedBox(height: 6),
-          for (final med in data.medications) ...[
-            SoftCard(
-              bordered: true,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(med.name,
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-                  Text(
-                    [if (med.dosage.isNotEmpty) med.dosage, med.form]
-                        .where((e) => e.isNotEmpty)
-                        .join(' • '),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ],
-      ],
-    );
-  }
-}
-
 // ---------------- GOALS ----------------
 
 class _GoalTab extends _PatientDataTabState<List<BackendGoal>> {
@@ -802,7 +705,7 @@ class _GoalTabState
   String get categoryLabel => 'tujuan terapi';
 
   @override
-  IconData get emptyIcon => Icons.flag_outlined;
+  String get emptyAsset => 'assets/care/shared-empty-goal.png';
 
   @override
   String get emptyMessage => 'Belum ada tujuan terapi yang dibagikan.';
@@ -881,7 +784,7 @@ class _ScreeningTabState extends _PatientDataTabStateBase<
   String get categoryLabel => 'screening';
 
   @override
-  IconData get emptyIcon => Icons.fact_check_outlined;
+  String get emptyAsset => 'assets/care/shared-empty-screening.png';
 
   @override
   String get emptyMessage => 'Belum ada hasil skrining yang dibagikan.';
@@ -930,7 +833,7 @@ class _TherapyTabState extends _PatientDataTabStateBase<
   String get categoryLabel => 'terapi';
 
   @override
-  IconData get emptyIcon => Icons.psychology_outlined;
+  String get emptyAsset => 'assets/care/shared-empty-therapy.png';
 
   @override
   String get emptyMessage => 'Belum ada lembar kerja terapi yang dibagikan.';

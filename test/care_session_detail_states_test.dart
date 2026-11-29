@@ -133,7 +133,8 @@ void main() {
     final dialog = find.byType(AlertDialog);
     expect(dialog, findsOneWidget);
     expect(find.text('Rekomendasikan sesi lanjutan'), findsNothing);
-    await tester.tap(find.descendant(of: dialog, matching: find.text('Nanti')));
+    await tester
+        .tap(find.descendant(of: dialog, matching: find.byTooltip('Tutup')));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
     await mountDetail(tester, role: UserRole.professional, data: data);
@@ -143,6 +144,55 @@ void main() {
         find.text('Batas Waktu Pengisian Catatan'), 150,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Batas Waktu Pengisian Catatan'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+      'completion dialog preserves recommendation when notes open and return',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await mountDetail(tester, role: UserRole.professional, data: {
+      ...sessionJson(
+          status: 'completed', attended: true, summary: 'Sudah tersimpan'),
+      'professional_attendance': 'attended',
+      'scheduled_at':
+          wibIso(ServerClock.now().subtract(const Duration(minutes: 61))),
+    });
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    expect(find.text('Kirim'), findsNothing);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    final focus = find.descendant(of: dialog, matching: find.byType(TextField));
+    await tester.ensureVisible(focus);
+    await tester.enterText(focus, 'Pantau perkembangan');
+    await tester.pumpAndSettle();
+    final notes =
+        find.descendant(of: dialog, matching: find.text('Isi Catatan Sesi'));
+    await tester.ensureVisible(notes);
+    await tester.tap(notes);
+    await tester.pumpAndSettle();
+    expect(find.text('Tulis Catatan Sesi'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Kirim'), findsOneWidget);
+    expect(tester.widget<TextField>(focus).controller!.text,
+        'Pantau perkembangan');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('patient can open published notes during a live session',
+      (tester) async {
+    await mountDetail(tester, role: UserRole.patient, data: {
+      ...sessionJson(attended: true, summary: 'Keluhan Utama\nCatatan terbaca'),
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lihat Catatan Sesi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Catatan Sesi Konsultasi'), findsOneWidget);
+    expect(find.text('Catatan terbaca'), findsOneWidget);
+    expect(find.text('Simpan Catatan'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -214,11 +264,11 @@ void main() {
         await tester.scrollUntilVisible(find.text('Rekomendasi Praktis'), 160,
             scrollable: find.byType(Scrollable).first);
         expect(find.text('Rekomendasi Praktis'), findsOneWidget);
-        expect(find.text('Lihat / Edit Catatan Sesi'), findsNothing);
+        expect(find.text('Isi Catatan Sesi'), findsNothing);
         expect(find.text('Kembali ke Riwayat'), findsOneWidget);
       } else {
         expect(find.text('Sesi Selesai'), findsOneWidget);
-        expect(find.text('Lihat / Edit Catatan Sesi'), findsOneWidget);
+        expect(find.text('Isi Catatan Sesi'), findsOneWidget);
         await tester.scrollUntilVisible(
             find.text('Catatan sesi sudah tersimpan'), 180,
             scrollable: find.byType(Scrollable).first);

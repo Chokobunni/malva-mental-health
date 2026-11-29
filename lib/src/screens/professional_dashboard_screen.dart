@@ -32,6 +32,7 @@ import 'portal/earnings_screen.dart';
 import 'portal/shared_patient_data_screen.dart';
 import 'pro_patient_detail_screen.dart';
 import 'professional_profile_editor_screen.dart';
+import 'professional_session_notes_screen.dart';
 import 'pro_schedule_screen.dart';
 import '../time/wib.dart';
 
@@ -58,6 +59,7 @@ class _ProfessionalDashboardScreenState
     extends ConsumerState<ProfessionalDashboardScreen>
     with WidgetsBindingObserver {
   late final CareSessionRefresh _sessionRefresh;
+  bool _checkingCompletion = false;
 
   /// Pasien yang menolak/tidak membagikan data screening (403 access_denied
   /// per-pasien). Dipakai untuk menampilkan penanda kecil di kartu pasien,
@@ -72,6 +74,16 @@ class _ProfessionalDashboardScreenState
   String _searchQuery = '';
   String _patientRisk = 'semua';
   int _tabIndex = 0;
+  final _tabHistory = <int>[];
+
+  void _selectTab(int index) {
+    if (index == _tabIndex) return;
+    setState(() {
+      _tabHistory.add(_tabIndex);
+      _tabIndex = index;
+    });
+  }
+
   bool _showAllUpcomingVideos = false;
   bool _showAllUpcomingChats = false;
   bool _isLoadingOnlineData = false;
@@ -90,7 +102,8 @@ class _ProfessionalDashboardScreenState
       if (!mounted) return;
       setState(() {});
       unawaited(_loadOnlineProfessionalData());
-    }, poll: false);
+      unawaited(_offerCompletedSessions());
+    });
     _syncService = widget.syncService ?? DashboardSyncService();
     _syncService.setOnRefresh(_loadOnlineProfessionalData);
     _syncSubscription = _syncService.stream.listen((event) {
@@ -105,6 +118,7 @@ class _ProfessionalDashboardScreenState
     });
     _syncService.startSync();
     unawaited(_loadOnlineProfessionalData());
+    unawaited(_offerCompletedSessions());
   }
 
   @override
@@ -127,6 +141,7 @@ class _ProfessionalDashboardScreenState
     if (state == AppLifecycleState.resumed) {
       setState(() {});
       unawaited(_loadOnlineProfessionalData());
+      unawaited(_offerCompletedSessions());
     }
   }
 
@@ -135,6 +150,71 @@ class _ProfessionalDashboardScreenState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session?.accessToken != widget.session?.accessToken) {
       unawaited(_loadOnlineProfessionalData());
+      unawaited(_offerCompletedSessions());
+    }
+  }
+
+  Future<void> _offerCompletedSessions() async {
+    final owner = widget.session;
+    final professionalId = owner?.backendUserId;
+    final token = owner?.accessToken;
+    final api = widget.apiClient;
+    if (_checkingCompletion ||
+        api == null ||
+        professionalId == null ||
+        token == null ||
+        token.isEmpty) return;
+    bool owns() {
+      if (!mounted || widget.session?.backendUserId != professionalId)
+        return false;
+      final current = ref.read(currentSessionProvider);
+      return current?.role == UserRole.professional &&
+          current?.backendUserId == professionalId;
+    }
+
+    bool foreground() {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      return owns() &&
+          (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+    }
+
+    if (!foreground()) return;
+    _checkingCompletion = true;
+    try {
+      final sessions =
+          await api.listCareSessions(accessToken: token, scope: 'past');
+      if (!foreground()) return;
+      for (final session in sessions) {
+        if (session.professionalId != professionalId) continue;
+        final shown = await showCompletedSessionPrompt(
+          context: context,
+          ref: ref,
+          session: session,
+          token: token,
+          api: api,
+          isCurrent: foreground,
+          isOwner: owns,
+          onNotes: () async {
+            if (!owns()) return;
+            await Navigator.of(context, rootNavigator: true)
+                .push<BackendCareSession>(
+              MaterialPageRoute(
+                  builder: (_) => ProfessionalSessionNotesScreen(
+                        session: session,
+                        accessToken: token,
+                        apiClient: api,
+                        packageLabel:
+                            session.packageId == null ? 'Sekali sesi' : 'Paket',
+                      )),
+            );
+          },
+        );
+        if (!foreground() || shown) break;
+      }
+    } on MalvaApiException {
+      // The next session refresh retries if the completion feed is unavailable.
+    } finally {
+      _checkingCompletion = false;
     }
   }
 
@@ -157,14 +237,14 @@ class _ProfessionalDashboardScreenState
       online: _lastSyncTime != null && _onlineError == null,
       syncing: _syncStatus == SyncStatus.syncing,
       onRefresh: _manualRefresh,
-      onProfile: () => setState(() => _tabIndex = 4),
+      onProfile: () => _selectTab(4),
       onNotifications: () => Navigator.push(
           context,
           MaterialPageRoute(
               builder: (_) => NotificationsScreen(
                   session: widget.session, apiClient: widget.apiClient))),
     );
-    return Theme(
+    final dashboard = Theme(
         data: Theme.of(context).copyWith(
             cardTheme: Theme.of(context)
                 .cardTheme
@@ -459,8 +539,7 @@ class _ProfessionalDashboardScreenState
               indicatorColor: _tabIndex == 0 ? Colors.transparent : null,
               indicatorShape: const CircleBorder(),
               selectedIndex: _tabIndex,
-              onDestinationSelected: (value) =>
-                  setState(() => _tabIndex = value),
+              onDestinationSelected: _selectTab,
               destinations: const [
                 NavigationDestination(
                     icon: CareNavigationIcon(asset: 'home'),
@@ -487,6 +566,16 @@ class _ProfessionalDashboardScreenState
             ),
           ),
         ));
+
+    return PopScope(
+      canPop: _tabHistory.isEmpty && ModalRoute.of(context)?.isFirst != true,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _tabHistory.isNotEmpty) {
+          setState(() => _tabIndex = _tabHistory.removeLast());
+        }
+      },
+      child: dashboard,
+    );
   }
 
   /// Sesi terjadwal mendatang, urut terdekat dulu.

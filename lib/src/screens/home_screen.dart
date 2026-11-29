@@ -16,6 +16,7 @@ import 'notifications_screen.dart';
 import '../widgets/crisis_hotline.dart';
 import '../widgets/daily_checkin_flow.dart';
 import '../widgets/care_session_card.dart';
+import '../widgets/patient_session_actions.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/session_cancellation_sheet.dart';
 
@@ -27,7 +28,6 @@ import 'my_care_screen.dart';
 import 'chat_screen.dart';
 import 'diary_history_screen.dart';
 import 'goals_screen.dart';
-import 'history_log_screen.dart';
 import 'mood_medication_checkin_screen.dart';
 import 'record_screen.dart';
 
@@ -220,7 +220,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final auth = _session;
     final liveSessions = {
       for (final s in [..._upcomingSessions, ..._ongoingSessions])
-        if (s.canJoinNow) s.id: s,
+        if (s.canJoinNow &&
+            !(s.scheduledDateTime?.isAfter(ServerClock.now()) ?? true))
+          s.id: s,
     };
     final ongoingChats = liveSessions.values.where((s) => !s.isVideo);
     final ongoingVideos = liveSessions.values.where((s) => s.isVideo);
@@ -256,15 +258,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const _HomeSectionLabel('Sesi berjalan',
-                      icon: Icons.play_circle_rounded),
-                  if (_ongoingLoadFailed)
-                    const Text('Sesi berjalan belum dapat dimuat.')
-                  else if (liveSessions.isEmpty)
-                    const _HomeSessionEmpty(
-                        asset: 'home-ongoing',
-                        text: 'Tidak ada sesi berjalan saat ini.')
-                  else
+                  if (liveSessions.isNotEmpty) ...[
+                    const _HomeSectionLabel('Sesi berjalan',
+                        icon: Icons.circle, live: true),
                     for (final s in [...ongoingVideos, ...ongoingChats])
                       Padding(
                           padding: const EdgeInsets.only(bottom: 12),
@@ -272,6 +268,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             session: s,
                             onChat: () => _joinSession(context, s),
                             onChanged: _loadUpcomingSession,
+                            otherActions: PatientSessionActions(
+                              session: s,
+                              onProfile: () =>
+                                  _openSessionProfessional(s, auth),
+                              onCancel: () => _cancelSession(context, s),
+                            ),
                             accessToken: auth?.accessToken ?? '',
                             onConfirmAttendance: () async {
                               final token = auth?.accessToken;
@@ -287,56 +289,58 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                   : null;
                             },
                           )),
-                  const SizedBox(height: 23),
+                    const SizedBox(height: 12),
+                  ],
                   for (final (video, sessions, expanded) in [
                     (true, upcomingVideos, _showAllUpcomingVideos),
                     (false, upcomingChats, _showAllUpcomingChats),
-                  ]) ...[
-                    _HomeSectionLabel(
-                      video ? 'Panggilan video mendatang' : 'Chat mendatang',
-                      icon: video
-                          ? Icons.videocam_rounded
-                          : Icons.chat_bubble_rounded,
-                      action: sessions.length > 1
-                          ? IconButton(
-                              tooltip: expanded
-                                  ? 'Tampilkan lebih sedikit sesi ${video ? 'video' : 'chat'}'
-                                  : 'Tampilkan semua sesi ${video ? 'video' : 'chat'}',
-                              onPressed: () => setState(() {
-                                if (video) {
-                                  _showAllUpcomingVideos = !expanded;
-                                } else {
-                                  _showAllUpcomingChats = !expanded;
-                                }
-                              }),
-                              icon: Icon(expanded
-                                  ? Icons.expand_less_rounded
-                                  : Icons.expand_more_rounded),
-                            )
-                          : null,
-                    ),
-                    if (_upcomingLoadFailed)
-                      Text(video
-                          ? 'Panggilan video mendatang belum dapat dimuat.'
-                          : 'Chat mendatang belum dapat dimuat.')
-                    else if (sessions.isEmpty &&
-                        (!video || ongoingVideos.isEmpty))
-                      _HomeSessionEmpty(
-                        asset: video ? 'home-video' : 'home-chat',
-                        text: video
-                            ? 'Tidak ada panggilan video mendatang.'
-                            : 'Tidak ada chat mendatang.',
-                      )
-                    else
+                  ])
+                    if (sessions.isNotEmpty) ...[
+                      _HomeSectionLabel(
+                        video ? 'Panggilan video mendatang' : 'Chat mendatang',
+                        icon: video
+                            ? Icons.videocam_rounded
+                            : Icons.chat_bubble_rounded,
+                        action: sessions.length > 1
+                            ? IconButton(
+                                tooltip: expanded
+                                    ? 'Tampilkan lebih sedikit sesi ${video ? 'video' : 'chat'}'
+                                    : 'Tampilkan semua sesi ${video ? 'video' : 'chat'}',
+                                onPressed: () => setState(() {
+                                  if (video) {
+                                    _showAllUpcomingVideos = !expanded;
+                                  } else {
+                                    _showAllUpcomingChats = !expanded;
+                                  }
+                                }),
+                                icon: Icon(expanded
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded),
+                              )
+                            : null,
+                      ),
                       for (final session
                           in expanded ? sessions : sessions.take(1))
                         _upcomingCard(session, auth),
-                    const SizedBox(height: 23),
+                      const SizedBox(height: 12),
+                    ],
+                  if (!_isInitialLoading &&
+                      !_ongoingLoadFailed &&
+                      !_upcomingLoadFailed &&
+                      liveSessions.isEmpty &&
+                      upcomingVideos.isEmpty &&
+                      upcomingChats.isEmpty) ...[
+                    const _HomeSessionEmpty(),
+                    const SizedBox(height: 13),
                   ],
-                  if (_ongoingLoadFailed || _upcomingLoadFailed)
+                  if (_ongoingLoadFailed || _upcomingLoadFailed) ...[
+                    Text(_ongoingLoadFailed
+                        ? 'Sesi berjalan belum dapat dimuat.'
+                        : 'Sesi mendatang belum dapat dimuat.'),
                     TextButton(
                         onPressed: _loadUpcomingSession,
                         child: const Text('Coba lagi')),
+                  ],
                   const _HomeSectionLabel('Pengelolaan Diri', center: true),
                   _MoodMedicationBanner(
                       onTap: () => _push(MoodMedicationCheckinScreen(
@@ -380,35 +384,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ],
                   ),
                   const SizedBox(height: 22),
-
-                  // === 4. PROFESSIONAL CARE ===
-                  const _HomeSectionLabel('Layanan Profesional', center: true),
-                  _FindProfessionalsButton(
+                  _HomeActionTile(
+                    label: 'Asesmen',
+                    subtitle: 'Skrining & evaluasi kondisi psikologis mandiri',
+                    icon: Icons.fact_check_rounded,
+                    onTap: widget.onOpenAssessment,
+                  ),
+                  const SizedBox(height: 15),
+                  _HomeActionTile(
+                    label: 'Cari Profesional',
+                    subtitle: 'Konsultasi dengan Psikolog & Psikiater',
+                    icon: Icons.search_rounded,
                     onTap: () => _openDoctorDiscovery(context),
+                    primary: true,
                   ),
-                  const SizedBox(height: 12),
-                  _HomeSectionGrid(
-                    compact: true,
-                    items: [
-                      _GridItem(
-                        icon: Icons.fact_check_rounded,
-                        label: 'Asesmen',
-                        color: const Color(0xffcf7c68),
-                        onTap: widget.onOpenAssessment,
-                      ),
-                      _GridItem(
-                        icon: Icons.show_chart_rounded,
-                        label: 'Riwayat Aktivitas',
-                        color: const Color(0xff46a68e),
-                        onTap: () => _push(HistoryLogScreen(
-                          session: widget.session,
-                          apiClient: widget.apiClient,
-                        )),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-
                   const SizedBox(height: 24),
                 ],
               ),
@@ -435,14 +424,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           accessToken: auth?.accessToken ?? '',
           onJoin: () => _joinSession(context, session),
           onCancel: () => _cancelSession(context, session),
-          onProfile: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => DoctorProfileScreen(
-                      doctorUserId: session.professionalId,
-                      doctorName: session.professionalName,
-                      session: auth,
-                      apiClient: _api))),
+          onProfile: () => _openSessionProfessional(session, auth),
           onReschedule: session.scheduledDateTime != null &&
                   session.scheduledDateTime!.difference(ServerClock.now()) >=
                       const Duration(hours: 1)
@@ -468,6 +450,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           },
         ),
       );
+
+  void _openSessionProfessional(
+          BackendCareSession session, AuthSession? auth) =>
+      _push(DoctorProfileScreen(
+        doctorUserId: session.professionalId,
+        doctorName: session.professionalName,
+        session: auth,
+        apiClient: _api,
+      ));
 
   void _joinSession(BuildContext context, BackendCareSession session) {
     if (session.professionalId.isEmpty) return;
@@ -553,20 +544,28 @@ class _HomeCard extends StatelessWidget {
 }
 
 class _HomeSessionEmpty extends StatelessWidget {
-  const _HomeSessionEmpty({required this.asset, required this.text});
-  final String asset, text;
+  const _HomeSessionEmpty();
 
   @override
-  Widget build(BuildContext context) => _HomeCard(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-        child: Row(children: [
-          Image.asset('assets/care/$asset.png',
-              width: 43, height: 43, excludeFromSemantics: true),
-          const SizedBox(width: 18),
-          Expanded(
-              child: Text(text,
-                  style: const TextStyle(
-                      color: MalvaColors.ink, fontWeight: FontWeight.w500))),
+  Widget build(BuildContext context) => const _HomeCard(
+        padding: EdgeInsets.symmetric(horizontal: 18, vertical: 23),
+        child: Column(children: [
+          Image(
+              image: AssetImage('assets/care/home-empty-sessions.png'),
+              width: 82,
+              height: 59,
+              excludeFromSemantics: true),
+          SizedBox(height: 14),
+          Text('Tidak ada sesi mendatang',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: MalvaColors.ink,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16)),
+          SizedBox(height: 6),
+          Text('Jadwalkan konsultasi dengan profesional pilihanmu.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xff68656f))),
         ]),
       );
 }
@@ -595,6 +594,7 @@ class _UpcomingSessionCard extends StatelessWidget {
   Widget build(BuildContext context) => CareSessionCard(
       session: session,
       role: UserRole.patient,
+      homePresentation: true,
       onOpenChat: onJoin,
       onChanged: onChanged,
       accessToken: accessToken,
@@ -605,23 +605,83 @@ class _UpcomingSessionCard extends StatelessWidget {
 }
 
 /// Tombol "Find Professionals" di bawah label Professional Care.
-class _FindProfessionalsButton extends StatelessWidget {
-  const _FindProfessionalsButton({required this.onTap});
-
+class _HomeActionTile extends StatelessWidget {
+  const _HomeActionTile({
+    required this.onTap,
+    required this.label,
+    required this.subtitle,
+    required this.icon,
+    this.primary = false,
+  });
   final VoidCallback onTap;
+  final String label, subtitle;
+  final IconData icon;
+  final bool primary;
 
   @override
   Widget build(BuildContext context) {
-    return FilledButton.icon(
-      onPressed: onTap,
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(53),
-        backgroundColor: const Color(0xff9755ad),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(19)),
+    const purple = Color(0xff792e91);
+    final ink = primary ? Colors.white : purple;
+    final radius = BorderRadius.circular(18);
+    return Material(
+      color: Colors.white,
+      elevation: 2,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: primary
+            ? const BoxDecoration(
+                gradient: LinearGradient(
+                colors: [Color(0xff702687), Color(0xff9c54b2)],
+              ))
+            : null,
+        child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: primary ? Colors.white24 : const Color(0xfffaeee8),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Padding(
+                        padding: const EdgeInsets.all(9),
+                        child: Icon(icon,
+                            color: primary
+                                ? Colors.white
+                                : const Color(0xffc8755a)))),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(label,
+                          style: TextStyle(
+                              color: ink,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 3),
+                      Text(subtitle,
+                          style: TextStyle(
+                              color: primary ? Colors.white : Colors.black54,
+                              fontSize: 12)),
+                    ])),
+                const SizedBox(width: 6),
+                if (primary)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: const ShapeDecoration(
+                        color: Colors.white24, shape: StadiumBorder()),
+                    child: const Text('Mulai',
+                        style: TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.w700)),
+                  ),
+                Icon(Icons.chevron_right, color: ink),
+              ]),
+            )),
       ),
-      icon: const Icon(Icons.search_rounded),
-      label: const Text('Cari Profesional',
-          style: TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -675,9 +735,8 @@ class _MoodMedicationBanner extends StatelessWidget {
 }
 
 class _HomeSectionGrid extends StatelessWidget {
-  const _HomeSectionGrid({required this.items, this.compact = false});
+  const _HomeSectionGrid({required this.items});
   final List<_GridItem> items;
-  final bool compact;
   @override
   Widget build(BuildContext context) => Column(children: [
         for (var i = 0; i < items.length; i += 2) ...[
@@ -690,10 +749,8 @@ class _HomeSectionGrid extends StatelessWidget {
                   if (j > i) const SizedBox(width: 18),
                   Expanded(
                       child: ConstrainedBox(
-                          constraints:
-                              BoxConstraints(minHeight: compact ? 74 : 116),
-                          child:
-                              _HomeGridTile(item: items[j], compact: compact)))
+                          constraints: const BoxConstraints(minHeight: 100),
+                          child: _HomeGridTile(item: items[j])))
                 ]
               ]))
         ]
@@ -702,11 +759,12 @@ class _HomeSectionGrid extends StatelessWidget {
 
 class _HomeSectionLabel extends StatelessWidget {
   const _HomeSectionLabel(this.text,
-      {this.icon, this.action, this.center = false});
+      {this.icon, this.action, this.center = false, this.live = false});
   final String text;
   final IconData? icon;
   final Widget? action;
   final bool center;
+  final bool live;
   @override
   Widget build(BuildContext context) => Padding(
       padding: const EdgeInsets.fromLTRB(3, 8, 3, 17),
@@ -719,10 +777,15 @@ class _HomeSectionLabel extends StatelessWidget {
                   width: 4,
                   height: 16,
                   decoration: BoxDecoration(
-                      color: const Color(0xff9755ad),
+                      color: live
+                          ? const Color(0xff149d71)
+                          : const Color(0xff9755ad),
                       borderRadius: BorderRadius.circular(9))),
               const SizedBox(width: 8),
-              Icon(icon, size: 18, color: const Color(0xff9755ad)),
+              Icon(icon,
+                  size: 18,
+                  color:
+                      live ? const Color(0xff149d71) : const Color(0xff9755ad)),
               const SizedBox(width: 8)
             ],
             if (center)
@@ -740,7 +803,17 @@ class _HomeSectionLabel extends StatelessWidget {
                           color: Color(0xff9755ad),
                           fontWeight: FontWeight.w700,
                           fontSize: 17))),
-            if (action != null) action!
+            if (action != null)
+              action!
+            else if (live)
+              const Chip(
+                  label: Text('Sedang Berlangsung',
+                      style: TextStyle(
+                          color: Color(0xff146c53),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700)),
+                  backgroundColor: Color(0xffe5f6ef),
+                  side: BorderSide(color: Color(0xffbee5d7))),
           ]));
 }
 
@@ -759,19 +832,18 @@ class _GridItem {
 }
 
 class _HomeGridTile extends StatelessWidget {
-  const _HomeGridTile({required this.item, this.compact = false});
+  const _HomeGridTile({required this.item});
   final _GridItem item;
-  final bool compact;
   @override
   Widget build(BuildContext context) {
     final icon = Container(
-        padding: EdgeInsets.all(compact ? 10 : 11),
+        padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
             color: item.color.withValues(alpha: .13),
             borderRadius: BorderRadius.circular(16)),
         child: Icon(item.icon, color: item.color, size: 24));
     final label = Text(item.label,
-        textAlign: compact ? TextAlign.start : TextAlign.center,
+        textAlign: TextAlign.center,
         style: const TextStyle(
             fontSize: 13,
             color: Color(0xff9755ad),
@@ -786,15 +858,9 @@ class _HomeGridTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(24),
             child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: compact
-                    ? Row(children: [
-                        icon,
-                        const SizedBox(width: 10),
-                        Expanded(child: label)
-                      ])
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [icon, const SizedBox(height: 13), label]))));
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [icon, const SizedBox(height: 13), label]))));
   }
 }
 
@@ -808,6 +874,7 @@ class _OngoingSessionCard extends StatelessWidget {
     required this.onChanged,
     required this.accessToken,
     required this.onConfirmAttendance,
+    required this.otherActions,
   });
 
   final BackendCareSession session;
@@ -815,6 +882,7 @@ class _OngoingSessionCard extends StatelessWidget {
   final Future<BackendCareSession?> Function() onConfirmAttendance;
   final VoidCallback onChat;
   final Future<void> Function() onChanged;
+  final Widget otherActions;
 
   @override
   Widget build(BuildContext context) => CareSessionCard(
@@ -823,5 +891,7 @@ class _OngoingSessionCard extends StatelessWidget {
       onOpenChat: onChat,
       accessToken: accessToken,
       onConfirmAttendance: onConfirmAttendance,
+      homePresentation: true,
+      otherActions: otherActions,
       onChanged: onChanged);
 }

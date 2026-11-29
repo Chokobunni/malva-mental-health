@@ -149,8 +149,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
-  test(
-      'notes resources use live session and strict completed cutoff without extending note saves',
+  test('notes and resources share the live session and strict completed cutoff',
       () {
     final now = ServerClock.now();
     BackendCareSession session(String status, Duration sinceStart) =>
@@ -163,7 +162,7 @@ void main() {
         );
     final live = session('scheduled', const Duration(minutes: 30));
     expect(live.canManageNoteResources, true);
-    expect(live.canWriteNotes, false);
+    expect(live.canWriteNotes, true);
     expect(
         session('scheduled', const Duration(hours: 2)).canManageNoteResources,
         false);
@@ -207,10 +206,26 @@ void main() {
           return http.Response(
               jsonEncode({
                 'goals': [
-                  {'id': 'goal', 'title': 'Jalan pagi', 'is_active': true}
+                  {
+                    'id': 'goal',
+                    'title': 'Jalan pagi',
+                    'is_active': true,
+                    'created_by_role': 'professional'
+                  },
+                  {
+                    'id': 'own-goal',
+                    'title': 'Target mandiri',
+                    'is_active': true,
+                    'created_by_role': 'patient'
+                  },
                 ],
                 'medications': [
-                  {'id': 'med', 'name': 'Obat rutin', 'dosage': '10 mg'}
+                  {
+                    'id': 'med',
+                    'name': 'Obat rutin',
+                    'dosage': '10 mg',
+                    'source': 'Profesional'
+                  },
                 ]
               }),
               200);
@@ -235,9 +250,11 @@ void main() {
     expect(find.text('Obat Aktif'), findsNothing);
     expect(find.byTooltip('Edit target'), findsOneWidget);
     expect(find.byTooltip('Edit obat'), findsOneWidget);
+    expect(find.byTooltip('Hapus obat'), findsOneWidget);
+    expect(find.byTooltip('Hapus target'), findsOneWidget);
     expect(find.text('Obat rutin'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Obat rutin')).dy,
-        lessThan(tester.getTopLeft(find.text('Target & Kebiasaan Terapi')).dy));
+        lessThan(tester.getTopLeft(find.text('Target & Kebiasaan')).dy));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

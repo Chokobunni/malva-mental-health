@@ -24,7 +24,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('home menampilkan layout Figma: Cari Profesional + 2 grid',
+  testWidgets('home places wide assessment and discovery below self care',
       (tester) async {
     await pumpHome(tester);
 
@@ -36,7 +36,6 @@ void main() {
 
     // Figma section labels.
     expect(find.text('Pengelolaan Diri'), findsOneWidget);
-    expect(find.text('Layanan Profesional'), findsOneWidget);
 
     // Figma grid Self-care: Goals & Habits / Diary History /
     // Psychological Therapy / Health Record.
@@ -45,9 +44,11 @@ void main() {
     expect(find.text('Profil Klinis'), findsOneWidget);
     expect(find.text('Terapi Psikologis'), findsOneWidget);
 
-    // Figma grid Professional Care: Assessment / History Log.
     expect(find.text('Asesmen'), findsOneWidget);
-    expect(find.text('Riwayat Aktivitas'), findsOneWidget);
+    expect(find.text('Riwayat Aktivitas'), findsNothing);
+    expect(find.text('Mulai'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Asesmen')).dy,
+        greaterThan(tester.getTopLeft(find.text('Terapi Psikologis')).dy));
 
     // Tombol Cari Profesional.
     expect(find.text('Cari Profesional'), findsOneWidget);
@@ -58,7 +59,7 @@ void main() {
     // Banner Mood Medication Check-in.
     expect(find.text('Check-in Mood & Obat'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Check-in Mood & Obat')).dy,
-        lessThan(tester.getTopLeft(find.text('Layanan Profesional')).dy));
+        lessThan(tester.getTopLeft(find.text('Cari Profesional')).dy));
 
     // Tanpa booking aktif: kartu sesi tidak tampil.
     expect(find.text('Join'), findsNothing);

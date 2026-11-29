@@ -36,6 +36,7 @@ class CareSessionRefresh {
       if (start == null) continue;
       for (final time in [
         start.subtract(BackendCareSession.joinOpensBefore),
+        start,
         start.add(Duration(minutes: session.durationMinutes)),
       ]) {
         if (time.isAfter(cursor) && (next == null || time.isBefore(next))) {

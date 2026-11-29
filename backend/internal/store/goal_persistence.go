@@ -250,6 +250,14 @@ func (s *Store) CreateGoal(ctx context.Context, p UpsertGoalParams) (Goal, error
 // One owned UPDATE makes all fields atomic. A nil extension preserves details
 // for older clients and for unrelated partial updates.
 func (s *Store) UpdateGoal(ctx context.Context, patientID, goalID, title, category string, targetPerWeek *int, isActive *bool, details ...*GoalDetails) (Goal, error) {
+	return s.updateGoal(ctx, patientID, goalID, title, category, targetPerWeek, isActive, false, details...)
+}
+
+func (s *Store) UpdateProfessionalGoal(ctx context.Context, patientID, goalID, title, category string, targetPerWeek *int, isActive *bool, details *GoalDetails) (Goal, error) {
+	return s.updateGoal(ctx, patientID, goalID, title, category, targetPerWeek, isActive, true, details)
+}
+
+func (s *Store) updateGoal(ctx context.Context, patientID, goalID, title, category string, targetPerWeek *int, isActive *bool, professionalOnly bool, details ...*GoalDetails) (Goal, error) {
 	patientID = strings.TrimSpace(patientID)
 	goalID = strings.TrimSpace(goalID)
 	if patientID == "" || goalID == "" {
@@ -282,7 +290,8 @@ func (s *Store) UpdateGoal(ctx context.Context, patientID, goalID, title, catego
  UPDATE goals SET title=COALESCE(NULLIF($3,''),title),category=COALESCE(NULLIF($4,''),category),
  target_per_week=COALESCE($5,target_per_week),is_active=COALESCE($6,is_active),
  details=COALESCE($7::jsonb,details),updated_at=$8
- WHERE id=$1 AND patient_id=$2 RETURNING `+goalColumns+`, `+goalCreatorRole, goalID, patientID, strings.TrimSpace(title), strings.TrimSpace(category), targetPerWeek, isActive, raw, clock.Now()), true)
+ WHERE id=$1 AND patient_id=$2 AND (NOT $9 OR `+goalCreatorRole+`='professional')
+ RETURNING `+goalColumns+`, `+goalCreatorRole, goalID, patientID, strings.TrimSpace(title), strings.TrimSpace(category), targetPerWeek, isActive, raw, clock.Now(), professionalOnly), true)
 	if err != nil {
 		return Goal{}, err
 	}
@@ -318,13 +327,14 @@ func completeGoalWrite(ctx context.Context, tx *sql.Tx, g Goal) (Goal, error) {
 	return g, nil
 }
 
-func (s *Store) DeleteGoal(ctx context.Context, patientID, goalID string) error {
+func (s *Store) DeleteGoal(ctx context.Context, patientID, goalID string, professionalOnly ...bool) error {
 	patientID = strings.TrimSpace(patientID)
 	goalID = strings.TrimSpace(goalID)
 	if patientID == "" || goalID == "" {
 		return errors.New("patient_id and goal_id are required")
 	}
-	result, err := s.db.ExecContext(ctx, `DELETE FROM goals WHERE id=$1 AND patient_id=$2`, goalID, patientID)
+	limited := len(professionalOnly) > 0 && professionalOnly[0]
+	result, err := s.db.ExecContext(ctx, `DELETE FROM goals WHERE id=$1 AND patient_id=$2 AND (NOT $3 OR `+goalCreatorRole+`='professional')`, goalID, patientID, limited)
 	if err != nil {
 		return err
 	}

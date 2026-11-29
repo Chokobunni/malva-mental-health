@@ -2,7 +2,7 @@
 
 ## Catatan dan editor jadwal (2026-11-28)
 
-- Catatan sesi selesai memakai akhir jadwal sesi ditambah 24 jam sebagai tenggat. Editor menampilkan Target & Kebiasaan dan Obat aktif selama sesi berjalan dan sepanjang jendela catatan sesi selesai. Mutasi kontekstual memakai ID sesi dan memeriksa kepemilikan, verifikasi profesional, hubungan, persetujuan kategori, waktu WIB dan kewenangan resep.
+- Catatan dapat disimpan sejak sesi berjalan, lalu dapat dibuka dan diperbarui hingga akhir jadwal sesi ditambah 24 jam. Pasien dapat membaca ringkasan yang telah dibagikan dari Detail Sesi saat sesi berlangsung. Editor menampilkan Target & Kebiasaan dan Obat aktif sepanjang jendela catatan. Mutasi kontekstual memeriksa ID sesi, kepemilikan, verifikasi profesional, hubungan, persetujuan kategori, waktu WIB, kewenangan resep, dan sumber entri untuk perubahan target atau obat.
 - Tambah dan Edit jadwal memakai input jam dengan dial, pilihan 60/90/120 menit, durasi kustom 60–180 menit, dan ringkasan jumlah slot penuh. Tetap kirim hari praktik, jam 24 jam WIB, durasi, dan status aktif.
 
 Paket care 4 sesi / 6 minggu (menggantikan Continuous Support 7 hari) dan penjadwalan sesinya.
@@ -108,4 +108,4 @@ Status paket: `pending_payment` → `active` (saat booking dibayar) → `complet
 
 - Sesi Berjalan pada Konsultasi Saya dan Jadwal berisi Profil dan Batal, plus Link untuk Video. Kontrol ditampilkan sejak waktu mulai hingga akhir jadwal. Pembatalan pada sesi berjalan memakai kebijakan kredit/refund yang sama dengan pembatalan sebelum sesi, dengan batas kurang dari satu jam untuk pasien.
 - Hitung mundur durasi sesi dimulai sesuai jadwal. Check-in prasesi tetap terbuka sepuluh menit sebelumnya.
-- Prompt profesional untuk sesi selesai dengan kedua pihak hadir disimpan per akun dan sesi pada perangkat. Rekomendasi lanjutan hanya untuk sesi sekali dan memakai satu pesan per sesi.
+- Prompt profesional muncul saat sesi mencapai status selesai, termasuk bila catatan sudah terisi, dan disimpan per akun serta sesi pada perangkat. Editor yang dibuka dari prompt kembali ke prompt yang sama. Rekomendasi lanjutan hanya untuk sesi sekali, dikirim melalui tombol Kirim, dan memakai satu pesan per sesi.

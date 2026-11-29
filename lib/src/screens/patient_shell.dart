@@ -45,6 +45,16 @@ class PatientShell extends ConsumerStatefulWidget {
 class _PatientShellState extends ConsumerState<PatientShell>
     with WidgetsBindingObserver {
   int _index = 0;
+  final _tabHistory = <int>[];
+
+  void _selectTab(int index) {
+    if (index == _index) return;
+    setState(() {
+      _tabHistory.add(_index);
+      _index = index;
+    });
+  }
+
   int _scheduleRevision = 0;
   String _professionalUserId = '';
   String _professionalName = 'Profesional';
@@ -182,8 +192,8 @@ class _PatientShellState extends ConsumerState<PatientShell>
   @override
   Widget build(BuildContext context) {
     ref.listen(patientScheduleRequestProvider, (_, revision) {
+      _selectTab(1);
       setState(() {
-        _index = 1;
         _scheduleRevision = revision;
       });
     });
@@ -193,11 +203,11 @@ class _PatientShellState extends ConsumerState<PatientShell>
         session: widget.session,
         apiClient: widget.apiClient,
         medicationReminderService: widget.medicationReminderService,
-        onOpenMood: () => setState(() => _index = 0),
-        onOpenMedication: () => setState(() => _index = 0),
-        onOpenDiary: () => setState(() => _index = 0),
-        onOpenChat: () => setState(() => _index = 2),
-        onOpenMore: () => setState(() => _index = 3),
+        onOpenMood: () => _selectTab(0),
+        onOpenMedication: () => _selectTab(0),
+        onOpenDiary: () => _selectTab(0),
+        onOpenChat: () => _selectTab(2),
+        onOpenMore: () => _selectTab(3),
         onOpenAssessment: () {
           // Ke halaman LIST asesmen — bukan langsung PHQ-9/GAD-7.
           Navigator.push(
@@ -253,8 +263,7 @@ class _PatientShellState extends ConsumerState<PatientShell>
                 height: 64,
                 labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                 selectedIndex: _index,
-                onDestinationSelected: (value) =>
-                    setState(() => _index = value),
+                onDestinationSelected: _selectTab,
                 destinations: const [
                   NavigationDestination(
                     icon: CareNavigationIcon(asset: 'home'),
@@ -284,6 +293,15 @@ class _PatientShellState extends ConsumerState<PatientShell>
     return ReviewCompletionPrompt(
         enabled: _index == 0,
         apiClient: widget.apiClient ?? ref.read(apiClientProvider),
-        child: scaffold);
+        child: PopScope(
+          canPop:
+              _tabHistory.isEmpty && ModalRoute.of(context)?.isFirst != true,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _tabHistory.isNotEmpty) {
+              setState(() => _index = _tabHistory.removeLast());
+            }
+          },
+          child: scaffold,
+        ));
   }
 }

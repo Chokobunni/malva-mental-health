@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../models/goal_details.dart';
 
 const goalPurple = Color(0xFF9853A4);
 const goalInk = Color(0xFF252E39);
@@ -94,6 +95,35 @@ class GoalSourcePill extends StatelessWidget {
             background: Color(0xffe3f4eb)),
         _ => const SizedBox.shrink(),
       };
+}
+
+class GoalTimingPills extends StatelessWidget {
+  const GoalTimingPills(this.details, {super.key, this.archived = false});
+  final GoalDetails? details;
+  final bool archived;
+
+  @override
+  Widget build(BuildContext context) {
+    final schedule = details;
+    if (schedule == null || schedule.time.isEmpty)
+      return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 7, bottom: 4),
+      child: Wrap(spacing: 6, runSpacing: 5, children: [
+        GoalPill(schedule.time,
+            icon: Icons.schedule,
+            color: goalInk,
+            background: const Color(0xfff1f2f5)),
+        if (archived && schedule.reminders.isNotEmpty)
+          const GoalPill('Pengingat nonaktif',
+              icon: Icons.notifications_off_outlined)
+        else
+          for (final minutes in schedule.reminders.toSet())
+            GoalPill(minutes == 0 ? 'Saat jadwal' : '$minutes mnt sblm',
+                icon: Icons.notifications_active_outlined),
+      ]),
+    );
+  }
 }
 
 class GoalButton extends StatelessWidget {
