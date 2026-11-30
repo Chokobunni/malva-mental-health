@@ -29,7 +29,7 @@ class HistoryLogScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Riwayat Aktivitas'),
+        title: const Text('Riwayat Mood'),
         backgroundColor: MalvaColors.seed,
         foregroundColor: Colors.white,
       ),
