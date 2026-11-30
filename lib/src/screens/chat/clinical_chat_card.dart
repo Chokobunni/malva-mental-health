@@ -292,7 +292,7 @@ class _ClinicalNotificationCard extends StatelessWidget {
       child: ColoredBox(
           color: Colors.white,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(15),
             child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -524,7 +524,7 @@ class _PublishedNoteCard extends StatelessWidget {
       child: ColoredBox(
         color: Colors.white,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(13),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(
               width: 40,

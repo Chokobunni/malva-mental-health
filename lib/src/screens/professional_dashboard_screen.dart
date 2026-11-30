@@ -207,13 +207,13 @@ class _ProfessionalDashboardScreenState
           api: api,
           isCurrent: foreground,
           isOwner: owns,
-          onNotes: () async {
+          onNotes: (latestSession) async {
             if (!owns()) return;
             await Navigator.of(context, rootNavigator: true)
                 .push<BackendCareSession>(
               MaterialPageRoute(
                   builder: (_) => ProfessionalSessionNotesScreen(
-                        session: session,
+                        session: latestSession,
                         accessToken: token,
                         apiClient: api,
                         packageLabel:
