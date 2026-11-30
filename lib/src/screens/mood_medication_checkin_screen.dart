@@ -112,27 +112,22 @@ class _MoodMedicationCheckinScreenState
                     ],
                   )),
                   const SizedBox(width: 8),
-                  Semantics(
-                    button: true,
-                    label: _historyLabel,
-                    child: IconButton(
-                      key: const ValueKey('checkin-history'),
-                      tooltip: _historyLabel,
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0x1fffffff),
-                        side: const BorderSide(color: Color(0x3dffffff)),
-                        minimumSize: const Size.square(40),
-                        padding: EdgeInsets.zero,
-                      ),
-                      icon: const Image(
-                        image:
-                            AssetImage('assets/checkin/activity-history.png'),
-                        width: 20,
-                        height: 20,
-                        excludeFromSemantics: true,
-                      ),
-                      onPressed: _openHistory,
+                  IconButton(
+                    key: const ValueKey('checkin-history'),
+                    tooltip: _historyLabel,
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0x1fffffff),
+                      side: const BorderSide(color: Color(0x3dffffff)),
+                      minimumSize: const Size.square(40),
+                      padding: EdgeInsets.zero,
                     ),
+                    icon: const Image(
+                      image: AssetImage('assets/checkin/activity-history.png'),
+                      width: 20,
+                      height: 20,
+                      excludeFromSemantics: true,
+                    ),
+                    onPressed: _openHistory,
                   ),
                 ]),
               ),

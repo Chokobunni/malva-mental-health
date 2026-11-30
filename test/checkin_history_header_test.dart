@@ -45,6 +45,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Riwayat Mood'), findsOneWidget);
+    final historyButton = find.byKey(const ValueKey('checkin-history'));
+    expect(tester.getSemantics(historyButton).tooltip, 'Riwayat Mood');
+    expect(tester.getSemantics(historyButton).parent?.label,
+        isNot('Riwayat Mood'));
     await tester.tap(find.byTooltip('Riwayat Mood'));
     await tester.pumpAndSettle();
     expect(find.byType(HistoryLogScreen), findsOneWidget);
@@ -55,11 +59,17 @@ void main() {
     await tester.tap(find.text('Obat'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Riwayat Obat'), findsOneWidget);
+    expect(tester.getSemantics(historyButton).tooltip, 'Riwayat Obat');
+    expect(tester.getSemantics(historyButton).parent?.label,
+        isNot('Riwayat Obat'));
     expect(find.text('Lihat riwayat obat'), findsNothing);
     await tester.tap(find.byTooltip('Riwayat Obat'));
     await tester.pumpAndSettle();
     expect(find.byType(MedicationHistoryScreen), findsOneWidget);
     expect(find.text('Riwayat Minum Obat'), findsOneWidget);
+    await tester.tap(find.byTooltip('Kembali'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Riwayat Obat'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
