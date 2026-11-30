@@ -180,6 +180,9 @@ Malva **tidak memakai GORM/AutoMigrate**. Skema dikelola lewat file SQL bernomor
   Operator harus OAuth consent screen → Publish app; Production bukan jaminan
   token abadi. Log hanya kode galat aman, bukan token/body Google.
 
+
+- Reschedule konsultasi dan masa paket mengikuti [spesifikasi Reschedule](../docs/RESCHEDULE_SPEC.md).
+
 ## Konvensi Logging
 
 - Gunakan `log/slog` melalui helper terpusat `internal/logging` (dibuat di Batch B).

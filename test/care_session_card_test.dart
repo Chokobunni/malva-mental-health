@@ -87,9 +87,61 @@ void main() {
     await tester.tap(find.text('Aksi lain'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Reschedule'), findsOneWidget);
+    expect(find.text('Reschedule <24'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets(
+      'pending offer keeps the original appointment visible on a narrow card',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 810);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final now = ServerClock.now();
+    final original = now.add(const Duration(days: 2));
+    final proposed = now.add(const Duration(days: 3));
+    final session = BackendCareSession(
+      id: 'session',
+      patientId: 'patient',
+      professionalId: 'professional',
+      professionalName: 'Profesional',
+      status: 'scheduled',
+      scheduledAt: wibIso(original),
+      rescheduleOffer: BackendCareRescheduleOffer(
+        id: 'offer',
+        status: 'pending',
+        originalScheduledAt: original,
+        proposedScheduledAt: proposed,
+        expiresAt: now.add(const Duration(hours: 20)),
+      ),
+    );
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        theme: ThemeData(splashFactory: InkRipple.splashFactory),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: CareSessionCard(
+              session: session,
+              role: UserRole.patient,
+              onOpenChat: () {},
+              onChanged: () async {},
+              onReschedule: () {},
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(find.text('Tawaran Perubahan Jadwal'), findsOneWidget);
+    expect(find.text('Tinjau Tawaran Sekarang'), findsOneWidget);
+    expect(find.textContaining(wibWeekdayDate(original)), findsOneWidget);
+    expect(find.textContaining(wibWeekdayDate(proposed)), findsNothing);
+    await tester.tap(find.text('Aksi lain'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reschedule'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('publish writes readable summary and preserves private note',
       (tester) async {
     Map<String, dynamic>? payload;

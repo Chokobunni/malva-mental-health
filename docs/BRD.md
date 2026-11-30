@@ -388,3 +388,7 @@ hanya terlihat penulis; penghapusan/draft menonaktifkan obat pasien, sementara
 riwayat konsumsi dan audit dipertahankan. Pasokan resep dipisahkan dari stok
 berjalan: perubahan pasokan menyesuaikan selisihnya tanpa menghapus konsumsi
 pasien. QR lama tidak berlaku setelah revisi, draft atau penghapusan.
+
+## Reschedule konsultasi
+
+Setiap pembelian paket baru mempunyai masa aktif 42 hari dari aktivasinya. Kuota Reschedule pasien satu kali per sesi. Lihat [Spesifikasi Reschedule](RESCHEDULE_SPEC.md).

@@ -128,8 +128,12 @@ func TestReviewMergedPurchasesUnlockOwnCompletedRange(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `INSERT INTO care_packages(patient_id,professional_id,booking_id,status,expires_at,price) VALUES($1,$2,$3,'pending_payment',now()+interval '42 days',200000) RETURNING id`, patient, professional, booking).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
-	if _, merged, err := s.ActivatePendingPackage(ctx, patient, professional, booking); err != nil || !merged {
-		t.Fatalf("precompletion merge %v %v", merged, err)
+	// This fixture models purchases merged before per-purchase validity.
+	if _, err := db.ExecContext(ctx, `UPDATE care_packages SET total_sessions=8,validity_days=84 WHERE id=$1`, original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE care_packages SET status='merged',merged_into=$2,merged_at=now() WHERE id=$1`, pending, original); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO care_sessions(package_id,patient_id,professional_id,scheduled_at,status) SELECT $1,$2,$3,now()-(6-i)*interval '1 day','scheduled' FROM generate_series(1,4)i`, original, patient, professional); err != nil {
 		t.Fatal(err)
@@ -221,19 +225,19 @@ func TestReviewCompletedPackageThenRenewalKeepsSeparateEntitlements(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !merged || renewal.ID != original || renewal.TotalSessions != 8 || renewal.Price != 400000 {
-		t.Fatalf("renewal merge lost credits/payment: %+v merged=%v", renewal, merged)
+	if merged || renewal.ID != pending || renewal.TotalSessions != 4 || renewal.Price != 200000 {
+		t.Fatalf("renewal lost its separate credits/payment: %+v merged=%v", renewal, merged)
 	}
 	old, err := s.GetCarePackage(ctx, original)
-	if err != nil || old.Status != "active" || old.TotalSessions != 8 {
-		t.Fatalf("merged quota lost: %+v %v", old, err)
+	if err != nil || old.Status != "active" || old.TotalSessions != 4 {
+		t.Fatalf("old quota changed: %+v %v", old, err)
 	}
 	complete(renewal.ID)
 	if _, err := s.CreateDoctorReviewForEntitlement(ctx, professional, patient, 4, "Perpanjangan", true, "", pending); err != nil {
 		t.Fatal(err)
 	}
 	replay, merged, err := s.ActivatePendingPackage(ctx, patient, professional, booking)
-	if err != nil || !merged || replay.ID != renewal.ID || replay.TotalSessions != 8 {
+	if err != nil || merged || replay.ID != renewal.ID || replay.TotalSessions != 4 {
 		t.Fatalf("renewal replay changed quota: %+v %v %v", replay, merged, err)
 	}
 	if eligible, err := s.CanReviewProfessional(ctx, patient, professional); err != nil || eligible {

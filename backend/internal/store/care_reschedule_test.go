@@ -77,7 +77,11 @@ func TestRescheduleResetsReminder(t *testing.T) {
 	// dengan reminder_sent_at sudah terisi. Truncate ke mikrodetik agar nilai
 	// yang dibaca balik dari Postgres identik dengan yang dikirim.
 	oldTime := clock.Now().Add(48 * time.Hour).Truncate(time.Microsecond)
-	newTime := clock.Now().Add(96 * time.Hour).Truncate(time.Microsecond)
+	day := clock.Now().AddDate(0, 0, 4)
+	newTime := time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, clock.Location())
+	if err := s.UpsertSchedules(ctx, profID, []ProfessionalSchedule{{ServiceCategory: "package", DayOfWeek: int(newTime.Weekday()), StartTime: "09:00", EndTime: "15:00", SlotDurationMinutes: 60, IsActive: true}}); err != nil {
+		t.Fatal(err)
+	}
 	reminderAt := clock.Now().Truncate(time.Microsecond)
 
 	var sessionID string

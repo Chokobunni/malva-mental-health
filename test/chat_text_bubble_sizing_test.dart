@@ -198,7 +198,9 @@ void main() {
     await capture('standard');
 
     tester.view.physicalSize = const Size(260, 844);
-    await tester.pumpAndSettle();
+    // Chat's live connection can keep scheduling frames during a resize.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(bubble('Helo').width, 124);
     expect(bubble('Halo Emi').width, closeTo((260 - 32) * .85, .01));
     expect(tester.takeException(), isNull);

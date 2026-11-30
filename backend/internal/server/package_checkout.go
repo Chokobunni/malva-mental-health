@@ -21,27 +21,12 @@ func bookingServiceCategory(serviceType, sessionType string) string {
 	return "quick_video"
 }
 
-func sessionServiceCategory(session store.CareSession) string {
-	if session.PackageID != nil && *session.PackageID != "" {
-		return "package"
-	}
-	return bookingServiceCategory("", session.SessionType)
-}
-
 func (s *Server) validatePackageCheckoutSlots(ctx context.Context, pkg store.CarePackage, first time.Time, firstDuration int, requested []string) ([]store.PackageCheckoutSlot, error) {
 	if len(requested) > min(3, pkg.TotalSessions-1) {
 		return nil, errors.New("maksimal tiga sesi tambahan sebelum pembayaran")
 	}
-	active, found, err := s.store.ActivePackageBetween(ctx, pkg.PatientID, pkg.ProfessionalID)
-	if err != nil {
-		return nil, err
-	}
-	base := clock.Now()
-	if found {
-		base = active.ExpiresAt
-	}
-	expires := base.AddDate(0, 0, pkg.ValidityDays)
-	if !first.Before(expires) {
+	expires := clock.Now().AddDate(0, 0, store.CarePackageValidityDays)
+	if first.Add(time.Duration(firstDuration) * time.Minute).After(expires) {
 		return nil, store.ErrCarePackageExpired
 	}
 	slots := make([]store.PackageCheckoutSlot, 0, len(requested))
@@ -51,7 +36,7 @@ func (s *Server) validatePackageCheckoutSlots(ctx context.Context, pkg store.Car
 			return nil, errors.New("jadwal sesi tambahan harus format YYYY-MM-DDTHH:mm WIB")
 		}
 		duration := s.slotDurationFor(ctx, pkg.ProfessionalID, start, "package")
-		if !start.Before(expires) {
+		if start.Add(time.Duration(duration) * time.Minute).After(expires) {
 			return nil, store.ErrCarePackageExpired
 		}
 		if err := s.validateSlotFor(ctx, pkg.ProfessionalID, "package", start, duration, true); err != nil {
@@ -83,7 +68,7 @@ func (s *Server) activatePackageCheckoutSlots(r *http.Request, booking store.Boo
 			continue
 		}
 		start := slot.ScheduledAt
-		if slotAlreadyPassed(start) || !start.Before(pkg.ExpiresAt) {
+		if slotAlreadyPassed(start) || start.Add(time.Duration(slot.DurationMinutes)*time.Minute).After(pkg.ExpiresAt) {
 			if err := s.store.SkipPackageCheckoutSlot(ctx, slot.ID); err != nil {
 				return err
 			}

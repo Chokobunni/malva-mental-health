@@ -326,7 +326,8 @@ func renderOpenAPI(routes []route) []byte {
 			fmt.Fprintf(&b, "      summary: %s\n", yamlScalar(r.Handler))
 			// Parameter path.
 			params := pathParamRe.FindAllStringSubmatch(r.Path, -1)
-			if len(params) > 0 {
+			rescheduleSlots := r.Path == "/v1/care-sessions/{session_id}/reschedule-slots"
+			if len(params) > 0 || rescheduleSlots {
 				b.WriteString("      parameters:\n")
 				for _, pm := range params {
 					fmt.Fprintf(&b, "        - name: %s\n", yamlScalar(pm[1]))
@@ -334,6 +335,10 @@ func renderOpenAPI(routes []route) []byte {
 					b.WriteString("          required: true\n")
 					b.WriteString("          schema:\n")
 					b.WriteString("            type: string\n")
+				}
+				if rescheduleSlots {
+					b.WriteString("        - name: date\n          in: query\n          required: true\n")
+					b.WriteString("          schema:\n            type: string\n            format: date\n")
 				}
 			}
 			if r.Method == "GET" && r.Path == "/v1/goals" {
@@ -358,6 +363,10 @@ func renderOpenAPI(routes []route) []byte {
 			writeResponseRef(&b, "401", "Unauthorized")
 			writeResponseRef(&b, "403", "Forbidden")
 			writeResponseRef(&b, "404", "NotFound")
+			if r.Method == "POST" && (r.Path == "/v1/care-sessions/{session_id}/reschedule" ||
+				r.Path == "/v1/care-sessions/{session_id}/reschedule-offers") {
+				writeResponseRef(&b, "409", "Conflict")
+			}
 			writeResponseRef(&b, "422", "UnprocessableEntity")
 			writeResponseRef(&b, "500", "InternalServerError")
 		}
@@ -385,6 +394,7 @@ func renderOpenAPI(routes []route) []byte {
 	writeResponseDef(&b, "Unauthorized", "Token tidak ada atau tidak valid.", true)
 	writeResponseDef(&b, "Forbidden", "Pengguna tidak berhak atas sumber daya ini.", true)
 	writeResponseDef(&b, "NotFound", "Sumber daya tidak ditemukan.", true)
+	writeResponseDef(&b, "Conflict", "Slot yang dipilih sudah terisi.", true)
 	writeResponseDef(&b, "UnprocessableEntity", "Data tidak dapat diproses.", true)
 	writeResponseDef(&b, "InternalServerError", "Kesalahan internal server.", true)
 
@@ -557,6 +567,18 @@ var requestBodies = map[string][]bodyField{
 		{"session_type", "string", "", false},
 		{"duration_minutes", "integer", "", false},
 		{"meeting_url", "string", "", false},
+	},
+	"POST /v1/care-sessions/{session_id}/reschedule": {
+		{"scheduled_at", "string", "", true},
+		{"expected_scheduled_at", "string", "", false},
+	},
+	"POST /v1/care-sessions/{session_id}/reschedule-offers": {
+		{"scheduled_at", "string", "", true},
+		{"note", "string", "", true},
+		{"unavailable_at_original", "boolean", "", false},
+	},
+	"PATCH /v1/care-sessions/{session_id}/reschedule-offers/{offer_id}": {
+		{"action", "string", "", true},
 	},
 	"PATCH /v1/care-sessions/{session_id}": {
 		{"status", "string", "", false},

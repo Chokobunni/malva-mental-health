@@ -10,6 +10,8 @@ import '../services/server_clock.dart';
 import '../time/wib.dart';
 import '../theme.dart';
 import '../screens/professional_session_notes_screen.dart';
+import '../screens/professional_reschedule_screen.dart';
+import '../screens/patient_reschedule_screen.dart';
 import '../screens/booking/booking_owner.dart';
 import '../screens/chat_screen.dart';
 import '../screens/chat/session_follow_up_card.dart';
@@ -33,6 +35,35 @@ bool isCareSessionCancelled(BackendCareSession session) => const {
       'expired_unpaid',
     }.contains(session.status);
 
+void _openRescheduleDetail(BuildContext context, CareSessionCard card) {
+  Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => CareSessionDetailScreen(card: card)));
+}
+
+Future<void> showProfessionalRescheduleOffer(
+    BuildContext context, WidgetRef ref, BackendCareSession session) async {
+  final viewer = ref.read(currentSessionProvider);
+  if (viewer?.role != UserRole.professional) return;
+  _openRescheduleDetail(
+      context,
+      CareSessionCard(
+        session: session,
+        role: UserRole.professional,
+        onOpenChat: () {},
+        onChanged: () async {},
+      ));
+}
+
+bool _pendingReschedule(BackendCareSession session) =>
+    session.isScheduled && session.hasPendingRescheduleOffer;
+
+String? _failedOfferLabel(String status) => switch (status) {
+      'rejected' => 'Ditolak',
+      'expired' => 'Kedaluwarsa',
+      'slot_taken' => 'Slot Tidak Tersedia',
+      _ => null,
+    };
+
 /// Shared session presentation for Home and Jadwal. Actions retain their owning flows.
 class CareSessionCard extends ConsumerWidget {
   const CareSessionCard(
@@ -53,6 +84,7 @@ class CareSessionCard extends ConsumerWidget {
       this.detailLabel = 'Lihat Detail Sesi',
       this.homePresentation = false,
       this.allowPreSessionChat = false,
+      this.showUpcomingActions = false,
       this.liveActionsOnly = false});
   final BackendCareSession session;
   final UserRole role;
@@ -65,7 +97,7 @@ class CareSessionCard extends ConsumerWidget {
   final String? subtitle;
   final String detailLabel;
   final bool allowPreSessionChat, liveActionsOnly;
-  final bool homePresentation;
+  final bool homePresentation, showUpcomingActions;
   final Future<BackendCareSession?> Function()? onConfirmAttendance;
 
   @override
@@ -279,12 +311,44 @@ class _SessionPresentationState extends State<_SessionPresentation> {
             live
                 ? 'Sisa $countdown'
                 : s.packageId == null
-                    ? 'Sekali sesi'
-                    : 'Paket',
-            live ? Icons.timer_outlined : Icons.auto_awesome_outlined,
+                    ? 'Sekali Sesi'
+                    : s.hasPackageOrdinal
+                        ? 'Paket (Sesi ${s.packageSessionNumber}/${s.packageTotalSessions})'
+                        : 'Paket',
+            live
+                ? Icons.timer_outlined
+                : s.packageId == null
+                    ? Icons.person_outline
+                    : Icons.auto_awesome_outlined,
             active: live,
             accent: !live)
       ]),
+      if (_pendingReschedule(s)) ...[
+        const SizedBox(height: 14),
+        _RescheduleNotice(
+          heading: professional
+              ? 'Menunggu Persetujuan Pasien'
+              : 'Tawaran Perubahan Jadwal',
+          detail: professional
+              ? 'Usulan: ${rescheduleDate(s.rescheduleOffer!.proposedScheduledAt)}'
+              : 'Profesional mengusulkan waktu khusus. Respons sebelum kedaluwarsa.',
+          badge: rescheduleTimeLeft(s.rescheduleOffer!.expiresAt),
+          actions: [
+            Consumer(
+                builder: (context, ref, _) => _RescheduleButton(
+                      label: professional
+                          ? 'Kelola Status Tawaran'
+                          : 'Tinjau Tawaran Sekarang',
+                      onPressed: professional
+                          ? () => _openRescheduleDetail(context, c)
+                          : () async {
+                              if (await showPatientRescheduleOffer(
+                                  context, ref, s)) await c.onChanged();
+                            },
+                    )),
+          ],
+        ),
+      ],
       const SizedBox(height: 14),
       strip(date, Icons.calendar_today_outlined),
       if (upcoming && !live) ...[
@@ -377,6 +441,7 @@ class _SessionPresentationState extends State<_SessionPresentation> {
       ],
       if (upcoming &&
           (c.homePresentation ||
+              (c.showUpcomingActions && !live) ||
               (c.liveActionsOnly ? live : (!live || c.otherActions != null))) &&
           (c.otherActions != null ||
               c.onCancel != null ||
@@ -391,8 +456,11 @@ class _SessionPresentationState extends State<_SessionPresentation> {
               session: s,
               onProfile: c.onProfile,
               onCancel: c.onCancel,
-              onReschedule: c.liveActionsOnly ? null : c.onReschedule,
-              initiallyExpanded: c.liveActionsOnly)
+              onReschedule:
+                  (c.liveActionsOnly && !c.showUpcomingActions) || live
+                      ? null
+                      : c.onReschedule,
+              initiallyExpanded: c.liveActionsOnly && live)
       ],
     ]);
     return Container(
@@ -403,6 +471,116 @@ class _SessionPresentationState extends State<_SessionPresentation> {
             border: Border.all(color: const Color(0xfff1eaf5))),
         child: content);
   }
+}
+
+class _RescheduleNotice extends StatelessWidget {
+  const _RescheduleNotice({
+    required this.heading,
+    required this.detail,
+    required this.badge,
+    this.failed = false,
+    this.quiet = false,
+    this.actions = const [],
+  });
+
+  final String heading, detail, badge;
+  final bool failed, quiet;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = failed ? const Color(0xff8f2343) : const Color(0xff783c0a);
+    final badgeColor =
+        failed ? const Color(0xffffd8df) : const Color(0xfffbe797);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: quiet
+            ? const Color(0xfff7f7fa)
+            : failed
+                ? const Color(0xffffeff2)
+                : const Color(0xfffdf9e8),
+        border: Border.all(
+            color: quiet
+                ? const Color(0xffece6f1)
+                : failed
+                    ? const Color(0xfff8ced7)
+                    : const Color(0xfff4e28d)),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: .45),
+                borderRadius: BorderRadius.circular(12)),
+            child: Icon(
+                failed ? Icons.event_busy_outlined : Icons.more_time_outlined,
+                size: 20,
+                color: ink),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(
+                  spacing: 8,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(heading,
+                        style:
+                            TextStyle(color: ink, fontWeight: FontWeight.w800)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                          color: badgeColor,
+                          borderRadius: BorderRadius.circular(18)),
+                      child: Text(badge,
+                          style: TextStyle(
+                              color: ink,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800)),
+                    ),
+                  ]),
+              const SizedBox(height: 4),
+              Text(detail,
+                  style: TextStyle(color: ink, fontSize: 12, height: 1.4)),
+            ]),
+          ),
+        ]),
+        if (actions.isNotEmpty) const SizedBox(height: 10),
+        ...actions,
+      ]),
+    );
+  }
+}
+
+class _RescheduleButton extends StatelessWidget {
+  const _RescheduleButton({required this.label, required this.onPressed});
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 40),
+          backgroundColor: const Color(0xff791a98),
+          foregroundColor: Colors.white,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Flexible(child: Text(label, textAlign: TextAlign.center)),
+          const SizedBox(width: 6),
+          const Icon(Icons.arrow_forward, size: 15),
+        ]),
+      );
 }
 
 class _DetailButton extends StatelessWidget {
@@ -457,7 +635,7 @@ class _CareSessionDetailScreenState
   late final BookingOwner _owner;
   late final bool _providerOwned;
   Timer? _poll;
-  bool _refreshing = false, _finishing = false;
+  bool _refreshing = false, _finishing = false, _changingOffer = false;
   int _revision = 0;
   BackendChatAccess? _chatAccess;
   List<BackendCareSession> _feed = const [];
@@ -539,6 +717,200 @@ class _CareSessionDetailScreenState
     super.dispose();
   }
 
+  Future<void> _reloadOffer() async {
+    if (!_owns || !mounted) return;
+    await _refresh();
+    await widget.card.onChanged();
+  }
+
+  Future<void> _professionalAction(
+    BackendCareRescheduleOffer offer,
+    Future<String?> Function() choose,
+  ) async {
+    if (_changingOffer || _api == null || !_owns) return;
+    setState(() => _changingOffer = true);
+    try {
+      final action = await choose();
+      if (action == null || !mounted || !_owns || _token.isEmpty) return;
+      if (!_session.isScheduled ||
+          _session.scheduledDateTime?.isAfter(ServerClock.now()) != true) {
+        await _reloadOffer();
+        return;
+      }
+      if (action == 'cancel') {
+        if (await cancelProfessionalRescheduleSession(context, _session,
+            api: _api!, token: () => mounted && _owns ? _token : '')) {
+          await _reloadOffer();
+        }
+      } else {
+        final result = await _api!.respondCareRescheduleOffer(
+          accessToken: _token,
+          sessionId: _session.id,
+          offerId: offer.id,
+          action: action,
+        );
+        if (!mounted || !_owns) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(result.warnings.isNotEmpty
+                ? result.warnings.join(' ')
+                : action == 'withdraw'
+                    ? 'Tawaran ditarik.'
+                    : 'Jadwal semula dikonfirmasi.')));
+        _revision++;
+        setState(() => _session = result.session);
+        await _reloadOffer();
+      }
+    } on Object catch (error) {
+      if (mounted && _owns) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(friendlyErrorMessage(error)),
+            backgroundColor: MalvaColors.danger));
+        await _reloadOffer();
+      }
+    } finally {
+      if (mounted) setState(() => _changingOffer = false);
+    }
+  }
+
+  Future<void> _offerReplacement() async {
+    if (await showProfessionalRescheduleForm(context, _session,
+        accessToken: _token, apiClient: _api)) await _reloadOffer();
+  }
+
+  Future<void> _cancelProfessionalSession() async {
+    final api = _api;
+    if (api == null) return;
+    if (await cancelProfessionalRescheduleSession(context, _session,
+        api: api, token: () => mounted && _owns ? _token : '')) {
+      await _reloadOffer();
+    }
+  }
+
+  Widget? _rescheduleNotice(bool professional) {
+    final offer = _session.rescheduleOffer;
+    if (offer == null) return null;
+    if (_pendingReschedule(_session)) {
+      return _RescheduleNotice(
+        heading: professional
+            ? 'Menunggu Persetujuan Pasien'
+            : 'Tawaran Perubahan Jadwal',
+        detail: professional
+            ? 'Usulan: ${rescheduleDate(offer.proposedScheduledAt)}'
+            : 'Profesional mengusulkan waktu khusus. Respons sebelum kedaluwarsa.',
+        badge: 'Sisa ${rescheduleTimeLeft(offer.expiresAt)}',
+        actions: [
+          _RescheduleButton(
+            label: professional
+                ? 'Kelola Status Tawaran'
+                : 'Tinjau Tawaran Sekarang',
+            onPressed: _changingOffer
+                ? null
+                : professional
+                    ? () => _professionalAction(
+                        offer,
+                        () => showProfessionalRescheduleStatus(
+                            context, _session, offer))
+                    : () async {
+                        if (await showPatientRescheduleOffer(
+                            context, ref, _session)) {
+                          await _reloadOffer();
+                        }
+                      },
+          ),
+        ],
+      );
+    }
+    final label =
+        _failedOfferLabel(offer.status == 'pending' ? 'expired' : offer.status);
+    if (label == null) return null;
+    final actionable = professional &&
+        !_changingOffer &&
+        (offer.followUpRequired || offer.status == 'pending') &&
+        _session.isScheduled &&
+        _session.scheduledDateTime?.isAfter(ServerClock.now()) == true;
+    final detail = switch (offer.status) {
+      'rejected' => professional
+          ? 'Pasien menolak usulan waktu khusus yang Anda kirimkan.'
+          : 'Anda menolak usulan waktu baru dari profesional.',
+      'slot_taken' => 'Waktu yang diusulkan sudah tidak tersedia.',
+      _ => rescheduleExpiryExplanation(offer),
+    };
+    return _RescheduleNotice(
+      heading: 'Tawaran Waktu Khusus $label',
+      detail: professional
+          ? '$detail ${actionable ? 'Konfirmasi kehadiran pada jadwal semula atau ajukan waktu lain.' : ''}'
+          : '$detail Sesi tetap mengacu pada jadwal semula dan kuota reschedule Anda tetap.',
+      badge:
+          professional && offer.status == 'rejected' ? 'Ditolak Pasien' : label,
+      failed: true,
+      quiet: !professional,
+      actions: [
+        _block(
+          Row(children: [
+            const Icon(Icons.schedule, size: 16, color: Colors.black38),
+            const SizedBox(width: 6),
+            Expanded(
+                child: Text(rescheduleDate(offer.proposedScheduledAt),
+                    style: const TextStyle(
+                        decoration: TextDecoration.lineThrough,
+                        color: Colors.black45))),
+          ]),
+        ),
+        if (!professional && _session.isScheduled)
+          const Text(
+              'Apabila profesional berhalangan pada jadwal semula, kredit atau dana sesi Anda terlindungi 100%.',
+              style: TextStyle(color: _purple, fontSize: 12)),
+        if (actionable) ...[
+          _RescheduleButton(
+            label: 'Konfirmasi Hadir di Jadwal Lama',
+            onPressed: () => _professionalAction(offer,
+                () => showProfessionalRescheduleConfirmation(context, offer)),
+          ),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            if (canOfferProfessionalReschedule(_session))
+              OutlinedButton.icon(
+                onPressed: _offerReplacement,
+                icon: const Icon(Icons.event_repeat, size: 16),
+                label: const Text('Tawarkan Ulang'),
+              ),
+            OutlinedButton.icon(
+              onPressed: () => _professionalAction(offer, () async => 'cancel'),
+              icon: const Icon(Icons.cancel_outlined, size: 16),
+              label: const Text('Berhalangan'),
+              style:
+                  OutlinedButton.styleFrom(foregroundColor: MalvaColors.danger),
+            ),
+          ]),
+        ],
+      ],
+    );
+  }
+
+  Widget _reschedulePackageInfo(BackendCarePackage package) {
+    final expires = package.expiresDateTime;
+    return _block(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          const Icon(Icons.auto_awesome_outlined, color: _purple),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Text('Paket Konsultasi (${package.totalSessions} Sesi)',
+                  style: const TextStyle(fontWeight: FontWeight.w800))),
+          _chip('Sisa ${package.remainingSessions} Sesi'),
+        ]),
+        if (expires != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Masa aktif hingga ${wibWeekdayDate(expires)} WIB'),
+          ),
+        const Divider(height: 22),
+        const Text(
+            'Seluruh durasi sesi pengganti harus berada dalam masa aktif paket. Sisa kredit hangus saat paket berakhir.'),
+      ],
+    ));
+  }
+
   Future<void> _refresh() async {
     if (!mounted || _refreshing || !_owns || _token.isEmpty || _api == null)
       return;
@@ -603,7 +975,9 @@ class _CareSessionDetailScreenState
   }
 
   String get _packageLabel {
-    if (_session.packageId == null) return 'Sekali sesi';
+    if (_session.packageId == null) return 'Sekali Sesi';
+    if (_session.hasPackageOrdinal)
+      return 'Sesi ${_session.packageSessionNumber} dari ${_session.packageTotalSessions}';
     final total = _package?.totalSessions;
     final sessions = _feed
         .where((s) =>
@@ -1088,6 +1462,10 @@ class _CareSessionDetailScreenState
     final showPatientNotes =
         !professional && (_completed || widget.patientNotesOnly);
     final title = showPatientNotes ? 'Catatan Sesi Konsultasi' : 'Detail Sesi';
+    final rescheduleNotice =
+        showPatientNotes ? null : _rescheduleNotice(professional);
+    final failedOffer =
+        _failedOfferLabel(_session.rescheduleOffer?.status ?? '');
     final subtitle = showPatientNotes
         ? 'Dokumentasi Sesi & Rencana Tindak Lanjut'
         : _completed
@@ -1097,7 +1475,9 @@ class _CareSessionDetailScreenState
             : _live
                 ? 'Sesi Konsultasi Aktif'
                 : _session.isScheduled
-                    ? 'Sesi Terjadwal'
+                    ? failedOffer == null
+                        ? 'Sesi Terjadwal'
+                        : 'Tawaran $failedOffer • ${professional && _session.rescheduleOffer?.followUpRequired == true ? 'Perlu Konfirmasi Kehadiran' : 'Kembali ke Jadwal Semula'}'
                     : 'Riwayat Konsultasi';
     final notesSaved = _session.summaryForPatient.trim().isNotEmpty;
     final notesDeadline = _session.notesDeadline;
@@ -1127,6 +1507,13 @@ class _CareSessionDetailScreenState
         sessionNoteId(context, _session.id),
       ] else if (!_completed)
         _identity(name, initials),
+      if (rescheduleNotice != null) rescheduleNotice,
+      if (!professional &&
+          rescheduleNotice != null &&
+          _package != null &&
+          const {'rejected', 'expired', 'slot_taken'}
+              .contains(_session.rescheduleOffer?.status))
+        _reschedulePackageInfo(_package!),
       if (!showPatientNotes && (!_completed || professional))
         _information(
             _completed
@@ -1330,18 +1717,30 @@ class _CareSessionDetailScreenState
             Icons.task_alt, _canFinish && !_finishing ? _finish : null,
             outline: true));
       }
-      if (widget.card.liveActionsOnly &&
-          (_session.scheduledDateTime?.isAfter(ServerClock.now()) ?? false)) {
-        if (widget.card.onReschedule != null) {
+      if (_session.scheduledDateTime?.isAfter(ServerClock.now()) == true) {
+        if (professional &&
+            canOfferProfessionalReschedule(_session) &&
+            _session.rescheduleOffer?.followUpRequired != true) {
+          actions.add(const SizedBox(height: 8));
+          actions.add(_cta('Reschedule', Icons.event_repeat, _offerReplacement,
+              outline: true));
+        }
+        if (!professional &&
+            widget.card.liveActionsOnly &&
+            widget.card.onReschedule != null &&
+            !_pendingReschedule(_session)) {
           actions.add(const SizedBox(height: 8));
           actions.add(_cta(
               'Reschedule', Icons.event_repeat, widget.card.onReschedule,
               outline: true));
         }
-        if (widget.card.onCancel != null) {
+        if ((professional &&
+                !_pendingReschedule(_session) &&
+                _session.rescheduleOffer?.followUpRequired != true) ||
+            (!professional && widget.card.onCancel != null)) {
           actions.add(const SizedBox(height: 8));
-          actions.add(_cta(
-              'Batalkan Sesi', Icons.cancel_outlined, widget.card.onCancel,
+          actions.add(_cta('Batalkan Sesi', Icons.cancel_outlined,
+              professional ? _cancelProfessionalSession : widget.card.onCancel,
               outline: true));
         }
       }

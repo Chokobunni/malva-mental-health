@@ -46,9 +46,13 @@ class _CancellationSheetState extends State<_CancellationSheet> {
     final session = widget.session;
     final package = session.packageId?.trim().isNotEmpty == true;
     final start = session.scheduledDateTime;
+    final refundReference = session.refundReferenceAt ?? start;
+    final protected = session.rescheduleOffer?.status == 'pending' &&
+        session.rescheduleOffer?.unavailableAtOriginal == true;
     final refundable = widget.professional ||
-        (start != null &&
-            start.difference(widget.now ?? ServerClock.now()) >=
+        protected ||
+        (refundReference != null &&
+            refundReference.difference(widget.now ?? ServerClock.now()) >=
                 const Duration(hours: 1));
     final person =
         widget.professional ? session.patientName : session.professionalName;
@@ -63,17 +67,22 @@ class _CancellationSheetState extends State<_CancellationSheet> {
         : (package
             ? 'Perhatian: Kredit Tidak Dapat Direfund'
             : 'Perhatian: Dana Tidak Dapat Direfund');
-    final message = refundable
-        ? (package
-            ? (widget.professional
-                ? 'Karena pembatalan dilakukan oleh profesional, 1 kredit sesi akan otomatis kembali ke akun pasien dan dapat dijadwalkan ulang.'
-                : 'Pembatalan dilakukan minimal 1 jam sebelum sesi. Sebanyak 1 kredit sesi akan otomatis dikembalikan ke akun Anda. Kurang dari 1 jam, sesi hangus.')
-            : (widget.professional
-                ? 'Karena pembatalan dilakukan oleh profesional, proses pengembalian seluruh biaya sesi ke metode pembayaran pasien akan dimulai otomatis jika didukung. Metode lain diproses manual oleh admin.'
-                : 'Pembatalan dilakukan minimal 1 jam sebelum sesi. Proses pengembalian seluruh biaya sesi ke metode pembayaran Anda akan dimulai otomatis jika didukung. Metode lain diproses manual oleh admin.'))
-        : (package
-            ? 'Pembatalan kurang dari 1 jam sebelum sesi. Sesi dianggap hangus dan 1 kredit sesi tidak dikembalikan.'
-            : 'Pembatalan kurang dari 1 jam sebelum sesi. Sesi dianggap hangus dan biaya sesi tidak dapat dikembalikan.');
+    final message = protected && !widget.professional
+        ? 'Profesional sudah menyatakan berhalangan. Pembatalan mengikuti perlindungan pembatalan profesional dengan pengembalian penuh sesuai jenis sesi.'
+        : refundable
+            ? (package
+                ? (widget.professional
+                    ? 'Karena pembatalan dilakukan oleh profesional, 1 kredit sesi akan otomatis kembali ke akun pasien dan dapat dijadwalkan ulang.'
+                    : 'Pembatalan dilakukan minimal 1 jam sebelum sesi. Sebanyak 1 kredit sesi akan otomatis dikembalikan ke akun Anda. Kurang dari 1 jam, sesi hangus.')
+                : (widget.professional
+                    ? 'Karena pembatalan dilakukan oleh profesional, proses pengembalian seluruh biaya sesi ke metode pembayaran pasien akan dimulai otomatis jika didukung. Metode lain diproses manual oleh admin.'
+                    : 'Pembatalan dilakukan minimal 1 jam sebelum sesi. Proses pengembalian seluruh biaya sesi ke metode pembayaran Anda akan dimulai otomatis jika didukung. Metode lain diproses manual oleh admin.'))
+            : (package
+                ? 'Pembatalan kurang dari 1 jam sebelum sesi. Sesi dianggap hangus dan 1 kredit sesi tidak dikembalikan.'
+                : 'Pembatalan kurang dari 1 jam sebelum sesi. Sesi dianggap hangus dan biaya sesi tidak dapat dikembalikan.');
+    final earlierReference = refundReference != null &&
+        start != null &&
+        refundReference.isBefore(start);
     final tone = refundable ? const Color(0xff087f65) : const Color(0xffbd3037);
     return SingleChildScrollView(
         child: Padding(
@@ -193,7 +202,12 @@ class _CancellationSheetState extends State<_CancellationSheet> {
                                     fontSize: 16,
                                     fontWeight: FontWeight.w800)),
                             const SizedBox(height: 8),
-                            Text(message,
+                            Text(
+                                earlierReference &&
+                                        !widget.professional &&
+                                        !protected
+                                    ? '$message Acuan pembatalan setelah reschedule adalah ${formatWibDateTime(refundReference)} WIB.'
+                                    : message,
                                 style: TextStyle(color: tone, height: 1.6))
                           ]))
                     ])),

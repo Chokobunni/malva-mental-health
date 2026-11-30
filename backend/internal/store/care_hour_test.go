@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"malva/backend/internal/clock"
 	"os"
 	"strconv"
@@ -120,7 +121,12 @@ func TestRescheduleSynchronizesBookingAndRejectsOverlap(t *testing.T) {
 		}
 		cleanupTestUsers(t, db, patient, prof)
 	})
-	start := clock.Now().Add(96 * time.Hour).Truncate(time.Minute)
+	day := clock.Now().AddDate(0, 0, 4)
+	start := time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, clock.Location())
+	target := start.AddDate(0, 0, 1)
+	if err := s.UpsertSchedules(ctx, prof, []ProfessionalSchedule{{DayOfWeek: int(target.Weekday()), StartTime: "09:00", EndTime: "15:00", SlotDurationMinutes: 60, IsActive: true}}); err != nil {
+		t.Fatal(err)
+	}
 	booking, err := s.CreateBooking(ctx, Booking{PatientID: patient, ProfessionalID: prof, ServiceType: "quick_consult", SessionType: "chat", BookingDate: start.Format("2006-01-02"), SlotTime: start.Format("15:04"), DurationMinutes: 60, Price: 100000})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +135,6 @@ func TestRescheduleSynchronizesBookingAndRejectsOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := start.Add(24 * time.Hour)
 	got, err := s.RescheduleCareSession(ctx, session.ID, target)
 	if err != nil {
 		t.Fatal(err)
@@ -149,8 +154,11 @@ func TestRescheduleSynchronizesBookingAndRejectsOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.RescheduleCareSession(ctx, session.ID, neighbor.ScheduledAt.Add(30*time.Minute)); err == nil {
-		t.Fatal("reschedule overlap accepted")
+	if _, err = s.RescheduleCareSession(ctx, session.ID, neighbor.ScheduledAt); !errors.Is(err, ErrCareRescheduleRule) || !strings.Contains(err.Error(), "Kuota") {
+		t.Fatalf("second patient move must exhaust the quota: %v", err)
+	}
+	if !got.OriginalScheduledAt.Equal(start) || got.PatientRescheduleRemaining != 0 {
+		t.Fatalf("initial schedule or quota lost: %+v", got)
 	}
 }
 
@@ -260,17 +268,24 @@ func TestConcurrentOverlappingReschedulesHaveOneWinner(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	patient := insertTestUser(t, db, ctx, "patient", "Concurrent reschedule", "concurrentp")
+	otherPatient := insertTestUser(t, db, ctx, "patient", "Concurrent second patient", "concurrentp2")
 	prof := insertTestUser(t, db, ctx, "professional", "Concurrent reschedule", "concurrentd")
 	t.Cleanup(func() {
-		if _, err := db.Exec(`DELETE FROM care_sessions WHERE patient_id=$1`, patient); err != nil {
+		if _, err := db.Exec(`DELETE FROM care_sessions WHERE patient_id IN ($1,$2)`, patient, otherPatient); err != nil {
 			t.Errorf("cleanup fixture: %v", err)
 		}
-		cleanupTestUsers(t, db, patient, prof)
+		cleanupTestUsers(t, db, patient, otherPatient, prof)
 	})
-	initial := clock.Now().Add(96 * time.Hour).Truncate(time.Minute)
+	day := clock.Now().AddDate(0, 0, 4)
+	initial := time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, clock.Location())
+	target := initial.AddDate(0, 0, 1)
+	if err := s.UpsertSchedules(ctx, prof, []ProfessionalSchedule{{DayOfWeek: int(target.Weekday()), StartTime: "09:00", EndTime: "15:00", SlotDurationMinutes: 60, IsActive: true}}); err != nil {
+		t.Fatal(err)
+	}
 	var sessions []CareSession
-	for _, offset := range []time.Duration{0, 3 * time.Hour} {
-		cs, err := s.CreateCareSession(ctx, CareSession{PatientID: patient, ProfessionalID: prof, SessionType: "chat", ScheduledAt: initial.Add(offset), DurationMinutes: 60})
+	for i, owner := range []string{patient, otherPatient} {
+		offset := time.Duration(i) * 3 * time.Hour
+		cs, err := s.CreateCareSession(ctx, CareSession{PatientID: owner, ProfessionalID: prof, SessionType: "chat", ScheduledAt: initial.Add(offset), DurationMinutes: 60})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,12 +293,12 @@ func TestConcurrentOverlappingReschedulesHaveOneWinner(t *testing.T) {
 	}
 	start := make(chan struct{})
 	results := make(chan error, 2)
-	for i, cs := range sessions {
-		go func(i int, cs CareSession) {
+	for _, cs := range sessions {
+		go func(cs CareSession) {
 			<-start
-			_, err := s.RescheduleCareSession(ctx, cs.ID, initial.Add(24*time.Hour+time.Duration(i)*30*time.Minute))
+			_, err := s.RescheduleCareSession(ctx, cs.ID, target)
 			results <- err
-		}(i, cs)
+		}(cs)
 	}
 	close(start)
 	successes := 0
@@ -291,12 +306,25 @@ func TestConcurrentOverlappingReschedulesHaveOneWinner(t *testing.T) {
 		err := <-results
 		if err == nil {
 			successes++
-		} else if !strings.Contains(err.Error(), "slot sudah terisi") {
+		} else if !errors.Is(err, ErrCareSlotTaken) {
 			t.Fatalf("unexpected conflict: %v", err)
 		}
 	}
 	if successes != 1 {
 		t.Fatalf("concurrent overlap winners=%d want1", successes)
+	}
+	for _, old := range sessions {
+		got, err := s.GetCareSession(ctx, old.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ScheduledAt.Equal(target) {
+			if got.PatientRescheduleRemaining != 0 {
+				t.Fatalf("winner quota = %d", got.PatientRescheduleRemaining)
+			}
+		} else if !got.ScheduledAt.Equal(old.ScheduledAt) || got.PatientRescheduleRemaining != 1 {
+			t.Fatalf("loser lost its old schedule or quota: %+v", got)
+		}
 	}
 }
 

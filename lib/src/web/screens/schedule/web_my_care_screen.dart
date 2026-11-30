@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../../../widgets/booking_slots_empty.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/providers.dart';
 import '../../../screens/chat_screen.dart';
+import '../../../screens/patient_reschedule_screen.dart';
 import '../../../services/malva_api_client.dart';
 import '../../../services/meeting_launcher.dart';
 import '../../../theme.dart';
@@ -163,35 +163,10 @@ class _WebMyCareScreenState extends ConsumerState<WebMyCareScreen> {
   }
 
   Future<void> _rescheduleSession(BackendCareSession session) async {
-    final picked = await showDialog<DateTime>(
-      context: context,
-      builder: (BuildContext dialogContext) => _WebRescheduleDialog(
-        professionalId: session.professionalId,
-        serviceCategory: session.packageId != null
-            ? 'package'
-            : session.sessionType == 'chat'
-                ? 'quick_chat'
-                : 'quick_video',
-      ),
-    );
-    if (picked == null || !mounted) return;
-    try {
-      final result = await ref.read(apiClientProvider).rescheduleCareSession(
-            accessToken: _token,
-            sessionId: session.id,
-            scheduledAt: wibApiDateTime(picked),
-          );
-      if (!mounted) return;
-      final warnings = result.warnings;
-      _showMessage(warnings.isEmpty
-          ? 'Jadwal dipindahkan.'
-          : 'Jadwal tersimpan, tetapi kalender profesional perlu diperbarui: '
-              '${warnings.join('; ')}');
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      _showMessage('Gagal memindahkan jadwal. ${friendlyErrorMessage(error)}');
-    }
+    final changed = session.hasPendingRescheduleOffer
+        ? await showPatientRescheduleOffer(context, ref, session)
+        : await showPatientReschedule(context, ref, session);
+    if (changed && mounted) await _load();
   }
 
   Future<void> _cancelPackage(BackendCarePackage carePackage) async {
@@ -508,14 +483,19 @@ class _WebSessionCard extends StatelessWidget {
               label: const Text('Chat')),
           if (session.isScheduled) ...[
             const SizedBox(height: 12),
+            if (session.hasPendingRescheduleOffer)
+              FilledButton.icon(
+                onPressed: onReschedule,
+                icon: const Icon(Icons.edit_calendar_outlined),
+                label: const Text('Tinjau Waktu Khusus'),
+              ),
             PatientSessionActions(
                 session: session,
                 onProfile: onProfile,
-                onReschedule: scheduled != null &&
-                        scheduled.difference(ServerClock.now()) >=
-                            const Duration(hours: 1)
-                    ? onReschedule
-                    : null,
+                onReschedule:
+                    scheduled != null && !session.hasPendingRescheduleOffer
+                        ? onReschedule
+                        : null,
                 onCancel:
                     scheduled != null && scheduled.isAfter(ServerClock.now())
                         ? onCancel
@@ -523,175 +503,6 @@ class _WebSessionCard extends StatelessWidget {
           ],
         ],
       ),
-    );
-  }
-}
-
-/// Dialog pindah jadwal: pilih tanggal (7 hari) + slot tersedia.
-class _WebRescheduleDialog extends ConsumerStatefulWidget {
-  const _WebRescheduleDialog(
-      {required this.professionalId, required this.serviceCategory});
-
-  final String professionalId;
-  final String serviceCategory;
-
-  @override
-  ConsumerState<_WebRescheduleDialog> createState() =>
-      _WebRescheduleDialogState();
-}
-
-class _WebRescheduleDialogState extends ConsumerState<_WebRescheduleDialog> {
-  final List<String> _days = webNextSevenDayKeys();
-  late String _date = _days.first;
-  List<BackendDoctorSlot> _slots = const <BackendDoctorSlot>[];
-  bool _loading = true;
-  String? _slot;
-
-  String get _token => ref.read(authStateProvider).session?.accessToken ?? '';
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_loadSlots());
-  }
-
-  Future<void> _loadSlots() async {
-    setState(() {
-      _loading = true;
-      _slot = null;
-    });
-    try {
-      final slots = await ref.read(apiClientProvider).getDoctorAvailableSlots(
-            accessToken: _token.isEmpty ? null : _token,
-            userId: widget.professionalId,
-            date: _date,
-            serviceCategory: widget.serviceCategory,
-          );
-      if (!mounted) return;
-      setState(() {
-        _slots = slots.where((BackendDoctorSlot s) => s.available).toList();
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _slots = const <BackendDoctorSlot>[];
-        _loading = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Pindahkan jadwal',
-          style: TextStyle(fontWeight: FontWeight.w800)),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _days.map((String day) {
-                final selected = day == _date;
-                return InkWell(
-                  key: Key('web-reschedule-date-$day'),
-                  borderRadius: BorderRadius.circular(9),
-                  onTap: () {
-                    setState(() => _date = day);
-                    unawaited(_loadSlots());
-                  },
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color:
-                          selected ? MalvaColors.seed : const Color(0xFFF7F3FA),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Text(
-                      webShortDateLabel(day),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? Colors.white : MalvaColors.ink,
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(growable: false),
-            ),
-            const SizedBox(height: 12),
-            if (_loading)
-              const Text('Memuat slot...',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF8B8194)))
-            else if (_slots.isEmpty)
-              const BookingSlotsEmpty()
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _slots.map((BackendDoctorSlot slot) {
-                  final selected = _slot == slot.time;
-                  return InkWell(
-                    key: Key('web-reschedule-slot-${slot.time}'),
-                    borderRadius: BorderRadius.circular(9),
-                    onTap: () => setState(() => _slot = slot.time),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? MalvaColors.seed
-                            : const Color(0xFFF7F3FA),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        slot.time.length >= 5
-                            ? slot.time.substring(0, 5)
-                            : slot.time,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: selected ? Colors.white : MalvaColors.ink,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(growable: false),
-              ),
-          ],
-        ),
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          key: const Key('web-reschedule-confirm'),
-          onPressed: _slot == null
-              ? null
-              : () {
-                  final parts = _slot!.split(':');
-                  final date = DateTime.tryParse(_date);
-                  if (date == null) return;
-                  Navigator.of(context).pop(
-                    DateTime(
-                      date.year,
-                      date.month,
-                      date.day,
-                      int.tryParse(parts.first) ?? 0,
-                      parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
-                    ),
-                  );
-                },
-          child: const Text('Pindahkan'),
-        ),
-      ],
     );
   }
 }

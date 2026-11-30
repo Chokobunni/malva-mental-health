@@ -23,6 +23,7 @@ import 'booking/booking_owner.dart';
 import 'chat_screen.dart';
 import 'pro_patient_detail_screen.dart';
 import 'professional_session_notes_screen.dart';
+import 'professional_reschedule_screen.dart';
 
 // ============================================================
 // PRO SCHEDULE — tab "Jadwal" dashboard profesional:
@@ -497,14 +498,6 @@ class _ProSessionCard extends ConsumerWidget {
             accessToken: accessToken,
             apiClient: apiClient,
             liveActionsOnly: true,
-            onReschedule: session.isBeforeJoinWindow
-                ? () => ProfessionalSessionActions(
-                      session: session,
-                      onChanged: onChanged,
-                      accessToken: accessToken,
-                      apiClient: apiClient,
-                    )._reschedule(context, ref)
-                : null,
             onCancel: session.isBeforeJoinWindow
                 ? () => ProfessionalSessionActions(
                       session: session,
@@ -615,8 +608,10 @@ class ProfessionalSessionActions extends ConsumerWidget {
                               textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                           icon: Icon(icon, size: 17),
                           label: Text(label, textAlign: TextAlign.center)));
+              final canOffer = canOfferProfessionalReschedule(session) &&
+                  session.rescheduleOffer?.followUpRequired != true;
               return Wrap(spacing: 8, runSpacing: 8, children: [
-                if (!session.isVideo && !liveLayout)
+                if (!session.isVideo && !liveLayout && canOffer)
                   action(Icons.event_repeat, 'Reschedule',
                       () => _reschedule(context, ref),
                       full: true),
@@ -626,7 +621,7 @@ class ProfessionalSessionActions extends ConsumerWidget {
                     _canCancel ? () => _cancel(context, ref) : null,
                     danger: true),
                 if (session.isVideo) ...[
-                  if (!liveLayout)
+                  if (!liveLayout && canOffer)
                     action(Icons.event_repeat, 'Reschedule',
                         () => _reschedule(context, ref)),
                   action(Icons.link, 'Link', () async {
@@ -678,86 +673,11 @@ class ProfessionalSessionActions extends ConsumerWidget {
   }
 
   Future<void> _reschedule(BuildContext context, WidgetRef ref) async {
-    var date = '';
-    var time = '';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Jadwalkan ulang sesi'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              onChanged: (value) => date = value,
-              decoration: const InputDecoration(
-                  labelText: 'Tanggal (YYYY-MM-DD)', hintText: '2026-10-20'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              onChanged: (value) => time = value,
-              decoration: const InputDecoration(
-                  labelText: 'Jam (HH:MM)', hintText: '10:00'),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Pilih slot dalam jam praktikmu. Jadwal baru boleh melewati kedaluwarsa paket.',
-              style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(ctx).colorScheme.onSurfaceVariant),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: compactFilledButtonStyle,
-            child: const Text('Pindahkan'),
-          ),
-        ],
-      ),
-    );
-    final scheduledAt = '${date.trim()}T${time.trim()}';
-    if (confirmed != true || !context.mounted) return;
-    final MalvaApiClient api = apiClient ?? ref.read(apiClientProvider);
+    final api = apiClient ?? ref.read(apiClientProvider);
     final token = accessToken ?? ref.read(currentSessionProvider)?.accessToken;
-    if (token == null || token.isEmpty) return;
-    try {
-      final result = await api.rescheduleCareSession(
-        accessToken: token,
-        sessionId: session.id,
-        scheduledAt: scheduledAt,
-      );
-      if (!context.mounted) return;
-      // Bila server mengirim peringatan non-fatal (mis. event Google Calendar
-      // gagal diperbarui), tampilkan HANYA pesan bahaya — jangan "berhasil"
-      // lebih dulu, karena itu bertentangan dan menyesatkan. Pesan peringatan
-      // server sudah menyebut jadwal tersimpan.
-      final messenger = ScaffoldMessenger.of(context);
-      if (result.warnings.isEmpty) {
-        messenger.showSnackBar(
-          const SnackBar(content: Text('Sesi berhasil dijadwalkan ulang.')),
-        );
-      } else {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(result.warnings.join(' ')),
-            backgroundColor: MalvaColors.danger,
-            duration: const Duration(seconds: 6),
-          ),
-        );
-      }
-      await onChanged();
-    } on Object catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(friendlyErrorMessage(e)),
-            backgroundColor: MalvaColors.danger),
-      );
+    if (await showProfessionalRescheduleForm(context, session,
+        apiClient: api, accessToken: token)) {
+      if (context.mounted) await onChanged();
     }
   }
 

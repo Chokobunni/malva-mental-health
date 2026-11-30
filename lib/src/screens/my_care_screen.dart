@@ -22,6 +22,7 @@ import '../widgets/professional_avatar.dart';
 import 'care_package_screen.dart';
 import 'chat_screen.dart';
 import 'notifications_screen.dart';
+import 'patient_reschedule_screen.dart';
 import 'settings_screens.dart';
 import 'schedule_package_sessions_screen.dart';
 import 'booking/consent_request_sheet.dart';
@@ -463,15 +464,11 @@ class _MyCareScreenState extends ConsumerState<MyCareScreen>
                       ),
                     )),
                 liveActionsOnly: true,
+                showUpcomingActions: true,
                 onCancel:
                     session.isScheduled ? () => _cancelSession(session) : null,
-                onReschedule: session.isScheduled &&
-                        (session.scheduledDateTime
-                                    ?.difference(ServerClock.now()) ??
-                                Duration.zero) >=
-                            const Duration(hours: 1)
-                    ? () => _reschedule(session)
-                    : null,
+                onReschedule:
+                    session.isScheduled ? () => _reschedule(session) : null,
               ),
               if (session.canJoinNow)
                 Padding(
@@ -962,58 +959,14 @@ Future<bool> reschedulePatientCareSession(
   required String token,
   required BackendCareSession session,
   DateTime? expiresAt,
-}) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  var stillCurrent = true;
-  final subscription = container.listen<String?>(
-    currentSessionProvider.select((value) => value?.accessToken),
-    (_, next) {
-      if (next != token) stillCurrent = false;
-    },
-  );
-  try {
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      builder: (_) => CareSessionSchedulerSheet(
-        apiClient: api,
-        accessToken: token,
-        professionalId: session.professionalId,
-        expiresAt: expiresAt,
-        initialType: session.sessionType,
-        serviceCategory: session.packageId != null
-            ? 'package'
-            : session.isVideo
-                ? 'quick_video'
-                : 'quick_chat',
-      ),
+}) =>
+    showPatientRescheduleWithApi(
+      context,
+      api: api,
+      token: token,
+      session: session,
+      packageExpiresAt: expiresAt,
     );
-    if (!context.mounted || !stillCurrent || selected == null) return false;
-    final updated = await api.rescheduleCareSession(
-      accessToken: token,
-      sessionId: session.id,
-      scheduledAt: selected.split('|').first,
-    );
-    if (!context.mounted || !stillCurrent) return false;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(
-      updated.warnings.isEmpty
-          ? 'Sesi berhasil dijadwalkan ulang.'
-          : updated.warnings.join(' '),
-    )));
-    return true;
-  } on Object catch (error) {
-    if (context.mounted && stillCurrent) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(friendlyErrorMessage(error))),
-      );
-    }
-    return false;
-  } finally {
-    subscription.close();
-  }
-}
 
 class _ProfessionalLinkCard extends StatelessWidget {
   const _ProfessionalLinkCard({

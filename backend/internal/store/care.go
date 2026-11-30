@@ -41,50 +41,61 @@ const (
 var locationWIB = clock.Location()
 
 type CarePackage struct {
-	ID               string    `json:"id"`
-	PatientID        string    `json:"patient_id"`
-	ProfessionalID   string    `json:"professional_id"`
-	BookingID        *string   `json:"booking_id,omitempty"`
-	PatientName      string    `json:"patient_name,omitempty"`
-	ProfessionalName string    `json:"professional_name,omitempty"`
-	TotalSessions    int       `json:"total_sessions"`
-	UsedSessions     int       `json:"used_sessions"`
-	Remaining        int       `json:"remaining_sessions"`
-	RefundValue      int64     `json:"refund_value"`
-	ValidityDays     int       `json:"validity_days"`
-	Price            int64     `json:"price"`
-	Status           string    `json:"status"`
-	StartsAt         time.Time `json:"starts_at"`
-	ExpiresAt        time.Time `json:"expires_at"`
-	CreatedAt        time.Time `json:"created_at"`
-	PhotoIntroURL    string    `json:"photo_intro_url,omitempty"`
+	ID                string    `json:"id"`
+	PatientID         string    `json:"patient_id"`
+	ProfessionalID    string    `json:"professional_id"`
+	BookingID         *string   `json:"booking_id,omitempty"`
+	PatientName       string    `json:"patient_name,omitempty"`
+	ProfessionalName  string    `json:"professional_name,omitempty"`
+	TotalSessions     int       `json:"total_sessions"`
+	UsedSessions      int       `json:"used_sessions"`
+	Remaining         int       `json:"remaining_sessions"`
+	ReservedSessions  int       `json:"reserved_sessions"`
+	ConsumedSessions  int       `json:"consumed_sessions"`
+	ForfeitedSessions int       `json:"forfeited_sessions"`
+	RefundValue       int64     `json:"refund_value"`
+	ValidityDays      int       `json:"validity_days"`
+	Price             int64     `json:"price"`
+	Status            string    `json:"status"`
+	StartsAt          time.Time `json:"starts_at"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	CreatedAt         time.Time `json:"created_at"`
+	PhotoIntroURL     string    `json:"photo_intro_url,omitempty"`
 }
 
 type CareSession struct {
-	ID                             string     `json:"id"`
-	PackageID                      *string    `json:"package_id,omitempty"`
-	BookingID                      *string    `json:"booking_id,omitempty"`
-	PatientID                      string     `json:"patient_id"`
-	ProfessionalID                 string     `json:"professional_id"`
-	PatientName                    string     `json:"patient_name,omitempty"`
-	ProfessionalName               string     `json:"professional_name,omitempty"`
-	SessionType                    string     `json:"session_type"`
-	ScheduledAt                    time.Time  `json:"scheduled_at"`
-	DurationMinutes                int        `json:"duration_minutes"`
-	Status                         string     `json:"status"`
-	MeetingURL                     string     `json:"meeting_url,omitempty"`
-	GoogleEventID                  string     `json:"google_event_id,omitempty"`
-	SummaryForPatient              string     `json:"summary_for_patient,omitempty"`
-	PrivateNote                    string     `json:"private_note,omitempty"`
-	CancelReason                   string     `json:"cancel_reason,omitempty"`
-	RescheduleCount                int        `json:"reschedule_count"`
-	AttendedMarkedAt               *time.Time `json:"attended_marked_at,omitempty"`
-	PatientAttendance              string     `json:"patient_attendance"`
-	ProfessionalAttendance         string     `json:"professional_attendance"`
-	PatientAttendanceMarkedAt      *time.Time `json:"patient_attendance_marked_at,omitempty"`
-	ProfessionalAttendanceMarkedAt *time.Time `json:"professional_attendance_marked_at,omitempty"`
-	CreatedAt                      time.Time  `json:"created_at"`
-	PhotoIntroURL                  string     `json:"photo_intro_url,omitempty"`
+	ID                             string               `json:"id"`
+	PackageID                      *string              `json:"package_id,omitempty"`
+	BookingID                      *string              `json:"booking_id,omitempty"`
+	PatientID                      string               `json:"patient_id"`
+	ProfessionalID                 string               `json:"professional_id"`
+	PatientName                    string               `json:"patient_name,omitempty"`
+	ProfessionalName               string               `json:"professional_name,omitempty"`
+	SessionType                    string               `json:"session_type"`
+	ScheduledAt                    time.Time            `json:"scheduled_at"`
+	DurationMinutes                int                  `json:"duration_minutes"`
+	Status                         string               `json:"status"`
+	MeetingURL                     string               `json:"meeting_url,omitempty"`
+	GoogleEventID                  string               `json:"google_event_id,omitempty"`
+	SummaryForPatient              string               `json:"summary_for_patient,omitempty"`
+	PrivateNote                    string               `json:"private_note,omitempty"`
+	CancelReason                   string               `json:"cancel_reason,omitempty"`
+	RescheduleCount                int                  `json:"reschedule_count"`
+	RefundReferenceAt              time.Time            `json:"refund_reference_at"`
+	OriginalScheduledAt            time.Time            `json:"original_scheduled_at"`
+	PatientRescheduleRemaining     int                  `json:"patient_reschedule_remaining"`
+	PackageSessionNumber           int                  `json:"package_session_number,omitempty"`
+	PackageTotalSessions           int                  `json:"package_total_sessions,omitempty"`
+	PackageStartsAt                *time.Time           `json:"package_starts_at,omitempty"`
+	PackageExpiresAt               *time.Time           `json:"package_expires_at,omitempty"`
+	RescheduleOffer                *CareRescheduleOffer `json:"reschedule_offer,omitempty"`
+	AttendedMarkedAt               *time.Time           `json:"attended_marked_at,omitempty"`
+	PatientAttendance              string               `json:"patient_attendance"`
+	ProfessionalAttendance         string               `json:"professional_attendance"`
+	PatientAttendanceMarkedAt      *time.Time           `json:"patient_attendance_marked_at,omitempty"`
+	ProfessionalAttendanceMarkedAt *time.Time           `json:"professional_attendance_marked_at,omitempty"`
+	CreatedAt                      time.Time            `json:"created_at"`
+	PhotoIntroURL                  string               `json:"photo_intro_url,omitempty"`
 	// AllowPendingMeet adalah penanda HANYA-untuk-pemanggil (tidak pernah
 	// disimpan/dibaca dari database): izinkan sesi video dibuat tanpa link
 	// Meet, dengan status "menunggu link". Lihat komentar invarian di
@@ -100,6 +111,7 @@ const carePackageColumns = `cp.id, cp.patient_id, cp.professional_id, cp.booking
 	cp.starts_at, cp.expires_at, cp.created_at,
 	` + `(SELECT COUNT(*) FROM care_sessions cs
 		WHERE cs.package_id = cp.id AND ` + careSessionUsesQuotaSQL + `),` +
+	`(SELECT COUNT(*) FROM care_sessions cs WHERE cs.package_id=cp.id AND cs.status='scheduled'),` +
 	`COALESCE(pat.display_name, ''), COALESCE(pro.display_name, ''),
 	COALESCE((SELECT pc.photo_intro_url FROM professional_credentials pc WHERE pc.user_id = cp.professional_id), '')`
 
@@ -111,7 +123,7 @@ func scanCarePackage(row interface {
 	err := row.Scan(&p.ID, &p.PatientID, &p.ProfessionalID, &bookingID,
 		&p.TotalSessions, &p.ValidityDays, &p.Price, &p.Status,
 		&p.StartsAt, &p.ExpiresAt, &p.CreatedAt,
-		&p.UsedSessions, &p.PatientName, &p.ProfessionalName, &p.PhotoIntroURL)
+		&p.UsedSessions, &p.ReservedSessions, &p.PatientName, &p.ProfessionalName, &p.PhotoIntroURL)
 	if err != nil {
 		return CarePackage{}, err
 	}
@@ -123,6 +135,11 @@ func scanCarePackage(row interface {
 	}
 	p.Remaining = p.TotalSessions - p.UsedSessions
 	if p.Remaining < 0 {
+		p.Remaining = 0
+	}
+	p.ConsumedSessions = max(0, p.UsedSessions-p.ReservedSessions)
+	if p.Status == "expired" {
+		p.ForfeitedSessions = p.Remaining
 		p.Remaining = 0
 	}
 	if p.TotalSessions > 0 {
@@ -331,19 +348,8 @@ func (s *Store) CancelPendingCarePackage(ctx context.Context, packageID, patient
 	return tx.Commit()
 }
 
-// mergePackageTotals menjumlahkan total sesi dan harga ketika dua paket pasien
-// dengan profesional yang sama digabung. Dipisah agar bisa diuji tanpa DB.
-func mergePackageTotals(oldTotal, newTotal int, oldPrice, newPrice int64) (int, int64) {
-	return oldTotal + newTotal, oldPrice + newPrice
-}
-
-// ActivatePendingPackage mengaktifkan paket pending terbaru milik pasangan
-// dan mengikatnya ke booking yang baru dibayar. Bila pasien sudah punya paket
-// aktif (belum kedaluwarsa) dengan profesional yang sama, paket pending
-// DIGABUNG ke paket aktif tersebut: sesi, harga, dan masa berlaku
-// ditambahkan. Sesi lama tetap menunjuk paket target.
-// Double-activation dijaga via advisory lock + SELECT FOR UPDATE. Nilai
-// kembalian bool = true bila terjadi penggabungan.
+// ActivatePendingPackage activates each purchase with its own six-week clock.
+// Historical merged purchases remain readable on payment retries.
 func (s *Store) ActivatePendingPackage(ctx context.Context, patientID, professionalID, bookingID string) (CarePackage, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -392,14 +398,12 @@ func (s *Store) ActivatePendingPackage(ctx context.Context, patientID, professio
 		}
 	}
 	var pendingID string
-	var pendingTotal int
 	var pendingPrice int64
-	var pendingValidity int
-	err = tx.QueryRowContext(ctx, `SELECT id, total_sessions, price, validity_days FROM care_packages
+	err = tx.QueryRowContext(ctx, `SELECT id, price FROM care_packages
 		WHERE patient_id = $1 AND professional_id = $2 AND status = 'pending_payment'
 		AND (booking_id=$3 OR (booking_id IS NULL AND $4=''))
 		ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, patientID, professionalID, bookingID, linkedID).
-		Scan(&pendingID, &pendingTotal, &pendingPrice, &pendingValidity)
+		Scan(&pendingID, &pendingPrice)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CarePackage{}, false, errors.New("tidak ada paket pending untuk pasangan ini (mungkin sudah aktif/kedaluwarsa)")
 	}
@@ -410,50 +414,10 @@ func (s *Store) ActivatePendingPackage(ctx context.Context, patientID, professio
 		return CarePackage{}, false, ErrPurchaseConflict
 	}
 
-	// Paket aktif lain (belum kedaluwarsa) untuk pasangan yang sama -> target gabung.
-	var activeID string
-	var activeTotal int
-	var activePrice int64
-	err = tx.QueryRowContext(ctx, `SELECT id, total_sessions, price FROM care_packages
-		WHERE patient_id = $1 AND professional_id = $2
-		  AND status = 'active' AND expires_at > $3 AND id <> $4
-		ORDER BY created_at ASC LIMIT 1 FOR UPDATE`,
-		patientID, professionalID, now, pendingID).
-		Scan(&activeID, &activeTotal, &activePrice)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return CarePackage{}, false, err
-	}
-	merged := err == nil
-
-	if merged {
-		newTotal, newPrice := mergePackageTotals(activeTotal, pendingTotal, activePrice, pendingPrice)
-		if _, err := tx.ExecContext(ctx, `UPDATE care_packages
-			SET total_sessions = $1, price = $2, validity_days = validity_days + $3,
-			    expires_at = expires_at + make_interval(days => $3), updated_at = now()
-			WHERE id = $4`, newTotal, newPrice, pendingValidity, activeID); err != nil {
-			return CarePackage{}, false, err
-		}
-		// Paket pending ditandai merged; booking_id tetap disimpan agar jejak
-		// pembayaran terbaru tidak hilang.
-		if _, err := tx.ExecContext(ctx, `UPDATE care_packages
-			SET status = 'merged', merged_into = $1, merged_at = $2, booking_id = $3, updated_at = now()
-			WHERE id = $4`, activeID, now, bookingID, pendingID); err != nil {
-			return CarePackage{}, false, err
-		}
-		if err := tx.Commit(); err != nil {
-			return CarePackage{}, false, err
-		}
-		pkg, err := s.GetCarePackage(ctx, activeID)
-		if err != nil {
-			return CarePackage{}, false, err
-		}
-		return pkg, true, nil
-	}
-
-	// Tidak ada paket aktif: perilaku lama, paket pending menjadi aktif.
 	if _, err := tx.ExecContext(ctx, `UPDATE care_packages
-		SET status = 'active', booking_id = $1, starts_at=$3::timestamptz, expires_at=$3::timestamptz + make_interval(days => validity_days), updated_at = now()
-		WHERE id = $2`, bookingID, pendingID, now); err != nil {
+		SET status = 'active', booking_id = $1, starts_at=$3::timestamptz, validity_days=$4,
+		    expires_at=$3::timestamptz + make_interval(days => $4), updated_at = now()
+		WHERE id = $2`, bookingID, pendingID, now, CarePackageValidityDays); err != nil {
 		return CarePackage{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -495,13 +459,30 @@ const careSessionColumns = `cs.id, cs.package_id, cs.booking_id, cs.patient_id, 
 	cs.patient_attendance, cs.professional_attendance,
 	cs.patient_attendance_marked_at, cs.professional_attendance_marked_at,
 	COALESCE(pat.display_name, ''), COALESCE(pro.display_name, ''),
-	COALESCE((SELECT pc.photo_intro_url FROM professional_credentials pc WHERE pc.user_id = cs.professional_id), '')`
+	COALESCE((SELECT pc.photo_intro_url FROM professional_credentials pc WHERE pc.user_id = cs.professional_id), ''),
+    LEAST(cs.scheduled_at,cs.patient_reschedule_previous_at),
+    COALESCE(cs.original_scheduled_at, cs.scheduled_at),
+
+    COALESCE((SELECT total_sessions FROM care_packages WHERE id=cs.package_id),0),
+    CASE WHEN cs.package_id IS NULL THEN 0 ELSE (SELECT count(*) FROM care_sessions previous
+      WHERE previous.package_id=cs.package_id AND (previous.created_at,previous.id) <= (cs.created_at,cs.id)
+        AND (previous.id=cs.id OR previous.status IN ('scheduled','completed','no_show')
+          OR EXISTS(SELECT 1 FROM care_refunds r WHERE r.session_id=previous.id AND r.idempotency_key=` + "'" + forfeitedCreditPrefix + "'" + ` || previous.id::text))) END,
+    (SELECT starts_at FROM care_packages WHERE id=cs.package_id),
+    (SELECT expires_at FROM care_packages WHERE id=cs.package_id),
+    (SELECT jsonb_build_object('id',o.id,'status',o.status,
+        'original_scheduled_at',o.original_scheduled_at,'proposed_scheduled_at',o.proposed_scheduled_at,
+        'expires_at',o.expires_at,'note',o.note,'follow_up_required',o.follow_up_required,
+        'expiry_reason',o.expiry_reason,'unavailable_at_original',o.unavailable_at_original)
+      FROM care_reschedule_offers o WHERE o.session_id=cs.id
+      ORDER BY o.created_at DESC,o.id DESC LIMIT 1)`
 
 func scanCareSession(row interface {
 	Scan(dest ...any) error
 }) (CareSession, error) {
 	var cs CareSession
 	var packageID, bookingID sql.NullString
+	var offer []byte
 	err := row.Scan(&cs.ID, &packageID, &bookingID, &cs.PatientID, &cs.ProfessionalID,
 		&cs.SessionType, &cs.ScheduledAt, &cs.DurationMinutes, &cs.Status,
 		&cs.MeetingURL, &cs.GoogleEventID,
@@ -509,9 +490,18 @@ func scanCareSession(row interface {
 		&cs.RescheduleCount, &cs.AttendedMarkedAt, &cs.CreatedAt,
 		&cs.PatientAttendance, &cs.ProfessionalAttendance,
 		&cs.PatientAttendanceMarkedAt, &cs.ProfessionalAttendanceMarkedAt,
-		&cs.PatientName, &cs.ProfessionalName, &cs.PhotoIntroURL)
+		&cs.PatientName, &cs.ProfessionalName, &cs.PhotoIntroURL,
+		&cs.RefundReferenceAt, &cs.OriginalScheduledAt, &cs.PackageTotalSessions, &cs.PackageSessionNumber, &cs.PackageStartsAt, &cs.PackageExpiresAt, &offer)
 	if err != nil {
 		return CareSession{}, err
+	}
+	if cs.RescheduleCount == 0 {
+		cs.PatientRescheduleRemaining = 1
+	}
+	if len(offer) > 0 {
+		if err := json.Unmarshal(offer, &cs.RescheduleOffer); err != nil {
+			return CareSession{}, err
+		}
 	}
 	if packageID.Valid {
 		cs.PackageID = &packageID.String
@@ -609,7 +599,7 @@ func (s *Store) CreateCareSession(ctx context.Context, cs CareSession) (CareSess
 		if pkg.Status != "active" {
 			return CareSession{}, ErrCarePackageInactive
 		}
-		if !start.Before(pkg.ExpiresAt) {
+		if start.Add(time.Duration(cs.DurationMinutes) * time.Minute).After(pkg.ExpiresAt) {
 			return CareSession{}, ErrCarePackageExpired
 		}
 		if pkg.UsedSessions >= pkg.TotalSessions {
@@ -629,8 +619,8 @@ func (s *Store) CreateCareSession(ctx context.Context, cs CareSession) (CareSess
 	}
 	const ins = `INSERT INTO care_sessions
 		(package_id, booking_id, patient_id, professional_id, session_type, scheduled_at,
-		 duration_minutes, status, meeting_url, google_event_id, summary_for_patient, private_note)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		 duration_minutes, status, meeting_url, google_event_id, summary_for_patient, private_note, original_scheduled_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $6)
 		RETURNING id, created_at`
 	err = tx.QueryRowContext(ctx, ins, packageID, bookingID, cs.PatientID, cs.ProfessionalID,
 		cs.SessionType, start, cs.DurationMinutes, status,
@@ -645,6 +635,9 @@ func (s *Store) CreateCareSession(ctx context.Context, cs CareSession) (CareSess
 	}
 	cs.Status = status
 	cs.ScheduledAt = start
+	cs.OriginalScheduledAt = start
+	cs.RefundReferenceAt = start
+	cs.PatientRescheduleRemaining = 1
 	if cs.CheckoutSlotID != "" {
 		if _, err := tx.ExecContext(ctx, `UPDATE package_checkout_slots SET session_id=$2,resolved_at=$3 WHERE id=$1`,
 			cs.CheckoutSlotID, cs.ID, clock.Now()); err != nil {
@@ -825,6 +818,14 @@ func (s *Store) UpdateCareSessionStatus(ctx context.Context, sessionID, status, 
 		return CareSession{}, ErrCareSessionTerminal
 	}
 	if status == "finalize" || status == "completed" || status == "no_show" {
+		var protected bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM care_reschedule_offers
+            WHERE session_id=$1 AND status='pending' AND unavailable_at_original)`, sessionID).Scan(&protected); err != nil {
+			return CareSession{}, err
+		}
+		if protected {
+			return CareSession{}, ErrCareRescheduleRule
+		}
 		now := clock.Now()
 		if now.Before(start.Add(time.Duration(duration) * time.Minute)) {
 			if status != "completed" {
@@ -1058,81 +1059,6 @@ func (s *Store) MarkCareSessionAttendance(ctx context.Context, sessionID, role, 
 }
 
 // RescheduleCareSession memindahkan sesi ke jadwal baru (tetap 1 sesi paket).
-func (s *Store) RescheduleCareSession(ctx context.Context, sessionID string, newTime time.Time) (CareSession, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return CareSession{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var current CareSession
-	var packageID sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT id, package_id, patient_id, professional_id, session_type,
-		scheduled_at, duration_minutes, status, reschedule_count
-		FROM care_sessions WHERE id = $1 FOR UPDATE`, sessionID).
-		Scan(&current.ID, &packageID, &current.PatientID, &current.ProfessionalID, &current.SessionType,
-			&current.ScheduledAt, &current.DurationMinutes, &current.Status, &current.RescheduleCount)
-	if errors.Is(err, sql.ErrNoRows) {
-		return CareSession{}, errors.New("care session not found")
-	}
-	if err != nil {
-		return CareSession{}, err
-	}
-	if current.Status != "scheduled" {
-		return CareSession{}, errors.New("hanya sesi terjadwal yang bisa di-reschedule")
-	}
-	if newTime.Before(clock.Now().Add(-time.Minute)) {
-		return CareSession{}, errors.New("jadwal baru harus di masa depan")
-	}
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "care_slot:"+current.ProfessionalID); err != nil {
-		return CareSession{}, err
-	}
-	var clash int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM care_sessions
-		WHERE professional_id = $1 AND scheduled_at < $2::timestamptz + make_interval(mins => $4) AND id <> $3
-		  AND scheduled_at + make_interval(mins => duration_minutes) > $2
-		  AND status IN ('scheduled','pending_payment')`,
-		current.ProfessionalID, newTime, sessionID, max(60, current.DurationMinutes)).Scan(&clash); err != nil {
-		return CareSession{}, err
-	}
-	if clash > 0 {
-		return CareSession{}, errors.New("slot sudah terisi, pilih jam lain")
-	}
-	if packageID.Valid {
-		// Guard keberadaan paket: reschedule tidak boleh menempel pada paket
-		// yang sudah tidak ada. Status & expires_at sengaja TIDAK dibaca —
-		// reschedule oleh profesional karena kesalahan profesional boleh
-		// melewati tanggal kedaluwarsa, sedangkan reschedule pasien tidak
-		// melewati fungsi ini (keputusan otorisasi ada di handler).
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT true FROM care_packages WHERE id = $1`, packageID.String).
-			Scan(&exists); err != nil {
-			return CareSession{}, err
-		}
-	}
-	// reminder_sent_at direset: sesi yang sudah pernah dikirimi pengingat di
-	// jadwal lama wajib diingatkan lagi pada jadwal baru. Tanpa reset, sweeper
-	// pengingat menganggapnya sudah terkirim dan pasien tidak diingatkan.
-	if _, err := tx.ExecContext(ctx, `UPDATE care_sessions
-		SET scheduled_at = $1, duration_minutes=GREATEST(duration_minutes,60), status = 'scheduled', reschedule_count = reschedule_count + 1,
-		    reminder_sent_at = NULL, attended_marked_at=NULL,
-		    patient_attendance='',professional_attendance='',
-		    patient_attendance_marked_at=NULL,professional_attendance_marked_at=NULL,updated_at = now()
-		WHERE id = $2`, newTime, sessionID); err != nil {
-		return CareSession{}, err
-	}
-	// Booking and session are two views of the same appointment.
-	if _, err := tx.ExecContext(ctx, `UPDATE bookings b SET booking_date=$1::date, slot_time=$2::time,
-		duration_minutes=GREATEST(cs.duration_minutes,60)
-		FROM care_sessions cs WHERE cs.id=$3 AND b.id=cs.booking_id`,
-		newTime.In(clock.Location()).Format("2006-01-02"), newTime.In(clock.Location()).Format("15:04:05"), sessionID); err != nil {
-		return CareSession{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return CareSession{}, err
-	}
-	return s.GetCareSession(ctx, sessionID)
-}
-
 // UpdateCareSessionMeeting menyimpan link Meet + ID event Google Calendar
 // untuk satu sesi. Dipakai saat link dibuat/di-generate ulang.
 func (s *Store) UpdateCareSessionMeeting(ctx context.Context, sessionID, meetingURL, googleEventID string) (CareSession, error) {
@@ -1866,7 +1792,9 @@ func (s *Store) careTablesReady(ctx context.Context) bool {
 // ownerFilter is a static SQL fragment supplied by the session feed.
 func (s *Store) finalizeEndedCareSessions(ctx context.Context, ownerFilter string, args ...any) (int64, error) {
 	query := `SELECT id FROM care_sessions WHERE status='scheduled'
-		AND scheduled_at + make_interval(mins => duration_minutes) <= $1` + ownerFilter + `
+		AND scheduled_at + make_interval(mins => duration_minutes) <= $1
+        AND NOT EXISTS (SELECT 1 FROM care_reschedule_offers
+            WHERE session_id=care_sessions.id AND status='pending' AND unavailable_at_original)` + ownerFilter + `
 		ORDER BY scheduled_at ASC`
 	if ownerFilter == "" {
 		query += " LIMIT 200"
@@ -1893,7 +1821,7 @@ func (s *Store) finalizeEndedCareSessions(ctx context.Context, ownerFilter strin
 	var done int64
 	for _, id := range ids {
 		if _, err := s.UpdateCareSessionStatus(ctx, id, "finalize", "", ""); err != nil {
-			if errors.Is(err, ErrCareSessionTerminal) || errors.Is(err, errCareSessionNotEnded) || errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, ErrCareSessionTerminal) || errors.Is(err, errCareSessionNotEnded) || errors.Is(err, ErrCareRescheduleRule) || errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
 			return done, err
@@ -1914,14 +1842,6 @@ func (s *Store) SweepCareState(ctx context.Context) (expiredPackages int64, expi
 		return
 	}
 	completedSessions = autoCompleted
-	if res, e := s.db.ExecContext(ctx, `UPDATE care_packages
-		SET status = 'expired', updated_at = now()
-		WHERE status = 'active' AND expires_at <= now()`); e == nil {
-		expiredPackages, _ = res.RowsAffected()
-	} else {
-		err = e
-		return
-	}
 	if res, e := s.db.ExecContext(ctx, `UPDATE care_sessions
 		SET status = 'expired_unpaid', updated_at = now()
 		WHERE status = 'pending_payment' AND created_at <= now() - interval '30 minutes'`); e == nil {
@@ -1938,6 +1858,17 @@ func (s *Store) SweepCareState(ctx context.Context) (expiredPackages int64, expi
 		        WHERE cs.package_id = cp.id AND `+careSessionUsesQuotaSQL+`) >= cp.total_sessions
 		  AND NOT EXISTS (SELECT 1 FROM care_sessions cs2
 		        WHERE cs2.package_id = cp.id AND cs2.status = 'scheduled')`)
+	if err != nil {
+		return
+	}
+	if res, e := s.db.ExecContext(ctx, `UPDATE care_packages
+		SET status = 'expired', updated_at = now()
+		WHERE status = 'active' AND expires_at <= now()`); e == nil {
+		expiredPackages, _ = res.RowsAffected()
+	} else {
+		err = e
+		return
+	}
 	return
 }
 
