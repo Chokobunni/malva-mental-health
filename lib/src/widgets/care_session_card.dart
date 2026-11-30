@@ -646,11 +646,32 @@ class _CareSessionDetailScreenState
       widget.card.onNotes!();
       return;
     }
+    var session = _session;
+    final api = _api;
+    if (api != null && _token.isNotEmpty) {
+      try {
+        final sessions = await api.listCareSessions(
+            accessToken: _token, sessionId: _session.id);
+        if (!mounted || !_owns) return;
+        session =
+            sessions.where((item) => item.id == _session.id).firstOrNull ??
+                session;
+        if (session.id == _session.id &&
+            session.summaryForPatient != _session.summaryForPatient) {
+          setState(() {
+            _session = session;
+            _revision++;
+          });
+        }
+      } on Object {
+        // The existing authorized snapshot remains editable if refresh fails.
+      }
+    }
     final updated = await Navigator.push<BackendCareSession>(
         context,
         MaterialPageRoute(
             builder: (_) => ProfessionalSessionNotesScreen(
-                session: _session,
+                session: session,
                 accessToken: _token,
                 apiClient: _api,
                 packageLabel: _packageLabel)));
