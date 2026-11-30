@@ -33,8 +33,8 @@ type scheduleSessionRequest struct {
 }
 
 type rescheduleSessionRequest struct {
-	ScheduledAt string `json:"scheduled_at"`
-	ByPatient   bool   `json:"-"`
+	ScheduledAt         string `json:"scheduled_at"`
+	ExpectedScheduledAt string `json:"expected_scheduled_at"`
 }
 
 type updateSessionRequest struct {
@@ -597,7 +597,8 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 		return
 	case (isProf && status == "cancelled_by_professional") || (isPatient && status == "cancelled_by_patient"):
 		reason := strings.TrimSpace(req.CancelReason)
-		updated, refund, message, err := s.store.CancelCareSession(r.Context(), sessionID, claims.Role, claims.Subject, reason)
+		var offerMessage store.ChatMessage
+		updated, refund, message, err := s.store.CancelCareSession(r.Context(), sessionID, claims.Role, claims.Subject, reason, &offerMessage)
 		if err != nil {
 			if errors.Is(err, store.ErrCareSessionTerminal) || errors.Is(err, store.ErrCareCancellationEnded) {
 				writeUserError(w, http.StatusBadRequest, err.Error())
@@ -607,15 +608,23 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 			}
 			return
 		}
+		if offerMessage.ID != "" {
+			recipientID := cs.PatientID
+			if offerMessage.SenderID == cs.PatientID {
+				recipientID = cs.ProfessionalID
+			}
+			s.publishChatMessage(offerMessage, recipientID)
+		}
 		if message != nil {
+			professionalCancellation := updated.Status == "cancelled_by_professional"
 			recipientID := cs.ProfessionalID
-			if isProf {
+			if professionalCancellation {
 				recipientID = cs.PatientID
 			}
 			s.publishChatMessage(*message, recipientID)
 			s.cancelMeetEventBestEffort(r.Context(), s.calendar, cs.ProfessionalID, cs.GoogleEventID)
 			meta := map[string]string{"session_id": sessionID}
-			if isProf {
+			if professionalCancellation {
 				body := "Profesional membatalkan sesi terjadwal."
 				switch refund.Kind {
 				case "credit":
@@ -624,6 +633,9 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 					body += " Pengembalian dana penuh sedang diproses."
 				}
 				s.notifyPatient(r, cs.PatientID, "session_cancelled_professional", "Sesi dibatalkan profesional", body, meta)
+				if isPatient {
+					s.notifyPatient(r, cs.ProfessionalID, "session_reschedule_offer_updated", "Sesi dibatalkan", "Sesi dibatalkan karena profesional berhalangan pada jadwal semula.", meta)
+				}
 			} else {
 				meta["patient_id"] = cs.PatientID
 				s.notifyPatient(r, cs.ProfessionalID, "session_cancelled_patient",
@@ -643,126 +655,6 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 		writeError(w, http.StatusBadRequest, errors.New("status tidak didukung untuk peran ini"))
 		return
 	}
-}
-
-// rescheduleCareSession: pasien >=1 jam sebelum; profesional kapan saja sebelum mulai.
-func (s *Server) rescheduleCareSession(w http.ResponseWriter, r *http.Request, claims auth.Claims) {
-	sessionID := r.PathValue("session_id")
-	cs, err := s.store.GetCareSession(r.Context(), sessionID)
-	if err != nil {
-		writeError(w, http.StatusNotFound, errors.New("sesi tidak ditemukan"))
-		return
-	}
-	isPatient := claims.Role == "patient" && claims.Subject == cs.PatientID
-	isProf := claims.Role == "professional" && claims.Subject == cs.ProfessionalID
-	if !isPatient && !isProf {
-		writeUserError(w, http.StatusForbidden, "Anda tidak berhak atas sesi ini.")
-		return
-	}
-	var req rescheduleSessionRequest
-	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	at, err := parseWIBDateTime(req.ScheduledAt)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, errors.New("scheduled_at tidak valid (contoh: 2026-10-20T10:00)"))
-		return
-	}
-	now := clock.Now()
-	if isPatient && cs.ScheduledAt.Sub(now) < time.Hour {
-		writeError(w, http.StatusBadRequest, errors.New("reschedule pasien minimal 1 jam sebelum sesi"))
-		return
-	}
-	if isProf && !now.Before(cs.ScheduledAt) {
-		writeError(w, http.StatusBadRequest, errors.New("sesi sudah lewat, tidak bisa di-reschedule"))
-		return
-	}
-	// Reschedule pasien tidak boleh melewati kedaluwarsa paket.
-	if isPatient && cs.PackageID != nil && *cs.PackageID != "" {
-		pkg, perr := s.store.GetCarePackage(r.Context(), *cs.PackageID)
-		if perr == nil && !at.Before(pkg.ExpiresAt) {
-			writeError(w, http.StatusBadRequest, errors.New("jadwal baru melewati masa berlaku paket"))
-			return
-		}
-	}
-	// Validasi slot tujuan: jam praktik, hari libur, dan ketersediaan berlaku
-	// untuk kedua peran (dulu tidak dicek sama sekali, padahal dialog
-	// reschedule profesional sendiri meminta "pilih slot dalam jam praktikmu").
-	// Lead time dua jam untuk jadwal BARU hanya diterapkan ke pasien.
-	if isProf {
-		if verr := s.validateSlotFor(r.Context(), cs.ProfessionalID, sessionServiceCategory(cs), at, max(60, cs.DurationMinutes), false, sessionID); verr != nil {
-			writeError(w, http.StatusBadRequest, verr)
-			return
-		}
-	} else if verr := s.validateSlotFor(r.Context(), cs.ProfessionalID, sessionServiceCategory(cs), at, max(60, cs.DurationMinutes), true, sessionID); verr != nil {
-		writeError(w, http.StatusBadRequest, verr)
-		return
-	}
-	// Sesi video yang belum punya link (data lama, link penyedia lain, atau
-	// sesi yang lahir "menunggu link") dibuatkan ruang pertemuan di jam BARU —
-	// bukan jam lama — agar kalender profesional tidak sempat menampilkan slot
-	// yang salah.
-	//
-	// Best-effort: kegagalan Google TIDAK menggagalkan pemindahan jadwal.
-	// Pasien tidak boleh terblokir oleh kondisi akun Google profesional; link
-	// dibuat menyusul (sweeper pengingat atau manual oleh profesional).
-	// Kegagalan tetap TERLIHAT lewat warning di respons + notifikasi.
-	updated, err := s.store.RescheduleCareSession(r.Context(), sessionID, at)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	cs = updated
-	var warnings []string
-	if cs.SessionType == "video" && !isGoogleMeetURL(cs.MeetingURL) {
-		if linked, cerr := s.createMeetLinkAt(r.Context(), cs, at); cerr != nil {
-			if s.logger != nil {
-				s.logger.Warn("gagal menyiapkan link Meet saat reschedule; jadwal tetap dipindahkan",
-					"error", cerr, "session", sessionID)
-			}
-			warnings = append(warnings, meetPendingWarning)
-			s.notifyUser(r.Context(), cs.ProfessionalID, "session_meet_missing",
-				"Buat link Google Meet untuk sesi ini",
-				"Jadwal sesi sudah dipindahkan, tetapi link Meet belum bisa dibuat. Buka detail sesi lalu tekan \"Buat link Meet\".",
-				map[string]string{"session_id": sessionID})
-		} else {
-			updated = linked
-			cs = linked
-		}
-	}
-	// Best-effort: perbarui event Google Calendar bila ada. Jadwal sudah
-	// tersimpan di DB, jadi kegagalan Google TIDAK menggagalkan reschedule —
-	// tetapi kegagalan itu harus TERLIHAT: warning di respons sukses + notifikasi
-	// ke profesional (dulu hanya dicatat ke log sehingga senyap bagi pengguna).
-	warnings = append(warnings, s.updateMeetEventOnReschedule(r.Context(), s.calendar,
-		cs.ProfessionalID, cs.GoogleEventID, at, cs.DurationMinutes)...)
-	if len(warnings) > 0 {
-		s.notifyUser(r.Context(), cs.ProfessionalID, "session_meet_update_failed",
-			"Event Google Calendar gagal diperbarui",
-			"Jadwal sesi sudah dipindahkan, tetapi event di Google Calendar gagal diperbarui. Tautkan ulang akun Google atau periksa kalender.",
-			map[string]string{"session_id": sessionID})
-	}
-	other := cs.PatientID
-	title := "Sesi di-reschedule profesional"
-	if isPatient {
-		other = cs.ProfessionalID
-		title = "Sesi di-reschedule pasien"
-	}
-	reschedBody := "Sesi dipindahkan ke " + at.In(wibLoc).Format("02 Jan 2006 15:04") + "."
-	reschedPayload := map[string]string{"session_id": sessionID}
-	if strings.TrimSpace(updated.MeetingURL) != "" {
-		reschedBody += " Link video call: " + updated.MeetingURL
-		reschedPayload["meeting_url"] = updated.MeetingURL
-	}
-	s.notifyPatient(r, other, "session_rescheduled", title,
-		reschedBody, reschedPayload)
-	resp := map[string]any{"session": careSessionForRole(updated, claims.Role)}
-	if len(warnings) > 0 {
-		// Sinyal eksplisit ke klien: jadwal tersimpan, sinkronisasi Google gagal.
-		resp["warnings"] = warnings
-	}
-	writeJSON(w, http.StatusOK, resp)
 }
 
 // chatPermission: boleh kirim teks? boleh share? sesi berikutnya kapan?

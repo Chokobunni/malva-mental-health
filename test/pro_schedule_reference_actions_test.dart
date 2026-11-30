@@ -9,6 +9,8 @@ import 'package:http/testing.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/screens/pro_schedule_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
+import 'package:malva_mental_health/src/services/server_clock.dart';
+import 'package:malva_mental_health/src/time/wib.dart';
 
 void main() {
   testWidgets(
@@ -95,11 +97,12 @@ void main() {
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null));
-    const s = BackendCareSession(
+    final s = BackendCareSession(
         id: 's',
         patientId: 'p',
         professionalId: 'pro',
         status: 'scheduled',
+        scheduledAt: wibIso(ServerClock.now().add(const Duration(hours: 4))),
         sessionType: 'video',
         meetingUrl: 'https://meet.google.com/abc-defg-hij');
     await tester.pumpWidget(ProviderScope(
@@ -120,8 +123,12 @@ void main() {
   });
   testWidgets('chat actions offer full width reschedule and omit video Link',
       (tester) async {
-    const s = BackendCareSession(
-        id: 's', patientId: 'p', professionalId: 'pro', status: 'scheduled');
+    final s = BackendCareSession(
+        id: 's',
+        patientId: 'p',
+        professionalId: 'pro',
+        status: 'scheduled',
+        scheduledAt: wibIso(ServerClock.now().add(const Duration(hours: 4))));
     await tester.pumpWidget(ProviderScope(
         child: MaterialApp(
             home: Scaffold(

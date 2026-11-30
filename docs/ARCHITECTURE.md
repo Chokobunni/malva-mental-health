@@ -569,3 +569,7 @@ with an internal negative provenance marker and nonnegative API projections.
 Legacy unmarked done rows remain one session even after numeric method edits.
 The patient daily summary excludes flexible weekly goals; the separate weekly
 strip uses actual sessions. Numeric/checklist completion remains once per date.
+
+## Reschedule konsultasi
+
+Transaksi Reschedule memakai row lock sesi dan advisory lock per profesional. Kartu hasil tawaran tersimpan bersama perubahan. Kalender eksternal dan notifikasi mengikuti komit DB. Lihat [Spesifikasi Reschedule](RESCHEDULE_SPEC.md).

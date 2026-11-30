@@ -330,6 +330,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /v1/care-sessions/{session_id}/note-context", s.requireAuth(s.careSessionNoteContext))
 	mux.HandleFunc("PATCH /v1/care-sessions/{session_id}", s.requireAuth(s.updateCareSession))
 	mux.HandleFunc("POST /v1/care-sessions/{session_id}/reschedule", s.requireAuth(s.rescheduleCareSession))
+	mux.HandleFunc("GET /v1/care-sessions/{session_id}/reschedule-slots", s.requireAuth(s.careRescheduleSlots))
+	mux.HandleFunc("POST /v1/care-sessions/{session_id}/reschedule-offers", s.requireAuth(s.createCareRescheduleOffer))
+	mux.HandleFunc("PATCH /v1/care-sessions/{session_id}/reschedule-offers/{offer_id}", s.requireAuth(s.resolveCareRescheduleOffer))
 	// Link Google Meet: buat / ambil ulang untuk sesi video (pasien & profesional).
 	mux.HandleFunc("POST /v1/care-sessions/{session_id}/meet-link", s.requireAuth(s.ensureMeetLinkHandler))
 	// Fallback manual: profesional pemilik sesi menempelkan link Meet sendiri

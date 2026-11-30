@@ -22,7 +22,7 @@ Paket care 4 sesi / 6 minggu (menggantikan Continuous Support 7 hari) dan penjad
 | POST | `/v1/care-sessions` | pasien/profesional menjadwalkan sesi |
 | GET | `/v1/care-sessions?scope=` | pasien/profesional |
 | PATCH | `/v1/care-sessions/{session_id}` | profesional (kehadiran/ringkasan), pasien (cancel) |
-| POST | `/v1/care-sessions/{session_id}/reschedule` | pasien/profesional |
+| POST | `/v1/care-sessions/{session_id}/reschedule` | pasien |
 | POST | `/v1/care-sessions/{session_id}/refund` | pasien/profesional/admin |
 | GET | `/v1/care-refunds` | pasien/profesional/admin |
 
@@ -109,3 +109,5 @@ Status paket: `pending_payment` → `active` (saat booking dibayar) → `complet
 - Sesi Berjalan pada Konsultasi Saya dan Jadwal berisi Profil dan Batal, plus Link untuk Video. Kontrol ditampilkan sejak waktu mulai hingga akhir jadwal. Pembatalan pada sesi berjalan memakai kebijakan kredit/refund yang sama dengan pembatalan sebelum sesi, dengan batas kurang dari satu jam untuk pasien.
 - Hitung mundur durasi sesi dimulai sesuai jadwal. Check-in prasesi tetap terbuka sepuluh menit sebelumnya.
 - Prompt profesional muncul saat sesi mencapai status selesai, termasuk bila catatan sudah terisi, dan disimpan per akun serta sesi pada perangkat. Editor yang dibuka dari prompt kembali ke prompt yang sama. Rekomendasi lanjutan hanya untuk sesi sekali, dikirim melalui tombol Kirim, dan memakai satu pesan per sesi.
+
+Untuk aturan Reschedule dan tawaran waktu khusus, gunakan [spesifikasi Reschedule](../../docs/RESCHEDULE_SPEC.md). Pembelian paket baru berlaku 42 hari dari aktivasi masing-masing. Rekaman paket gabungan lama tetap terbaca untuk pemrosesan pembayaran ulang.

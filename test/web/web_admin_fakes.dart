@@ -628,6 +628,7 @@ class FakeAdminApi extends MalvaApiClient {
     required String accessToken,
     required String sessionId,
     required String scheduledAt,
+    DateTime? expectedScheduledAt,
   }) async {
     _maybeFail();
     rescheduleCalls++;

@@ -1714,3 +1714,7 @@ Perhitungan jumlah slot, pilihan jam, dan validasi booking pasien memakai batas 
 Mutasi Target & Kebiasaan dan Obat dari editor profesional dapat menyertakan parameter sesi yang sudah digunakan oleh alur catatan. Server memeriksa profesional terverifikasi, relasi, persetujuan kategori, pasangan pasien pada sesi, dan jendela waktu. Editor menerima data aktif yang diizinkan selama sesi berjalan dan sebelum 24 jam setelah akhir sesi yang selesai. Hak mengelola obat mengikuti kewenangan resep.
 
 Pesan `session_follow_up` memakai endpoint pesan yang ada. Satu sesi sekali yang selesai dengan kedua pihak hadir dapat menghasilkan satu rekomendasi profesional. Sesi paket tidak menghasilkan pesan rekomendasi dari alur ini.
+
+## Reschedule konsultasi
+
+Endpoint Reschedule pasien menerima slot terverifikasi. Profesional mengirim tawaran waktu khusus dengan endpoint tersendiri. Lihat [Kontrak Reschedule](RESCHEDULE_SPEC.md#kontrak-konkurensi-dan-kerahasiaan).

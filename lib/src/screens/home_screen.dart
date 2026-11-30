@@ -425,9 +425,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           onJoin: () => _joinSession(context, session),
           onCancel: () => _cancelSession(context, session),
           onProfile: () => _openSessionProfessional(session, auth),
-          onReschedule: session.scheduledDateTime != null &&
-                  session.scheduledDateTime!.difference(ServerClock.now()) >=
-                      const Duration(hours: 1)
+          onReschedule: session.isScheduled
               ? () async {
                   final token = auth?.accessToken ?? '';
                   if (token.isEmpty) return;

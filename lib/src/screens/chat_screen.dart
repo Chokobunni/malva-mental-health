@@ -15,6 +15,7 @@ import '../services/weekly_summary_service.dart';
 import '../theme.dart';
 import '../widgets/malva_components.dart';
 import '../widgets/friendly_error.dart';
+import '../widgets/care_session_card.dart' show showProfessionalRescheduleOffer;
 import '../widgets/mini_summary.dart';
 import '../widgets/professional_avatar.dart';
 import '../widgets/account_avatar.dart';
@@ -30,10 +31,12 @@ import 'chat/clinical_chat_card.dart';
 import 'chat/chat_shared_record_card.dart';
 import 'chat/session_cancellation_card.dart';
 import 'chat/session_follow_up_card.dart';
+import 'chat/session_reschedule_offer_card.dart';
 import 'assessment_screen.dart';
 import 'booking/doctor_profile_screen.dart';
 import 'portal/shared_patient_data_screen.dart';
 import 'professional_session_notes_screen.dart';
+import 'patient_reschedule_screen.dart' show showPatientRescheduleOffer;
 import 'record_screen.dart';
 import 'pro_patient_detail_screen.dart';
 
@@ -824,6 +827,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       }
     }
     return null;
+  }
+
+  bool _openingRescheduleOffer = false;
+  final Set<String> _closedRescheduleOffers = {};
+
+  Widget _buildRescheduleOfferCard(ChatMessage message) {
+    final data = message.metadata ?? const {};
+    final sessionId = data['session_id']?.toString() ?? '';
+    final offerId = data['offer_id']?.toString() ?? '';
+    final canOpen = sessionId.isNotEmpty &&
+        offerId.isNotEmpty &&
+        data['offer_status'] == 'pending' &&
+        !_closedRescheduleOffers.contains(offerId) &&
+        !_messages.any((item) =>
+            item.kind == 'session_reschedule_offer' &&
+            item.metadata?['offer_id'] == offerId &&
+            item.metadata?['offer_status'] != 'pending');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SessionRescheduleOfferCard(
+        message: message,
+        originalConfirmed: offerId.isNotEmpty &&
+            _messages.any((item) =>
+                item.kind == 'session_reschedule_offer' &&
+                item.metadata?['offer_id'] == offerId &&
+                item.metadata?['offer_status'] == 'original_confirmed'),
+        actionLabel: _isPatient ? 'Tinjau & Respons Tawaran' : 'Kelola Tawaran',
+        onAction:
+            canOpen ? () => _openRescheduleOffer(sessionId, offerId) : null,
+      ),
+    );
+  }
+
+  Future<void> _openRescheduleOffer(String sessionId, String offerId) async {
+    if (!_ownerMatches || _openingRescheduleOffer) return;
+    final account = ref.read(currentSessionProvider);
+    final token = account?.accessToken;
+    final userId = account?.backendUserId;
+    if (token == null || token.isEmpty || userId == null) return;
+    _openingRescheduleOffer = true;
+    try {
+      final sessions = await ref.read(apiClientProvider).listCareSessions(
+            accessToken: token,
+            sessionId: sessionId,
+          );
+      if (!mounted || !_ownerMatches) return;
+      final session = sessions
+          .where((item) =>
+              item.id == sessionId &&
+              item.patientId == (_isPatient ? userId : widget.otherUserId) &&
+              item.professionalId == (_isPatient ? widget.otherUserId : userId))
+          .firstOrNull;
+      final offer = session?.rescheduleOffer;
+      if (session == null ||
+          !session.isScheduled ||
+          offer == null ||
+          offer.id != offerId ||
+          offer.status != 'pending' ||
+          !ServerClock.now().isBefore(offer.expiresAt)) {
+        setState(() => _closedRescheduleOffers.add(offerId));
+        _toast('Tawaran waktu khusus ini sudah ditutup.');
+      } else if (_isPatient) {
+        await showPatientRescheduleOffer(context, ref, session);
+      } else {
+        await showProfessionalRescheduleOffer(context, ref, session);
+      }
+      if (mounted && _ownerMatches) await _loadHistory();
+    } catch (error) {
+      if (mounted && _ownerMatches) _toast(friendlyErrorMessage(error));
+    } finally {
+      _openingRescheduleOffer = false;
+    }
   }
 
   Future<void> _openSessionNotes(AuthSession account,
@@ -2124,7 +2199,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             if (showTimestamp)
                               _TimestampLabel(date: msg.timestamp),
                             const SizedBox(height: 6),
-                            if (msg.kind == 'session_cancellation')
+                            if (msg.kind == 'session_reschedule_offer')
+                              _buildRescheduleOfferCard(msg)
+                            else if (msg.kind == 'session_cancellation')
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
                                 child: SessionCancellationCard(message: msg),

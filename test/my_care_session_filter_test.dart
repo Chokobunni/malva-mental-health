@@ -101,7 +101,7 @@ Widget _wrap(MalvaApiClient api) {
   return UncontrolledProviderScope(
     container: container,
     child: MaterialApp(
-      theme: buildMalvaTheme(),
+      theme: buildMalvaTheme().copyWith(splashFactory: InkRipple.splashFactory),
       home: MyCareScreen(session: _patientSession, apiClient: api),
     ),
   );
@@ -150,7 +150,8 @@ void main() {
     expect(find.text('3 sesi'), findsOneWidget);
   });
 
-  testWidgets('future session card explains check-in and hides live actions',
+  testWidgets(
+      'future session card explains check-in and keeps other actions collapsed',
       (tester) async {
     final upcoming = _aktif()
       ..['scheduled_at'] =
@@ -166,12 +167,27 @@ void main() {
     expect(find.text('Video call mendatang'), findsOneWidget);
     expect(find.textContaining('Paket'), findsWidgets);
     expect(find.text('Check-in dibuka 10 menit sebelum sesi.'), findsOneWidget);
-    expect(find.text('Aksi lain'), findsNothing);
+    expect(find.text('Aksi lain'), findsOneWidget);
     expect(find.text('Profil'), findsNothing);
     expect(find.text('Reschedule'), findsNothing);
     expect(find.text('Batal'), findsNothing);
     expect(find.text('Kehadiran saya'), findsNothing);
     expect(find.text('Gabung'), findsNothing);
+    await tester.ensureVisible(find.text('Aksi lain'));
+    await tester.tap(find.text('Aksi lain'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Reschedule <24'));
+    await tester.tap(find.text('Reschedule <24'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kelola Jadwal Sesi'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Ubah Jadwal Terkunci'),
+          )
+          .onPressed,
+      isNull,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

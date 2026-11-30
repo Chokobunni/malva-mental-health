@@ -595,13 +595,17 @@ type ProfessionalSchedule struct {
 // milik profesional (aktif maupun nonaktif) — dipakai untuk pengelolaan
 // jadwal di aplikasi profesional agar baris nonaktif tetap tampil.
 func (s *Store) ListSchedulesForProfessional(ctx context.Context, professionalID string) ([]ProfessionalSchedule, error) {
-	return s.listSchedules(ctx, professionalID)
+	return listProfessionalSchedules(ctx, s.db, professionalID)
 }
 
 // ListActiveSchedulesForProfessional hanya mengembalikan jadwal aktif —
 // dipakai untuk penentuan slot booking & ketersediaan sisi pasien.
 func (s *Store) ListActiveSchedulesForProfessional(ctx context.Context, professionalID string, categories ...string) ([]ProfessionalSchedule, error) {
-	settings, err := s.GetProfessionalScheduleSettings(ctx, professionalID)
+	return activeProfessionalSchedules(ctx, s.db, professionalID, categories...)
+}
+
+func activeProfessionalSchedules(ctx context.Context, db careScheduleReader, professionalID string, categories ...string) ([]ProfessionalSchedule, error) {
+	settings, err := professionalScheduleSettings(ctx, db, professionalID)
 	if err != nil {
 		return nil, err
 	}
@@ -618,14 +622,18 @@ type ProfessionalScheduleSettings struct {
 }
 
 func (s *Store) GetProfessionalScheduleSettings(ctx context.Context, professionalID string) (ProfessionalScheduleSettings, error) {
-	schedules, err := s.listSchedules(ctx, professionalID)
+	return professionalScheduleSettings(ctx, s.db, professionalID)
+}
+
+func professionalScheduleSettings(ctx context.Context, db careScheduleReader, professionalID string) (ProfessionalScheduleSettings, error) {
+	schedules, err := listProfessionalSchedules(ctx, db, professionalID)
 	if err != nil {
 		return ProfessionalScheduleSettings{}, err
 	}
 	if schedules == nil {
 		schedules = []ProfessionalSchedule{}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT service_category, use_primary_schedule, is_explicit
+	rows, err := db.QueryContext(ctx, `SELECT service_category, use_primary_schedule, is_explicit
 		FROM professional_schedule_preferences WHERE professional_id = $1`, professionalID)
 	if err != nil {
 		return ProfessionalScheduleSettings{}, err
@@ -698,10 +706,10 @@ func activeSchedulesForCategories(schedules []ProfessionalSchedule, preferences 
 	return out
 }
 
-func (s *Store) listSchedules(ctx context.Context, professionalID string) ([]ProfessionalSchedule, error) {
+func listProfessionalSchedules(ctx context.Context, db careScheduleReader, professionalID string) ([]ProfessionalSchedule, error) {
 	const q = `SELECT id, professional_id, service_category, day_of_week, start_time::text, end_time::text, slot_duration_minutes, is_active
 		FROM professional_schedules WHERE professional_id = $1 ORDER BY day_of_week, start_time, end_time, service_category`
-	rows, err := s.db.QueryContext(ctx, q, professionalID)
+	rows, err := db.QueryContext(ctx, q, professionalID)
 	if err != nil {
 		return nil, err
 	}

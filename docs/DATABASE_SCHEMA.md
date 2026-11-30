@@ -1130,3 +1130,7 @@ Goal session refinement (2026-11-27) adds no columns: counted flexible weekly
 internal provenance marker. API values remain nonnegative. Unmarked historical
 rows count as one done session, including prior numeric logs after method edits;
 marked sessions never become numeric amounts when changing methods.
+
+## Reschedule konsultasi
+
+Migrasi 052–053 menambahkan jadwal awal, acuan refund pasien, inisiator terakhir dan tabel care_reschedule_offers. Indeks unik parsial membatasi setiap sesi ke satu tawaran aktif. Lihat [Spesifikasi Reschedule](RESCHEDULE_SPEC.md).

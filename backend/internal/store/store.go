@@ -2719,7 +2719,7 @@ func (s *Store) DeleteOwnChatMessage(ctx context.Context, id, senderID, role str
 		UPDATE chat_messages
 		SET deleted_at = COALESCE(deleted_at, $4), text = '', sender_name = '',
 		    attachment_type = NULL, attachment_url = NULL, attachment_meta = NULL
-		WHERE id = $1 AND sender_id = $2 AND kind <> 'session_cancellation'
+		WHERE id = $1 AND sender_id = $2 AND kind NOT IN ('session_cancellation','session_reschedule_offer')
 		  AND (($3 = 'patient' AND patient_id = sender_id)
 		    OR ($3 = 'professional' AND professional_id = sender_id))
 		RETURNING patient_id, professional_id

@@ -2490,14 +2490,70 @@ class MalvaApiClient {
     required String accessToken,
     required String sessionId,
     required String scheduledAt,
+    DateTime? expectedScheduledAt,
   }) async {
     final payload = await _send(
       'POST',
       '/v1/care-sessions/$sessionId/reschedule',
       accessToken: accessToken,
-      body: {'scheduled_at': scheduledAt},
+      body: {
+        'scheduled_at': scheduledAt,
+        if (expectedScheduledAt != null)
+          'expected_scheduled_at': wibApiDateTime(expectedScheduledAt),
+      },
     );
     return BackendRescheduleResult.fromJson(payload);
+  }
+
+  Future<BackendRescheduleResult> offerCareReschedule({
+    required String accessToken,
+    required String sessionId,
+    required String scheduledAt,
+    required String note,
+    bool unavailableAtOriginal = false,
+  }) async {
+    final payload = await _send(
+      'POST',
+      '/v1/care-sessions/$sessionId/reschedule-offers',
+      accessToken: accessToken,
+      body: {
+        'scheduled_at': scheduledAt,
+        'note': note,
+        'unavailable_at_original': unavailableAtOriginal,
+      },
+    );
+    return BackendRescheduleResult.fromJson(payload);
+  }
+
+  Future<BackendRescheduleResult> respondCareRescheduleOffer({
+    required String accessToken,
+    required String sessionId,
+    required String offerId,
+    required String action,
+  }) async {
+    final payload = await _send(
+      'PATCH',
+      '/v1/care-sessions/$sessionId/reschedule-offers/$offerId',
+      accessToken: accessToken,
+      body: {'action': action},
+    );
+    return BackendRescheduleResult.fromJson(payload);
+  }
+
+  Future<List<BackendDoctorSlot>> getCareRescheduleSlots({
+    required String accessToken,
+    required String sessionId,
+    required String date,
+  }) async {
+    final payload = await _sendUri(
+      'GET',
+      baseUri.replace(
+        path: '/v1/care-sessions/$sessionId/reschedule-slots',
+        queryParameters: {'date': date},
+      ),
+      accessToken: accessToken,
+    );
+    return _doctorSlotsFromPayload(payload);
   }
 
   /// Minta/mencatat refund paket (POST /v1/care-sessions/{id}/refund).
@@ -3271,6 +3327,11 @@ class MalvaApiClient {
       ),
       accessToken: accessToken,
     );
+    return _doctorSlotsFromPayload(payload);
+  }
+
+  List<BackendDoctorSlot> _doctorSlotsFromPayload(
+      Map<String, dynamic> payload) {
     return (payload['slots'] as List?)
             ?.map((e) => BackendDoctorSlot.fromJson(
                 _expectMap(e, 'Data slot tidak valid.')))
@@ -5532,7 +5593,16 @@ class BackendCareSession {
     this.professionalAttendance = '',
     this.patientAttendanceMarkedAt,
     this.professionalAttendanceMarkedAt,
-  });
+    this.originalScheduledAt,
+    this.refundReferenceAt,
+    this.packageStartsAt,
+    this.packageSessionNumber = 0,
+    this.packageTotalSessions = 0,
+    this.packageExpiresAt,
+    this.rescheduleOffer,
+    int? patientRescheduleRemaining,
+  }) : patientRescheduleRemaining =
+            patientRescheduleRemaining ?? (rescheduleCount == 0 ? 1 : 0);
 
   factory BackendCareSession.fromJson(Map<String, dynamic> json) {
     return BackendCareSession(
@@ -5561,6 +5631,20 @@ class BackendCareSession {
           parseWibStored(json['patient_attendance_marked_at']?.toString()),
       professionalAttendanceMarkedAt:
           parseWibStored(json['professional_attendance_marked_at']?.toString()),
+      originalScheduledAt:
+          parseWibStored(json['original_scheduled_at']?.toString()),
+      refundReferenceAt:
+          parseWibStored(json['refund_reference_at']?.toString()),
+      packageSessionNumber:
+          (json["package_session_number"] as num?)?.toInt() ?? 0,
+      packageTotalSessions:
+          (json["package_total_sessions"] as num?)?.toInt() ?? 0,
+      packageStartsAt: parseWibStored(json['package_starts_at']?.toString()),
+      packageExpiresAt: parseWibStored(json['package_expires_at']?.toString()),
+      patientRescheduleRemaining:
+          (json['patient_reschedule_remaining'] as num?)?.toInt(),
+      rescheduleOffer:
+          BackendCareRescheduleOffer.tryFromJson(json['reschedule_offer']),
     );
   }
 
@@ -5580,6 +5664,18 @@ class BackendCareSession {
   final String privateNote;
   final String cancelReason;
   final int rescheduleCount;
+  final DateTime? originalScheduledAt;
+  final DateTime? refundReferenceAt;
+  final DateTime? packageStartsAt;
+  final int packageSessionNumber;
+  final int packageTotalSessions;
+  bool get hasPackageOrdinal =>
+      packageId != null &&
+      packageSessionNumber > 0 &&
+      packageSessionNumber <= packageTotalSessions;
+  final DateTime? packageExpiresAt;
+  final int patientRescheduleRemaining;
+  final BackendCareRescheduleOffer? rescheduleOffer;
 
   /// Aktor pembatal (audit `cancelled_by`): id pasien/profesional/admin.
   final String cancelledBy;
@@ -5598,6 +5694,13 @@ class BackendCareSession {
 
   DateTime? get scheduledDateTime =>
       scheduledAt == null ? null : parseWibStored(scheduledAt!);
+
+  bool get hasPendingRescheduleOffer {
+    final offer = rescheduleOffer;
+    return offer != null &&
+        offer.status == 'pending' &&
+        ServerClock.now().isBefore(offer.expiresAt);
+  }
 
   DateTime? get notesDeadline => _joinClosesAt?.add(const Duration(hours: 24));
 
@@ -5688,6 +5791,57 @@ class BackendCareSession {
     }
     return 'Bisa bergabung';
   }
+}
+
+class BackendCareRescheduleOffer {
+  const BackendCareRescheduleOffer({
+    required this.id,
+    required this.status,
+    required this.originalScheduledAt,
+    required this.proposedScheduledAt,
+    required this.expiresAt,
+    this.note = '',
+    this.unavailableAtOriginal = false,
+    this.expiryReason = '',
+    this.followUpRequired = false,
+  });
+
+  static BackendCareRescheduleOffer? tryFromJson(Object? data) {
+    if (data is! Map<String, dynamic>) return null;
+    final original = parseWibStored(data['original_scheduled_at']?.toString());
+    final proposed = parseWibStored(data['proposed_scheduled_at']?.toString());
+    final expires = parseWibStored(data['expires_at']?.toString());
+    final id = data['id']?.toString() ?? '';
+    final status = data['status']?.toString() ?? '';
+    if (id.isEmpty ||
+        status.isEmpty ||
+        original == null ||
+        proposed == null ||
+        expires == null) {
+      return null;
+    }
+    return BackendCareRescheduleOffer(
+      id: id,
+      status: status,
+      originalScheduledAt: original,
+      proposedScheduledAt: proposed,
+      expiresAt: expires,
+      note: data['note']?.toString() ?? '',
+      followUpRequired: data['follow_up_required'] == true,
+      unavailableAtOriginal: data['unavailable_at_original'] == true,
+      expiryReason: data['expiry_reason']?.toString() ?? '',
+    );
+  }
+
+  final String id;
+  final String status;
+  final DateTime originalScheduledAt;
+  final DateTime proposedScheduledAt;
+  final DateTime expiresAt;
+  final String note;
+  final bool followUpRequired;
+  final bool unavailableAtOriginal;
+  final String expiryReason;
 }
 
 /// Hasil pemindahan jadwal sesi (POST /v1/care-sessions/{id}/reschedule).

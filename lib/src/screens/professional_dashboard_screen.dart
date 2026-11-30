@@ -33,6 +33,7 @@ import 'portal/shared_patient_data_screen.dart';
 import 'pro_patient_detail_screen.dart';
 import 'professional_profile_editor_screen.dart';
 import 'professional_session_notes_screen.dart';
+import 'professional_reschedule_screen.dart';
 import 'pro_schedule_screen.dart';
 import '../time/wib.dart';
 
@@ -60,6 +61,8 @@ class _ProfessionalDashboardScreenState
     with WidgetsBindingObserver {
   late final CareSessionRefresh _sessionRefresh;
   bool _checkingCompletion = false;
+  bool _showingRescheduleFollowUp = false;
+  final _shownRescheduleFollowUps = <String>{};
   bool _dashboardVisible = false;
 
   /// Pasien yang menolak/tidak membagikan data screening (403 access_denied
@@ -83,6 +86,7 @@ class _ProfessionalDashboardScreenState
       _tabHistory.add(_tabIndex);
       _tabIndex = index;
     });
+    if (index == 0) unawaited(_offerRescheduleFollowUp());
   }
 
   bool _showAllUpcomingVideos = false;
@@ -127,7 +131,9 @@ class _ProfessionalDashboardScreenState
     final visible = ModalRoute.isCurrentOf(context) ?? true;
     if (visible && !_dashboardVisible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_offerCompletedSessions());
+        if (!mounted) return;
+        unawaited(_offerCompletedSessions());
+        unawaited(_offerRescheduleFollowUp());
       });
     }
     _dashboardVisible = visible;
@@ -163,6 +169,81 @@ class _ProfessionalDashboardScreenState
     if (oldWidget.session?.accessToken != widget.session?.accessToken) {
       unawaited(_loadOnlineProfessionalData());
       unawaited(_offerCompletedSessions());
+    }
+  }
+
+  Future<void> _offerRescheduleFollowUp() async {
+    if (!mounted ||
+        _showingRescheduleFollowUp ||
+        _tabIndex != 0 ||
+        ModalRoute.isCurrentOf(context) == false) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    final owner = widget.session;
+    final api = widget.apiClient;
+    final professionalId = owner?.backendUserId;
+    if (api == null || professionalId == null || owner == null) return;
+    final providerOwner = ref.read(currentSessionProvider);
+
+    String activeToken() {
+      if (!mounted || widget.session?.backendUserId != professionalId)
+        return '';
+      if (providerOwner == null) return widget.session?.accessToken ?? '';
+      final current = ref.read(currentSessionProvider);
+      return current?.backendUserId == professionalId &&
+              current?.role == UserRole.professional
+          ? current?.accessToken ?? ''
+          : '';
+    }
+
+    if (activeToken().isEmpty) return;
+    for (final session in _upcomingSessions) {
+      final offer = session.rescheduleOffer;
+      if (session.professionalId != professionalId ||
+          offer == null ||
+          !offer.followUpRequired ||
+          !session.isScheduled ||
+          session.scheduledDateTime?.isAfter(ServerClock.now()) != true ||
+          !_shownRescheduleFollowUps.add('$professionalId:${offer.id}'))
+        continue;
+      _showingRescheduleFollowUp = true;
+      try {
+        final action = await showProfessionalRescheduleConfirmation(
+            context, offer,
+            followUp: true);
+        if (!mounted ||
+            action == null ||
+            activeToken().isEmpty ||
+            session.scheduledDateTime?.isAfter(ServerClock.now()) != true)
+          return;
+        if (action == 'cancel') {
+          if (!await cancelProfessionalRescheduleSession(context, session,
+              api: api, token: activeToken)) return;
+        } else {
+          final result = await api.respondCareRescheduleOffer(
+            accessToken: activeToken(),
+            sessionId: session.id,
+            offerId: offer.id,
+            action: action,
+          );
+          if (mounted && activeToken().isNotEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(result.warnings.isEmpty
+                    ? 'Jadwal semula dikonfirmasi.'
+                    : result.warnings.join(' '))));
+          }
+        }
+        if (mounted && activeToken().isNotEmpty)
+          await _loadOnlineProfessionalData();
+      } on Object catch (error) {
+        if (mounted && activeToken().isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(friendlyErrorMessage(error))));
+        }
+      } finally {
+        _showingRescheduleFollowUp = false;
+      }
+      return;
     }
   }
 
@@ -721,6 +802,7 @@ class _ProfessionalDashboardScreenState
         _lastSyncTime = wibNow();
       });
       _sessionRefresh.update([..._upcomingSessions, ..._todaySessions]);
+      unawaited(_offerRescheduleFollowUp());
     } on MalvaApiException catch (error) {
       if (!mounted) return;
       setState(() {

@@ -21,10 +21,11 @@ import '../widgets/professional_avatar.dart';
 import 'booking/payment_screen.dart';
 import 'chat_screen.dart';
 import 'notifications_screen.dart';
+import 'patient_reschedule_screen.dart';
 
 // ============================================================
 // CARE PACKAGE — status paket 4 sesi / 6 minggu + daftar sesi.
-// Pasien: jadwalkan sesi dari sisa, reschedule (>=1 jam), cancel sebelum sesi,
+// Pasien: jadwalkan sesi dari sisa, reschedule (≥24 jam), cancel sebelum sesi,
 // buka chat sesi. Aturan hangus & refund dijelaskan di kartu.
 // ============================================================
 
@@ -312,7 +313,7 @@ class _CarePackageScreenState extends ConsumerState<CarePackageScreen> {
                         '• Jika kamu hadir dan profesional tidak hadir, kuota sesi kembali.\n\n'
                         '• Jika kamu tidak hadir, kuota sesi tetap terpakai.\n\n'
                         '• Profesional batal = kredit kembali, bisa dijadwalkan ulang.\n\n'
-                        '• Batal minimal 1 jam sebelum sesi = kredit kembali; kurang dari 1 jam sesi hangus.\n\n• Reschedule minimal 1 jam sebelum sesi.\n\n'
+                        '• Batal minimal 1 jam sebelum sesi = kredit kembali; kurang dari 1 jam sesi hangus.\n\n• Reschedule minimal 24 jam sebelum sesi, maksimal 1 kali per sesi.\n\n'
                         '• Chat teks aktif saat sesi berjalan; kiriman data dibahas saat sesi.',
                         style: TextStyle(
                             fontSize: 12,
@@ -441,8 +442,7 @@ class _CarePackageScreenState extends ConsumerState<CarePackageScreen> {
                       _PackageSessionCard(
                         session: s,
                         onOpenChat: () => _openChat(s),
-                        onReschedule: () =>
-                            _openScheduler(context, existing: s),
+                        onReschedule: () => _rescheduleUpcoming(s),
                         onCancel: () => _cancelSession(s),
                         accessToken:
                             (widget.session ?? ref.read(currentSessionProvider))
@@ -477,7 +477,9 @@ class _CarePackageScreenState extends ConsumerState<CarePackageScreen> {
                         past: true,
                         // Sesi yang dibatalkan profesional: boleh reschedule
                         // (pakai kredit) atau minta refund uang.
-                        onReschedule: s.cancelledByProfessional
+                        onReschedule: s.cancelledByProfessional &&
+                                _package.isActive &&
+                                _package.remainingSessions > 0
                             ? () => _openScheduler(context, existing: s)
                             : null,
                         onRequestRefund: s.cancelledByProfessional
@@ -494,29 +496,23 @@ class _CarePackageScreenState extends ConsumerState<CarePackageScreen> {
         ));
   }
 
-  /// Tampilkan hasil reschedule: sukses saja, ATAU hanya peringatan server.
-  ///
-  /// Bila server mengirim `warnings` (mis. event Google Calendar gagal
-  /// diperbarui), jangan tampilkan "berhasil" lebih dulu: dua pesan yang
-  /// bertentangan membuat pengguna membaca "berhasil" padahal kalender
-  /// profesional masih di jam lama. Pesan peringatan dari server sudah
-  /// menyatakan jadwal tersimpan, jadi informasi sukses tidak hilang.
-  void _showRescheduleResult(BackendRescheduleResult result) {
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    if (result.warnings.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Sesi berhasil di-reschedule.')),
-      );
+  Future<void> _rescheduleUpcoming(BackendCareSession session) async {
+    if (session.hasPendingRescheduleOffer) {
+      final changed = await showPatientRescheduleOffer(context, ref, session);
+      if (mounted && changed) await _load();
       return;
     }
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(result.warnings.join(' ')),
-        backgroundColor: MalvaColors.danger,
-        duration: const Duration(seconds: 6),
-      ),
+    final token =
+        (widget.session ?? ref.read(currentSessionProvider))?.accessToken;
+    if (token == null || token.isEmpty) return;
+    final changed = await showPatientRescheduleWithApi(
+      context,
+      api: widget.apiClient ?? ref.read(apiClientProvider),
+      token: token,
+      session: session,
+      packageExpiresAt: _package.expiresDateTime,
     );
+    if (mounted && changed) await _load();
   }
 
   Future<void> _openScheduler(BuildContext context,
@@ -545,35 +541,25 @@ class _CarePackageScreenState extends ConsumerState<CarePackageScreen> {
     if (picked == null || !mounted) return;
     final parts = picked.split('|');
     try {
-      if (existing != null) {
-        final result = await apiClient.rescheduleCareSession(
-          accessToken: token,
-          sessionId: existing.id,
-          scheduledAt: parts[0],
-        );
-        if (!mounted) return;
-        _showRescheduleResult(result);
-      } else {
-        final result = await apiClient.scheduleSession(
-          accessToken: token,
-          packageId: _package.id,
-          scheduledAt: parts[0],
-          sessionType: parts.last,
-        );
-        if (!mounted) return;
-        // meet_pending = sesi video terjadwal tetapi link belum ada. Itu
-        // bukan kegagalan (lihat store.CreateCareSession); pasien diberi tahu
-        // bahwa link dibuat profesional sebelum sesi dimulai.
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result.meetPending
-                ? 'Sesi berhasil dijadwalkan. Link video dibuat profesional '
-                    'sebelum sesi dimulai.'
-                : 'Sesi berhasil dijadwalkan.'),
-            duration: Duration(seconds: result.meetPending ? 5 : 4),
-          ),
-        );
-      }
+      final result = await apiClient.scheduleSession(
+        accessToken: token,
+        packageId: _package.id,
+        scheduledAt: parts[0],
+        sessionType: existing?.sessionType ?? parts.last,
+      );
+      if (!mounted) return;
+      // meet_pending = sesi video terjadwal tetapi link belum ada. Itu
+      // bukan kegagalan (lihat store.CreateCareSession); pasien diberi tahu
+      // bahwa link dibuat profesional sebelum sesi dimulai.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.meetPending
+              ? 'Sesi berhasil dijadwalkan. Link video dibuat profesional '
+                  'sebelum sesi dimulai.'
+              : 'Sesi berhasil dijadwalkan.'),
+          duration: Duration(seconds: result.meetPending ? 5 : 4),
+        ),
+      );
       await _load();
     } on Object catch (e) {
       if (!mounted) return;
@@ -1719,9 +1705,12 @@ class _PackageSessionCard extends StatelessWidget {
                         side: const BorderSide(color: Color(0xFFEADCF3)),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14))),
-                    child: const Text('Reschedule',
+                    child: Text(
+                        session.hasPendingRescheduleOffer
+                            ? 'Tinjau Waktu Khusus'
+                            : 'Reschedule',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12)),
+                        style: const TextStyle(fontSize: 12)),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1736,7 +1725,8 @@ class _PackageSessionCard extends StatelessWidget {
                         side: const BorderSide(color: Color(0xFFEADCF3)),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14))),
-                    child: const Text('Batal', style: TextStyle(fontSize: 12)),
+                    child: const Text('Batal',
+                        style: const TextStyle(fontSize: 12)),
                   ),
                 ),
               ],

@@ -5,7 +5,7 @@
 > Regenerasi: `cd backend && go run ./cmd/apidoc`
 > Verifikasi sinkron: `cd backend && go run ./cmd/apidoc -check`
 
-Total endpoint API: **163** (+1 penyajian berkas statis `GET /uploads/`).
+Total endpoint API: **166** (+1 penyajian berkas statis `GET /uploads/`).
 
 ## Ringkasan per Tag
 
@@ -49,7 +49,7 @@ Total endpoint API: **163** (+1 penyajian berkas statis `GET /uploads/`).
 | config | 1 |
 | webhooks | 1 |
 | care-packages | 3 |
-| care-sessions | 8 |
+| care-sessions | 11 |
 | google | 1 |
 | professionals | 1 |
 | meet | 1 |
@@ -306,8 +306,8 @@ Total endpoint API: **163** (+1 penyajian berkas statis `GET /uploads/`).
 | GET | `/v1/doctors/{user_id}` | getDoctorProfile | publik | 308 |
 | GET | `/v1/doctors/{user_id}/slots` | getDoctorAvailableSlots | publik | 309 |
 | GET | `/v1/doctors/{user_id}/availability` | getDoctorAvailability | publik | 310 |
-| GET | `/v1/doctors/{user_id}/reviews` | listDoctorReviews | publik | 359 |
-| POST | `/v1/doctors/{user_id}/reviews` | createDoctorReview | bearer | 360 |
+| GET | `/v1/doctors/{user_id}/reviews` | listDoctorReviews | publik | 362 |
+| POST | `/v1/doctors/{user_id}/reviews` | createDoctorReview | bearer | 363 |
 
 ## `pricing`
 
@@ -360,137 +360,140 @@ Total endpoint API: **163** (+1 penyajian berkas statis `GET /uploads/`).
 | GET | `/v1/care-sessions/{session_id}/note-context` | careSessionNoteContext | bearer | 330 |
 | PATCH | `/v1/care-sessions/{session_id}` | updateCareSession | bearer | 331 |
 | POST | `/v1/care-sessions/{session_id}/reschedule` | rescheduleCareSession | bearer | 332 |
-| POST | `/v1/care-sessions/{session_id}/meet-link` | ensureMeetLinkHandler | bearer | 334 |
-| PUT | `/v1/care-sessions/{session_id}/meet-link` | setManualMeetLinkHandler | bearer | 337 |
-| POST | `/v1/care-sessions/{session_id}/refund` | refundCareSession | bearer | 347 |
+| GET | `/v1/care-sessions/{session_id}/reschedule-slots` | careRescheduleSlots | bearer | 333 |
+| POST | `/v1/care-sessions/{session_id}/reschedule-offers` | createCareRescheduleOffer | bearer | 334 |
+| PATCH | `/v1/care-sessions/{session_id}/reschedule-offers/{offer_id}` | resolveCareRescheduleOffer | bearer | 335 |
+| POST | `/v1/care-sessions/{session_id}/meet-link` | ensureMeetLinkHandler | bearer | 337 |
+| PUT | `/v1/care-sessions/{session_id}/meet-link` | setManualMeetLinkHandler | bearer | 340 |
+| POST | `/v1/care-sessions/{session_id}/refund` | refundCareSession | bearer | 350 |
 
 ## `google`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/google/status` | googleStatusHandler | bearer | 339 |
+| GET | `/v1/google/status` | googleStatusHandler | bearer | 342 |
 
 ## `professionals`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/professionals/{professional_id}/meet-status` | meetStatusHandler | bearer | 343 |
+| GET | `/v1/professionals/{professional_id}/meet-status` | meetStatusHandler | bearer | 346 |
 
 ## `meet`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| POST | `/v1/meet/quick` | createQuickMeet | bearer | 345 |
+| POST | `/v1/meet/quick` | createQuickMeet | bearer | 348 |
 
 ## `care-refunds`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/care-refunds` | listCareRefunds | bearer | 348 |
+| GET | `/v1/care-refunds` | listCareRefunds | bearer | 351 |
 
 ## `chat-permission`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/chat-permission` | chatPermission | bearer | 349 |
+| GET | `/v1/chat-permission` | chatPermission | bearer | 352 |
 
 ## `professional`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/professional/time-off` | listTimeOff | bearer | 351 |
-| POST | `/v1/professional/time-off` | addTimeOff | bearer | 352 |
-| DELETE | `/v1/professional/time-off/{id}` | deleteTimeOff | bearer | 353 |
-| PUT | `/v1/professional/pricing` | updatePricing | bearer | 354 |
-| GET | `/v1/professional/schedules` | listMySchedules | bearer | 355 |
-| PUT | `/v1/professional/schedules` | updateMySchedules | bearer | 356 |
-| DELETE | `/v1/professional/schedules/{id}` | deleteMySchedule | bearer | 358 |
+| GET | `/v1/professional/time-off` | listTimeOff | bearer | 354 |
+| POST | `/v1/professional/time-off` | addTimeOff | bearer | 355 |
+| DELETE | `/v1/professional/time-off/{id}` | deleteTimeOff | bearer | 356 |
+| PUT | `/v1/professional/pricing` | updatePricing | bearer | 357 |
+| GET | `/v1/professional/schedules` | listMySchedules | bearer | 358 |
+| PUT | `/v1/professional/schedules` | updateMySchedules | bearer | 359 |
+| DELETE | `/v1/professional/schedules/{id}` | deleteMySchedule | bearer | 361 |
 
 ## `review-entitlements`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/review-entitlements` | listReviewEntitlements | bearer | 361 |
-| POST | `/v1/review-entitlements/prompt` | claimReviewPrompt | bearer | 362 |
+| GET | `/v1/review-entitlements` | listReviewEntitlements | bearer | 364 |
+| POST | `/v1/review-entitlements/prompt` | claimReviewPrompt | bearer | 365 |
 
 ## `earnings`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/earnings` | earningsSummary | bearer | 363 |
-| POST | `/v1/earnings/payout` | requestPayoutAll | bearer | 365 |
-| POST | `/v1/earnings/{earning_id}/payout` | requestPayout | bearer | 366 |
+| GET | `/v1/earnings` | earningsSummary | bearer | 366 |
+| POST | `/v1/earnings/payout` | requestPayoutAll | bearer | 368 |
+| POST | `/v1/earnings/{earning_id}/payout` | requestPayout | bearer | 369 |
 
 ## `e-prescriptions`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| POST | `/v1/e-prescriptions` | createEPrescription | bearer | 367 |
-| GET | `/v1/e-prescriptions` | listEPrescriptions | bearer | 368 |
-| GET | `/v1/e-prescriptions/{id}` | getEPrescription | bearer | 369 |
-| PUT | `/v1/e-prescriptions/{id}` | updateEPrescription | bearer | 370 |
-| DELETE | `/v1/e-prescriptions/{id}` | deleteEPrescription | bearer | 371 |
-| GET | `/v1/e-prescriptions/verify` | verifyEPrescriptionQR | publik | 373 |
+| POST | `/v1/e-prescriptions` | createEPrescription | bearer | 370 |
+| GET | `/v1/e-prescriptions` | listEPrescriptions | bearer | 371 |
+| GET | `/v1/e-prescriptions/{id}` | getEPrescription | bearer | 372 |
+| PUT | `/v1/e-prescriptions/{id}` | updateEPrescription | bearer | 373 |
+| DELETE | `/v1/e-prescriptions/{id}` | deleteEPrescription | bearer | 374 |
+| GET | `/v1/e-prescriptions/verify` | verifyEPrescriptionQR | publik | 376 |
 
 ## `health-record`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/health-record` | getHealthRecord | bearer | 375 |
-| PUT | `/v1/health-record` | updateHealthRecord | bearer | 376 |
-| GET | `/v1/health-record/access` | getHealthRecordAccess | bearer | 377 |
-| GET | `/v1/health-record/allergies` | listHealthRecordAllergies | bearer | 378 |
-| POST | `/v1/health-record/allergies` | createHealthRecordAllergy | bearer | 379 |
-| PUT | `/v1/health-record/allergies/{allergy_id}` | updateHealthRecordAllergy | bearer | 380 |
-| DELETE | `/v1/health-record/allergies/{allergy_id}` | deleteHealthRecordAllergy | bearer | 381 |
+| GET | `/v1/health-record` | getHealthRecord | bearer | 378 |
+| PUT | `/v1/health-record` | updateHealthRecord | bearer | 379 |
+| GET | `/v1/health-record/access` | getHealthRecordAccess | bearer | 380 |
+| GET | `/v1/health-record/allergies` | listHealthRecordAllergies | bearer | 381 |
+| POST | `/v1/health-record/allergies` | createHealthRecordAllergy | bearer | 382 |
+| PUT | `/v1/health-record/allergies/{allergy_id}` | updateHealthRecordAllergy | bearer | 383 |
+| DELETE | `/v1/health-record/allergies/{allergy_id}` | deleteHealthRecordAllergy | bearer | 384 |
 
 ## `goals`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/goals` | listGoals | bearer | 383 |
-| POST | `/v1/goals` | createGoal | bearer | 384 |
-| PATCH | `/v1/goals/{goal_id}` | updateGoal | bearer | 385 |
-| DELETE | `/v1/goals/{goal_id}` | deleteGoal | bearer | 386 |
+| GET | `/v1/goals` | listGoals | bearer | 386 |
+| POST | `/v1/goals` | createGoal | bearer | 387 |
+| PATCH | `/v1/goals/{goal_id}` | updateGoal | bearer | 388 |
+| DELETE | `/v1/goals/{goal_id}` | deleteGoal | bearer | 389 |
 
 ## `habit-logs`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/habit-logs` | listHabitLogs | bearer | 387 |
-| POST | `/v1/habit-logs` | logHabit | bearer | 388 |
+| GET | `/v1/habit-logs` | listHabitLogs | bearer | 390 |
+| POST | `/v1/habit-logs` | logHabit | bearer | 391 |
 
 ## `therapy-submissions`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/therapy-submissions` | listTherapySubmissions | bearer | 390 |
-| POST | `/v1/therapy-submissions` | createTherapySubmission | bearer | 391 |
-| GET | `/v1/therapy-submissions/{submission_id}` | getTherapySubmission | bearer | 392 |
-| PUT | `/v1/therapy-submissions/{submission_id}` | updateTherapySubmission | bearer | 393 |
-| POST | `/v1/therapy-submissions/{submission_id}/share` | shareTherapySubmission | bearer | 394 |
-| DELETE | `/v1/therapy-submissions/{submission_id}` | deleteTherapySubmission | bearer | 395 |
+| GET | `/v1/therapy-submissions` | listTherapySubmissions | bearer | 393 |
+| POST | `/v1/therapy-submissions` | createTherapySubmission | bearer | 394 |
+| GET | `/v1/therapy-submissions/{submission_id}` | getTherapySubmission | bearer | 395 |
+| PUT | `/v1/therapy-submissions/{submission_id}` | updateTherapySubmission | bearer | 396 |
+| POST | `/v1/therapy-submissions/{submission_id}/share` | shareTherapySubmission | bearer | 397 |
+| DELETE | `/v1/therapy-submissions/{submission_id}` | deleteTherapySubmission | bearer | 398 |
 
 ## `admin`
 
 | Method | Path | Handler | Auth | Baris |
 |---|---|---|---|---:|
-| GET | `/v1/admin/users` | listAdminUsers | bearer (admin) | 397 |
-| PATCH | `/v1/admin/users/{user_id}` | updateAdminUser | bearer (admin) | 398 |
-| DELETE | `/v1/admin/users/{user_id}` | deleteAdminUser | bearer (admin) | 399 |
-| GET | `/v1/admin/credentials/pending` | listPendingCredentials | bearer (admin) | 400 |
-| POST | `/v1/admin/credentials/{id}/verify` | verifyCredential | bearer (admin) | 401 |
-| POST | `/v1/admin/doctors` | createAdminDoctor | bearer (admin) | 402 |
-| GET | `/v1/admin/doctors` | listAdminDoctors | bearer (admin) | 403 |
-| GET | `/v1/admin/doctors/{user_id}` | getAdminDoctor | bearer (admin) | 404 |
-| PUT | `/v1/admin/doctors/{user_id}` | updateAdminDoctor | bearer (admin) | 405 |
-| GET | `/v1/admin/overview` | adminOverview | bearer (admin) | 410 |
-| GET | `/v1/admin/payments` | listAdminPayments | bearer (admin) | 411 |
-| GET | `/v1/admin/payments/{payment_id}` | getAdminPayment | bearer (admin) | 412 |
-| POST | `/v1/admin/payments/{payment_id}/override` | overrideAdminPayment | bearer (admin) | 413 |
-| GET | `/v1/admin/pricing` | listAdminPricing | bearer (admin) | 414 |
-| PUT | `/v1/admin/pricing/{professional_id}` | updateAdminPricing | bearer (admin) | 415 |
-| GET | `/v1/admin/refunds` | listAdminRefunds | bearer (admin) | 416 |
-| POST | `/v1/admin/users/{user_id}/reset-password` | resetAdminUserPassword | bearer (admin) | 417 |
-| POST | `/v1/admin/users/{user_id}/revoke-sessions` | revokeAdminUserSessions | bearer (admin) | 418 |
+| GET | `/v1/admin/users` | listAdminUsers | bearer (admin) | 400 |
+| PATCH | `/v1/admin/users/{user_id}` | updateAdminUser | bearer (admin) | 401 |
+| DELETE | `/v1/admin/users/{user_id}` | deleteAdminUser | bearer (admin) | 402 |
+| GET | `/v1/admin/credentials/pending` | listPendingCredentials | bearer (admin) | 403 |
+| POST | `/v1/admin/credentials/{id}/verify` | verifyCredential | bearer (admin) | 404 |
+| POST | `/v1/admin/doctors` | createAdminDoctor | bearer (admin) | 405 |
+| GET | `/v1/admin/doctors` | listAdminDoctors | bearer (admin) | 406 |
+| GET | `/v1/admin/doctors/{user_id}` | getAdminDoctor | bearer (admin) | 407 |
+| PUT | `/v1/admin/doctors/{user_id}` | updateAdminDoctor | bearer (admin) | 408 |
+| GET | `/v1/admin/overview` | adminOverview | bearer (admin) | 413 |
+| GET | `/v1/admin/payments` | listAdminPayments | bearer (admin) | 414 |
+| GET | `/v1/admin/payments/{payment_id}` | getAdminPayment | bearer (admin) | 415 |
+| POST | `/v1/admin/payments/{payment_id}/override` | overrideAdminPayment | bearer (admin) | 416 |
+| GET | `/v1/admin/pricing` | listAdminPricing | bearer (admin) | 417 |
+| PUT | `/v1/admin/pricing/{professional_id}` | updateAdminPricing | bearer (admin) | 418 |
+| GET | `/v1/admin/refunds` | listAdminRefunds | bearer (admin) | 419 |
+| POST | `/v1/admin/users/{user_id}/reset-password` | resetAdminUserPassword | bearer (admin) | 420 |
+| POST | `/v1/admin/users/{user_id}/revoke-sessions` | revokeAdminUserSessions | bearer (admin) | 421 |
 

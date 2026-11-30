@@ -460,3 +460,7 @@ Rujukan: [spesifikasi](superpowers/specs/2026-11-09-clinical-experience-design.m
 - Migrasi 036–040 telah diterapkan di produksi dan diverifikasi ulang pada rilis0.1.17+18.
   Normalisasi durasi lama di bawah 60 menit tidak mengubah jam mulai;
   irisan antarsesi legacy harus diperiksa sebelum rilis.
+
+## Reschedule konsultasi
+
+Reschedule pasien memakai satu kuota per ID sesi, dengan batas 24 jam inklusif dan pilihan slot reguler. Tawaran profesional perlu persetujuan pasien. Lihat [Spesifikasi Reschedule](RESCHEDULE_SPEC.md).

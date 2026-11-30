@@ -28,19 +28,20 @@ func cancellationHasPenalty(status string, now, start time.Time) bool {
 }
 
 // CancelCareSession commits the cancellation and its financial outcome together.
-func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID, reason string) (CareSession, CareRefund, *ChatMessage, error) {
+func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID, reason string, offerMessage ...*ChatMessage) (CareSession, CareRefund, *ChatMessage, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return CareSession{}, CareRefund{}, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var current, patient, professional, method string
-	var bookingID, packageID sql.NullString
-	var start time.Time
-	var duration int
-	if err := tx.QueryRowContext(ctx, `SELECT status, patient_id, professional_id, scheduled_at, duration_minutes, booking_id, package_id, session_type
-		FROM care_sessions WHERE id=$1 FOR UPDATE`, sessionID).Scan(&current, &patient, &professional, &start, &duration, &bookingID, &packageID, &method); err != nil {
+	cs, err := getCareSession(ctx, tx, sessionID, " FOR UPDATE OF cs")
+	if err != nil {
 		return CareSession{}, CareRefund{}, nil, err
+	}
+	current, patient, professional := cs.Status, cs.PatientID, cs.ProfessionalID
+	var packageID sql.NullString
+	if cs.PackageID != nil {
+		packageID = sql.NullString{String: *cs.PackageID, Valid: true}
 	}
 	isPatient := role == "patient" && actorID == patient
 	isProfessional := role == "professional" && actorID == professional
@@ -67,21 +68,68 @@ func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID,
 		return CareSession{}, CareRefund{}, nil, ErrCareSessionTerminal
 	}
 	now := clock.Now()
-	if !now.Before(start.Add(time.Duration(duration) * time.Minute)) {
+	if !now.Before(cs.ScheduledAt.Add(time.Duration(cs.DurationMinutes) * time.Minute)) {
 		return CareSession{}, CareRefund{}, nil, ErrCareCancellationEnded
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE care_sessions SET status=$2,cancel_reason=$3,cancelled_by=$4,updated_at=$5
-		WHERE id=$1`, sessionID, status, strings.TrimSpace(reason), actorID, now); err != nil {
-		return CareSession{}, CareRefund{}, nil, err
-	}
-	penalty := cancellationHasPenalty(status, now, start)
-	refund, err := recordCancellationOutcome(ctx, tx, sessionID, patient, professional, actorID,
-		packageID, bookingID, penalty, now)
+	cs, err = getCareSession(ctx, tx, sessionID, "")
 	if err != nil {
 		return CareSession{}, CareRefund{}, nil, err
 	}
-	if err := deactivateCancelledOneTimeLink(ctx, tx, sessionID); err != nil {
+	var withdrawn ChatMessage
+	// Patients who cancel when professional unavailability is on record
+	// receive the same protection as a professional cancellation.
+	if cs.RescheduleOffer != nil {
+		offer := *cs.RescheduleOffer
+		if offer.Status == "pending" && offer.UnavailableAtOriginal {
+			status, role, actorID = "cancelled_by_professional", "professional", professional
+		}
+		if offer.Status == "pending" {
+			withdrawn, err = updateRescheduleOffer(ctx, tx, cs, offer, "withdrawn", false, true)
+			if err != nil {
+				return CareSession{}, CareRefund{}, nil, err
+			}
+		} else if offer.FollowUpRequired {
+			if _, err := tx.ExecContext(ctx, `UPDATE care_reschedule_offers SET follow_up_required=false WHERE id=$1`, offer.ID); err != nil {
+				return CareSession{}, CareRefund{}, nil, err
+			}
+		}
+	}
+	refund, message, err := cancelCareSessionLocked(ctx, tx, cs, status, role, actorID, reason, now)
+	if err != nil {
 		return CareSession{}, CareRefund{}, nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CareSession{}, CareRefund{}, nil, err
+	}
+	if len(offerMessage) > 0 && offerMessage[0] != nil {
+		*offerMessage[0] = withdrawn
+	}
+	_ = s.AddAuditLog(ctx, actorID, patient, "care_session."+status, "care_session", sessionID, nil)
+	cs, err = s.GetCareSession(ctx, sessionID)
+	return cs, refund, message, err
+}
+
+func cancelCareSessionLocked(ctx context.Context, tx *sql.Tx, cs CareSession, status, role, actorID, reason string, now time.Time) (CareRefund, *ChatMessage, error) {
+	sessionID, patient, professional, method, start := cs.ID, cs.PatientID, cs.ProfessionalID, cs.SessionType, cs.ScheduledAt
+	var bookingID, packageID sql.NullString
+	if cs.BookingID != nil {
+		bookingID = sql.NullString{String: *cs.BookingID, Valid: true}
+	}
+	if cs.PackageID != nil {
+		packageID = sql.NullString{String: *cs.PackageID, Valid: true}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE care_sessions SET status=$2,cancel_reason=$3,cancelled_by=$4,updated_at=$5
+		WHERE id=$1`, sessionID, status, strings.TrimSpace(reason), actorID, now); err != nil {
+		return CareRefund{}, nil, err
+	}
+	penalty := cancellationHasPenalty(status, now, cs.RefundReferenceAt)
+	refund, err := recordCancellationOutcome(ctx, tx, sessionID, patient, professional, actorID,
+		packageID, bookingID, penalty, now)
+	if err != nil {
+		return CareRefund{}, nil, err
+	}
+	if err := deactivateCancelledOneTimeLink(ctx, tx, sessionID); err != nil {
+		return CareRefund{}, nil, err
 	}
 	outcome := "none"
 	switch {
@@ -96,14 +144,14 @@ func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID,
 		"outcome": outcome, "refund_amount": refund.Amount,
 	})
 	if err != nil {
-		return CareSession{}, CareRefund{}, nil, err
+		return CareRefund{}, nil, err
 	}
 	message := &ChatMessage{
 		ID:        ClinicalRetryID("session_cancellation", actorID, sessionID),
 		PatientID: patient, ProfessionalID: professional, SenderID: actorID,
 		Text: "Sesi Dibatalkan oleh Profesional", Kind: "session_cancellation", Metadata: metadata,
 	}
-	if isPatient {
+	if role == "patient" {
 		message.Text = "Sesi Dibatalkan oleh Pasien"
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO chat_messages
@@ -112,14 +160,9 @@ func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID,
 		RETURNING sender_name, created_at`, message.ID, patient, professional, actorID,
 		message.Text, message.Kind, string(metadata), now).Scan(&message.SenderName, &message.CreatedAt)
 	if err != nil {
-		return CareSession{}, CareRefund{}, nil, err
+		return CareRefund{}, nil, err
 	}
-	if err := tx.Commit(); err != nil {
-		return CareSession{}, CareRefund{}, nil, err
-	}
-	_ = s.AddAuditLog(ctx, actorID, patient, "care_session."+status, "care_session", sessionID, nil)
-	cs, err := s.GetCareSession(ctx, sessionID)
-	return cs, refund, message, err
+	return refund, message, nil
 }
 
 func recordCancellationOutcome(ctx context.Context, tx *sql.Tx, sessionID, patient, professional, actorID string,

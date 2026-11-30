@@ -74,6 +74,24 @@ func run() error {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
+			sweepCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			err := app.RunCareRescheduleSweep(sweepCtx)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				logger.Warn("gagal memproses tawaran waktu khusus kedaluwarsa", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
 			refundCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 			err := app.RunCareCancellationRefunds(refundCtx)
 			cancel()
