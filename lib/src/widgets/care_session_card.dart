@@ -1516,6 +1516,9 @@ class _CompletedSessionPrompt extends StatefulWidget {
 
 class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
   final _focus = TextEditingController();
+  final _focusNode = FocusNode();
+  final _contentScrollController = ScrollController();
+  final _focusFieldKey = GlobalKey();
   int _days = 7;
   bool _recommend = false,
       _sending = false,
@@ -1524,8 +1527,32 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_ensureFocusVisible);
+  }
+
+  void _ensureFocusVisible() {
+    if (!_focusNode.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _focusFieldKey.currentContext;
+      if (!mounted || target == null || !_focusNode.hasFocus) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: .25,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
   void dispose() {
     _focus.dispose();
+    _focusNode
+      ..removeListener(_ensureFocusVisible)
+      ..dispose();
+    _contentScrollController.dispose();
     super.dispose();
   }
 
@@ -1585,12 +1612,15 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
   Widget build(BuildContext context) {
     final session = widget.session;
     final end = session.notesDeadline?.subtract(const Duration(hours: 24));
+    final view = MediaQuery.sizeOf(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final available = (view.height - keyboard - 24).clamp(220.0, view.height);
+    final contentMaxHeight = (available - 150).clamp(120.0, 620.0);
     return PopScope(
       canPop: !_sending,
       child: AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        scrollable: true,
         insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
         titlePadding: const EdgeInsets.fromLTRB(20, 15, 15, 7),
         contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
@@ -1606,186 +1636,224 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
               onPressed: _sending ? null : () => Navigator.pop(context),
               icon: const Icon(Icons.close_rounded)),
         ]),
-        content:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xfff5eafa),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.assignment_outlined,
-                      size: 13, color: MalvaColors.seed),
-                  SizedBox(width: 5),
-                  Text('LAPORAN & CATATAN MEDIS',
-                      style: TextStyle(
-                          color: MalvaColors.seed,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800)),
-                ]),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Text('Lengkapi ringkasan klinis untuk pasien Anda',
-              style: TextStyle(color: Color(0xff6b7280))),
-          const SizedBox(height: 12),
-          ListTile(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            tileColor: const Color(0xfff7f0fa),
-            leading: CircleAvatar(
-              backgroundColor: const Color(0xff722592),
-              foregroundColor: Colors.white,
-              child: Text(session.patientName
-                  .trim()
-                  .split(RegExp(r'\s+'))
-                  .where((part) => part.isNotEmpty)
-                  .take(2)
-                  .map((part) => part.characters.first.toUpperCase())
-                  .join()),
-            ),
-            title: Wrap(
-                spacing: 6,
-                runSpacing: 3,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                      session.patientName.isEmpty
-                          ? 'Pasien'
-                          : session.patientName,
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  DecoratedBox(
-                      decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(7)),
-                      child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 3),
-                          child: Text(
-                              session.packageId == null
-                                  ? 'Sesi Sekali'
-                                  : 'Paket',
-                              style: const TextStyle(
-                                  color: MalvaColors.seed,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700)))),
-                ]),
-            subtitle: Text(
-                end == null ? '' : 'Selesai ${formatWibDateTime(end)} WIB'),
-          ),
-          if (session.packageId == null) ...[
-            const SizedBox(height: 12),
-            Container(
-              decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: const Color(0xffe7e5eb)),
-                  borderRadius: BorderRadius.circular(16)),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Material(
-                      type: MaterialType.transparency,
-                      child: SwitchListTile(
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 10),
-                        secondary: const Icon(Icons.event_available_outlined,
-                            color: MalvaColors.seed),
-                        title: const Text('Rekomendasikan sesi lanjutan',
-                            style: TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle:
-                            const Text('Kirim pengingat jadwal ke pasien'),
-                        value: _recommend,
-                        onChanged: _sending || _sent
-                            ? null
-                            : (value) => setState(() => _recommend = value),
-                      ),
-                    ),
-                    if (_recommend)
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: const BoxDecoration(
-                            color: Color(0xfff9f5fa),
-                            borderRadius: BorderRadius.vertical(
-                                bottom: Radius.circular(16))),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const Text('Pilih jadwal yang tersedia',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.w700)),
-                              const SizedBox(height: 4),
-                              IntrinsicHeight(
-                                child: Row(
-                                  spacing: 6,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final entry
-                                        in sessionFollowUpIntervals.entries)
-                                      Expanded(
-                                        child: Semantics(
-                                          selected: _days == entry.key,
-                                          child: OutlinedButton(
-                                            onPressed: _sending || _sent
-                                                ? null
-                                                : () => setState(
-                                                    () => _days = entry.key),
-                                            style: OutlinedButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 4,
-                                                      vertical: 8),
-                                              minimumSize: const Size(0, 44),
-                                              backgroundColor:
-                                                  _days == entry.key
-                                                      ? const Color(0xff722592)
-                                                      : Colors.white,
-                                              foregroundColor:
-                                                  _days == entry.key
-                                                      ? Colors.white
-                                                      : const Color(0xff374151),
-                                              side: const BorderSide(
-                                                  color: Color(0xffe1d2ea)),
-                                              shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          12)),
-                                              textStyle: const TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700),
-                                            ),
-                                            child: Text(entry.value,
-                                                textAlign: TextAlign.center),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                  controller: _focus,
-                                  enabled: !_sending && !_sent,
-                                  maxLines: 3,
-                                  maxLength: 2000,
-                                  decoration: const InputDecoration(
-                                      labelText:
-                                          'Fokus & Tujuan Pendampingan')),
+        content: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: contentMaxHeight),
+            child: SingleChildScrollView(
+                controller: _contentScrollController,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: const Color(0xfff5eafa),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 5),
+                            child:
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.assignment_outlined,
+                                  size: 13, color: MalvaColors.seed),
+                              SizedBox(width: 5),
+                              Flexible(
+                                  child: Text('LAPORAN & CATATAN MEDIS',
+                                      softWrap: true,
+                                      style: TextStyle(
+                                          color: MalvaColors.seed,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800))),
                             ]),
+                          ),
+                        ),
                       ),
-                  ]),
-            ),
-          ],
-          if (_error != null)
-            Text(_error!, style: const TextStyle(color: MalvaColors.danger)),
-        ]),
+                      const SizedBox(height: 10),
+                      const Text('Lengkapi ringkasan klinis untuk pasien Anda',
+                          style: TextStyle(color: Color(0xff6b7280))),
+                      const SizedBox(height: 12),
+                      ListTile(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                        tileColor: const Color(0xfff7f0fa),
+                        leading: CircleAvatar(
+                          backgroundColor: const Color(0xff722592),
+                          foregroundColor: Colors.white,
+                          child: Text(session.patientName
+                              .trim()
+                              .split(RegExp(r'\s+'))
+                              .where((part) => part.isNotEmpty)
+                              .take(2)
+                              .map(
+                                  (part) => part.characters.first.toUpperCase())
+                              .join()),
+                        ),
+                        title: Wrap(
+                            spacing: 6,
+                            runSpacing: 3,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                  session.patientName.isEmpty
+                                      ? 'Pasien'
+                                      : session.patientName,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800)),
+                              DecoratedBox(
+                                  decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(7)),
+                                  child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 3),
+                                      child: Text(
+                                          session.packageId == null
+                                              ? 'Sesi Sekali'
+                                              : 'Paket',
+                                          style: const TextStyle(
+                                              color: MalvaColors.seed,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700)))),
+                            ]),
+                        subtitle: Text(end == null
+                            ? ''
+                            : 'Selesai ${formatWibDateTime(end)} WIB'),
+                      ),
+                      if (session.packageId == null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          decoration: BoxDecoration(
+                              color: Colors.white,
+                              border:
+                                  Border.all(color: const Color(0xffe7e5eb)),
+                              borderRadius: BorderRadius.circular(16)),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Material(
+                                  type: MaterialType.transparency,
+                                  child: SwitchListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 10),
+                                    secondary: const Icon(
+                                        Icons.event_available_outlined,
+                                        color: MalvaColors.seed),
+                                    title: const Text(
+                                        'Rekomendasikan sesi lanjutan',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w700)),
+                                    subtitle: const Text(
+                                        'Kirim pengingat jadwal ke pasien'),
+                                    value: _recommend,
+                                    onChanged: _sending || _sent
+                                        ? null
+                                        : (value) =>
+                                            setState(() => _recommend = value),
+                                  ),
+                                ),
+                                if (_recommend)
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: const BoxDecoration(
+                                        color: Color(0xfff9f5fa),
+                                        borderRadius: BorderRadius.vertical(
+                                            bottom: Radius.circular(16))),
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          const Text(
+                                              'Pilih jadwal yang tersedia',
+                                              style: TextStyle(
+                                                  fontWeight: FontWeight.w700)),
+                                          const SizedBox(height: 4),
+                                          IntrinsicHeight(
+                                            child: Row(
+                                              spacing: 6,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                for (final entry
+                                                    in sessionFollowUpIntervals
+                                                        .entries)
+                                                  Expanded(
+                                                    child: Semantics(
+                                                      selected:
+                                                          _days == entry.key,
+                                                      child: OutlinedButton(
+                                                        onPressed: _sending ||
+                                                                _sent
+                                                            ? null
+                                                            : () => setState(
+                                                                () => _days =
+                                                                    entry.key),
+                                                        style: OutlinedButton
+                                                            .styleFrom(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal: 4,
+                                                                  vertical: 8),
+                                                          minimumSize:
+                                                              const Size(0, 44),
+                                                          backgroundColor:
+                                                              _days == entry.key
+                                                                  ? const Color(
+                                                                      0xff722592)
+                                                                  : Colors
+                                                                      .white,
+                                                          foregroundColor:
+                                                              _days == entry.key
+                                                                  ? Colors.white
+                                                                  : const Color(
+                                                                      0xff374151),
+                                                          side: const BorderSide(
+                                                              color: Color(
+                                                                  0xffe1d2ea)),
+                                                          shape: RoundedRectangleBorder(
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          12)),
+                                                          textStyle:
+                                                              const TextStyle(
+                                                                  fontSize: 12,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700),
+                                                        ),
+                                                        child: Text(entry.value,
+                                                            textAlign: TextAlign
+                                                                .center),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          TextField(
+                                              key: _focusFieldKey,
+                                              controller: _focus,
+                                              focusNode: _focusNode,
+                                              enabled: !_sending && !_sent,
+                                              maxLines: 3,
+                                              maxLength: 2000,
+                                              decoration: const InputDecoration(
+                                                  labelText:
+                                                      'Fokus & Tujuan Pendampingan')),
+                                        ]),
+                                  ),
+                              ]),
+                        ),
+                      ],
+                      if (_error != null)
+                        Text(_error!,
+                            style: const TextStyle(color: MalvaColors.danger)),
+                    ]))),
         actions: [
-          if (_recommend)
+          if (_recommend) ...[
             SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -1800,6 +1868,8 @@ class _CompletedSessionPromptState extends State<_CompletedSessionPrompt> {
                       backgroundColor: const Color(0xff722592),
                       minimumSize: const Size(0, 48)),
                 )),
+            const SizedBox(height: 12),
+          ],
           SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
