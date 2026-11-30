@@ -2612,123 +2612,130 @@ class _ChatBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isMine = message.isMine;
     final outgoingText = isMine && message.kind == 'text';
+    final textOnly = message.kind == 'text';
     final showIdentity = !outgoingText && (isProfessional || !isMine);
     const outgoingMeta = Color(0xffefdcf4);
+    final chatWidth = MediaQuery.sizeOf(context).width - 32;
+    final maxWidth = chatWidth * (textOnly ? .85 : .88);
+    final minWidth =
+        textOnly ? (isProfessional ? 240.0 : 124.0).clamp(0.0, maxWidth) : 0.0;
 
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.88,
-        ),
-        margin: const EdgeInsets.only(bottom: 4),
-        padding: outgoingText
-            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
-            : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: outgoingText
-              ? null
-              : showIdentity
-                  ? Colors.white
-                  : const Color(0xFFF1E6FA),
-          gradient: outgoingText
-              ? const LinearGradient(
-                  colors: [Color(0xff532173), Color(0xff7d2997)])
-              : null,
-          border: Border.all(color: const Color(0xFFECE4F5)),
-          borderRadius: outgoingText
-              ? const BorderRadius.only(
-                  topLeft: Radius.circular(17),
-                  topRight: Radius.circular(2),
-                  bottomLeft: Radius.circular(17),
-                  bottomRight: Radius.circular(17))
-              : BorderRadius.circular(18),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x05000000), blurRadius: 10, offset: Offset(0, 3))
-          ],
-        ),
-        child: _ChatMessageActions(
-          onDelete: onDelete,
-          child: InkWell(
-            onTap: onOpenRecord,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showIdentity)
-                  Padding(
-                      padding: const EdgeInsets.only(bottom: 9),
-                      child: Row(children: [
-                        if (isProfessional)
-                          ProfessionalAvatar(
-                              displayName: message.senderName,
-                              photoUrl: senderPhotoUrl,
-                              radius: 14,
-                              borderRadius: BorderRadius.circular(14))
-                        else
-                          PatientAvatar(
-                              displayName: message.senderName,
-                              avatar: senderPatientAvatar,
-                              radius: 14,
-                              borderRadius: BorderRadius.circular(8)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: Text(message.senderName,
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: MalvaColors.ink))),
-                        const SizedBox(width: 6),
-                        Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                                color: const Color(0xFFF5EBFF),
-                                borderRadius: BorderRadius.circular(5)),
-                            child: Text(senderRole,
-                                style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: MalvaColors.seed))),
-                      ])),
-                if (message.kind == 'file') ...[
-                  _FileBubble(message: message, isMine: false),
-                  const SizedBox(height: 6),
-                ] else if (message.kind == 'voice') ...[
-                  _VoiceBubble(message: message, isMine: false),
-                  const SizedBox(height: 6),
-                ] else if (message.kind != 'text') ...[
-                  _SharedCardBubble(message: message, isMine: false),
-                  const SizedBox(height: 6),
-                ],
-                Text(
-                  message.text,
-                  style: TextStyle(
-                    color: outgoingText ? Colors.white : MalvaColors.ink,
-                    fontWeight: FontWeight.w400,
-                    height: 1.4,
-                    fontSize: 14,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: minWidth, maxWidth: maxWidth),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 4),
+          padding: outgoingText
+              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+              : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: outgoingText
+                ? null
+                : showIdentity
+                    ? Colors.white
+                    : const Color(0xFFF1E6FA),
+            gradient: outgoingText
+                ? const LinearGradient(
+                    colors: [Color(0xff532173), Color(0xff7d2997)])
+                : null,
+            border: Border.all(color: const Color(0xFFECE4F5)),
+            borderRadius: outgoingText
+                ? const BorderRadius.only(
+                    topLeft: Radius.circular(17),
+                    topRight: Radius.circular(2),
+                    bottomLeft: Radius.circular(17),
+                    bottomRight: Radius.circular(17))
+                : BorderRadius.circular(18),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x05000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 3))
+            ],
+          ),
+          child: _ChatMessageActions(
+            onDelete: onDelete,
+            child: InkWell(
+              onTap: onOpenRecord,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (showIdentity)
+                    Padding(
+                        padding: const EdgeInsets.only(bottom: 9),
+                        child: Row(children: [
+                          if (isProfessional)
+                            ProfessionalAvatar(
+                                displayName: message.senderName,
+                                photoUrl: senderPhotoUrl,
+                                radius: 14,
+                                borderRadius: BorderRadius.circular(14))
+                          else
+                            PatientAvatar(
+                                displayName: message.senderName,
+                                avatar: senderPatientAvatar,
+                                radius: 14,
+                                borderRadius: BorderRadius.circular(8)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: Text(message.senderName,
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: MalvaColors.ink))),
+                          const SizedBox(width: 6),
+                          Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                  color: const Color(0xFFF5EBFF),
+                                  borderRadius: BorderRadius.circular(5)),
+                              child: Text(senderRole,
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: MalvaColors.seed))),
+                        ])),
+                  if (message.kind == 'file') ...[
+                    _FileBubble(message: message, isMine: false),
+                    const SizedBox(height: 6),
+                  ] else if (message.kind == 'voice') ...[
+                    _VoiceBubble(message: message, isMine: false),
+                    const SizedBox(height: 6),
+                  ] else if (message.kind != 'text') ...[
+                    _SharedCardBubble(message: message, isMine: false),
+                    const SizedBox(height: 6),
+                  ],
+                  Text(
+                    message.text,
+                    style: TextStyle(
+                      color: outgoingText ? Colors.white : MalvaColors.ink,
+                      fontWeight: FontWeight.w400,
+                      height: 1.4,
+                      fontSize: 14,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Align(
-                    alignment: Alignment.centerRight,
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(ChatScreen.formatMessageTime(message.timestamp),
-                          style: TextStyle(
-                              fontSize: 10,
-                              color: outgoingText
-                                  ? outgoingMeta
-                                  : Colors.black38)),
-                      if (outgoingText && message.id.isNotEmpty) ...[
-                        const SizedBox(width: 4),
-                        const Icon(Icons.check_rounded,
-                            size: 13,
-                            color: outgoingMeta,
-                            semanticLabel: 'Terkirim'),
-                      ],
-                    ])),
-              ],
+                  const SizedBox(height: 4),
+                  Align(
+                      alignment: Alignment.centerRight,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(ChatScreen.formatMessageTime(message.timestamp),
+                            style: TextStyle(
+                                fontSize: 10,
+                                color: outgoingText
+                                    ? outgoingMeta
+                                    : Colors.black38)),
+                        if (outgoingText && message.id.isNotEmpty) ...[
+                          const SizedBox(width: 4),
+                          const Icon(Icons.check_rounded,
+                              size: 13,
+                              color: outgoingMeta,
+                              semanticLabel: 'Terkirim'),
+                        ],
+                      ])),
+                ],
+              ),
             ),
           ),
         ),
