@@ -1311,12 +1311,7 @@ class _MedicationConsistencyCard extends StatelessWidget {
       ),
     );
     if (!checkinLayout) return card;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      card,
-      Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5),
-          child: historyRow),
-    ]);
+    return card;
   }
 
   static String _shortDate(DateTime value) {

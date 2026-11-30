@@ -287,14 +287,12 @@ class _ClinicalNotificationCard extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-          gradient: gradient,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: .18))),
+          gradient: gradient, borderRadius: BorderRadius.circular(20)),
       padding: const EdgeInsets.only(left: 4),
       child: ColoredBox(
           color: Colors.white,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(15),
             child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -517,7 +515,6 @@ class _PublishedNoteCard extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: _gradient,
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: const Color(0xffeadcea)),
         boxShadow: const [
           BoxShadow(
               color: Color(0x10000000), blurRadius: 3, offset: Offset(0, 2)),
@@ -527,7 +524,7 @@ class _PublishedNoteCard extends StatelessWidget {
       child: ColoredBox(
         color: Colors.white,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(13),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(
               width: 40,

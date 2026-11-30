@@ -187,10 +187,10 @@ class _ProScheduleScreenState extends ConsumerState<ProScheduleScreen>
         api: api,
         isCurrent: isCurrent,
         isOwner: isOwner,
-        onNotes: () async {
+        onNotes: (latestSession) async {
           await Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ProfessionalSessionNotesScreen(
-              session: session,
+              session: latestSession,
               accessToken: token,
               apiClient: api,
             ),

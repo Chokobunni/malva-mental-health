@@ -5,6 +5,7 @@ import '../models.dart';
 import '../services/malva_api_client.dart';
 import '../services/medication_reminder_service.dart';
 import 'history_log_screen.dart';
+import 'medication_history_screen.dart';
 import 'medication_screen.dart';
 import 'mood_screen.dart';
 
@@ -33,6 +34,25 @@ class MoodMedicationCheckinScreen extends ConsumerStatefulWidget {
 class _MoodMedicationCheckinScreenState
     extends ConsumerState<MoodMedicationCheckinScreen> {
   int _tab = 0;
+
+  String get _historyLabel => _tab == 0 ? 'Riwayat Mood' : 'Riwayat Obat';
+
+  Future<void> _openHistory() async {
+    final screen = _tab == 0
+        ? HistoryLogScreen(
+            session: widget.session,
+            apiClient: widget.apiClient,
+          )
+        : MedicationHistoryScreen(
+            session: widget.session,
+            apiClient: widget.apiClient,
+          );
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => screen),
+    );
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +113,8 @@ class _MoodMedicationCheckinScreenState
                   )),
                   const SizedBox(width: 8),
                   IconButton(
-                    tooltip: 'Riwayat Aktivitas',
+                    key: const ValueKey('checkin-history'),
+                    tooltip: _historyLabel,
                     style: IconButton.styleFrom(
                       backgroundColor: const Color(0x1fffffff),
                       side: const BorderSide(color: Color(0x3dffffff)),
@@ -106,14 +127,7 @@ class _MoodMedicationCheckinScreenState
                       height: 20,
                       excludeFromSemantics: true,
                     ),
-                    onPressed: () => Navigator.push<void>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => HistoryLogScreen(
-                            session: widget.session,
-                            apiClient: widget.apiClient),
-                      ),
-                    ),
+                    onPressed: _openHistory,
                   ),
                 ]),
               ),

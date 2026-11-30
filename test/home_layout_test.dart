@@ -45,7 +45,7 @@ void main() {
     expect(find.text('Terapi Psikologis'), findsOneWidget);
 
     expect(find.text('Asesmen'), findsOneWidget);
-    expect(find.text('Riwayat Aktivitas'), findsNothing);
+    expect(find.text('Riwayat Mood'), findsNothing);
     expect(find.text('Mulai'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Asesmen')).dy,
         greaterThan(tester.getTopLeft(find.text('Terapi Psikologis')).dy));
@@ -78,10 +78,10 @@ void main() {
   testWidgets('check-in header uses the supplied icon to open activity history',
       (tester) async {
     await pumpHome(tester);
-    final history = find.byTooltip('Riwayat Aktivitas');
-    expect(history, findsNothing);
     await tester.tap(find.text('Check-in Mood & Obat').hitTestable());
     await tester.pumpAndSettle();
+    final history = find.byTooltip('Riwayat Mood');
+    expect(history, findsOneWidget);
 
     final icon = find.descendant(
       of: history,
@@ -96,7 +96,7 @@ void main() {
 
     await tester.tap(history);
     await tester.pumpAndSettle();
-    expect(find.text('Riwayat Aktivitas'), findsOneWidget);
+    expect(find.text('Riwayat Mood'), findsOneWidget);
   });
 
   testWidgets('check-in tabs and back work on a narrow phone', (tester) async {
@@ -115,7 +115,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Kepatuhan hari ini'), findsOneWidget);
     expect(find.text('Ringkasan Konsistensi'), findsOneWidget);
-    expect(find.byTooltip('Riwayat Aktivitas'), findsOneWidget);
+    expect(find.byTooltip('Riwayat Obat'), findsOneWidget);
 
     await tester.tap(find.text('Mood'));
     await tester.pumpAndSettle();

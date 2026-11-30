@@ -63,6 +63,47 @@ void main() {
     });
   }
   for (final kind in ['clinical_profile', 'session_summary']) {
+    testWidgets(
+        'notification keeps the left accent without an outer border for $kind',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: ClinicalChatCard(
+        message: ChatMessage(
+            id: kind,
+            senderId: 'pro',
+            senderName: 'Profesional',
+            text: '',
+            timestamp: wibNow(),
+            isMine: false,
+            kind: kind,
+            metadata: kind == 'session_summary'
+                ? const {'session_id': 'session-1', 'published_note': true}
+                : null),
+        isPatient: true,
+        onAction: () {},
+      ))));
+      final outer = find.byWidgetPredicate((widget) {
+        if (widget is! Container || widget.decoration is! BoxDecoration) {
+          return false;
+        }
+        final decoration = widget.decoration! as BoxDecoration;
+        return decoration.gradient != null &&
+            decoration.borderRadius == BorderRadius.circular(20);
+      });
+      expect(outer, findsOneWidget);
+      final decoration =
+          tester.widget<Container>(outer).decoration! as BoxDecoration;
+      expect(decoration.border, isNull);
+      expect(decoration.gradient, isNotNull);
+      expect(
+          find.text(kind == 'clinical_profile'
+              ? 'Profil Klinis Pasien'
+              : 'Catatan Sesi Konseling'),
+          findsOneWidget);
+      expect(find.byType(Divider), findsOneWidget);
+    });
+
     testWidgets('$kind notification opens without embedding clinical contents',
         (tester) async {
       var opened = false;
