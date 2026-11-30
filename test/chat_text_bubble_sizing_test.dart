@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -108,13 +110,17 @@ void main() {
         backendUserId: 'patient',
         displayName: 'Pasien',
         accessToken: 'token'));
+    final captureKey = GlobalKey();
     await tester.runAsync(() => tester.pumpWidget(UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(
-            theme: buildMalvaTheme(),
-            home: const ChatScreen(
-                otherUserId: 'professional',
-                otherUserName: 'dr. Hafid Algistian, Sp.KJ')))));
+        child: RepaintBoundary(
+          key: captureKey,
+          child: MaterialApp(
+              theme: buildMalvaTheme(),
+              home: const ChatScreen(
+                  otherUserId: 'professional',
+                  otherUserName: 'dr. Hafid Algistian, Sp.KJ')),
+        ))));
     for (var attempt = 0; attempt < 100 && sockets.isEmpty; attempt++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -136,5 +142,18 @@ void main() {
     expect(professionalBubble.width, lessThanOrEqualTo(available * .85 + 1));
     expect(find.text(longText), findsOneWidget);
     expect(tester.takeException(), isNull);
+    final output = Platform.environment['MALVA_CHAT_CHECKIN_CAPTURE_DIR'];
+    if (output != null) {
+      await tester.runAsync(() async {
+        Directory(output).createSync(recursive: true);
+        final boundary = captureKey.currentContext!.findRenderObject()
+            as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 2);
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        await File('$output/chat-bubbles-standard.png')
+            .writeAsBytes(data!.buffer.asUint8List());
+        image.dispose();
+      });
+    }
   });
 }

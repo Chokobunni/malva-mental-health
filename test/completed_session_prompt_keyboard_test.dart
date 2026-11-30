@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,19 +60,23 @@ void main() {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final captureKey = GlobalKey();
     await tester.pumpWidget(ProviderScope(
       overrides: [
         currentSessionProvider.overrideWith((ref) => owner),
         apiClientProvider.overrideWithValue(api),
       ],
-      child: MaterialApp(
-        home: CareSessionDetailScreen(
-          card: CareSessionCard(
-            session: BackendCareSession.fromJson(session),
-            role: UserRole.professional,
-            apiClient: api,
-            onOpenChat: () {},
-            onChanged: () async {},
+      child: RepaintBoundary(
+        key: captureKey,
+        child: MaterialApp(
+          home: CareSessionDetailScreen(
+            card: CareSessionCard(
+              session: BackendCareSession.fromJson(session),
+              role: UserRole.professional,
+              apiClient: api,
+              onOpenChat: () {},
+              onChanged: () async {},
+            ),
           ),
         ),
       ),
@@ -96,5 +103,18 @@ void main() {
     expect(tester.getRect(field).bottom, lessThanOrEqualTo(640 - 300));
     expect(tester.widget<TextField>(field).controller!.text,
         'Pantau perkembangan pasien');
+    final output = Platform.environment['MALVA_CHAT_CHECKIN_CAPTURE_DIR'];
+    if (output != null) {
+      await tester.runAsync(() async {
+        Directory(output).createSync(recursive: true);
+        final boundary = captureKey.currentContext!.findRenderObject()
+            as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 2);
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        await File('$output/completed-session-keyboard.png')
+            .writeAsBytes(data!.buffer.asUint8List());
+        image.dispose();
+      });
+    }
   });
 }
