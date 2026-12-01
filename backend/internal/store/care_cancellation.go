@@ -13,7 +13,7 @@ import (
 
 var ErrCareCancellationEnded = errors.New("sesi sudah berakhir dan tidak bisa dibatalkan")
 var ErrCareCancellationRefundManual = errors.New("refund sesi memerlukan penanganan manual")
-var ErrCareCancellationOfferChanged = errors.New("Tawaran atau jadwal sesi sudah berubah. Muat ulang status sesi.")
+var ErrCareCancellationOfferChanged = errors.New("tawaran atau jadwal sesi sudah berubah")
 
 const automaticRefundPrefix = "auto:session-cancellation:"
 const automaticCreditPrefix = "credit:session-cancellation:"

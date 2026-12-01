@@ -602,7 +602,7 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 		updated, refund, message, err := s.store.CancelCareSession(r.Context(), sessionID, claims.Role, claims.Subject, reason, expectedOfferID, &offerMessage)
 		if err != nil {
 			if errors.Is(err, store.ErrCareCancellationOfferChanged) {
-				writeUserError(w, http.StatusConflict, err.Error())
+				writeUserError(w, http.StatusConflict, "Tawaran atau jadwal sesi sudah berubah. Muat ulang status sesi.")
 			} else if errors.Is(err, store.ErrCareSessionTerminal) || errors.Is(err, store.ErrCareCancellationEnded) {
 				writeUserError(w, http.StatusBadRequest, err.Error())
 			} else {
