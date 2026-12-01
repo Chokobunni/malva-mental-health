@@ -7,12 +7,14 @@ import '../models.dart';
 import '../services/malva_api_client.dart';
 import '../theme.dart';
 import '../ai/assessment_interpretation.dart';
+import '../widgets/assessment_reference.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/malva_components.dart';
 import '../widgets/therapy_library.dart';
 import 'chat/screening_answers_sheet.dart';
 import 'safety/emergency_dashboard_screen.dart';
 import '../widgets/share_professional_sheet.dart';
+import '../widgets/shared_record_detail.dart';
 import '../time/wib.dart';
 
 part 'assessment_history_summary.dart';
@@ -327,6 +329,18 @@ Future<void> showAssessmentHistoryDetail(
           ),
         );
       }
+      if (owner?.role == UserRole.professional) {
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .85),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+              child: _ProfessionalAssessmentDetail(entry: entry),
+            ),
+          ),
+        );
+      }
       if (entry.screening != null ||
           isCompleteAssessmentAnswers(entry.moduleId, entry.answers)) {
         return _AssessmentHistorySummary(entry: entry, owner: owner);
@@ -344,6 +358,86 @@ Future<void> showAssessmentHistoryDetail(
       );
     }),
   );
+}
+
+class _ProfessionalAssessmentDetail extends StatelessWidget {
+  const _ProfessionalAssessmentDetail({required this.entry});
+
+  final AssessmentHistoryEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
+    final screening = entry.screening;
+    if (screening != null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SharedRecordDetail.screening(screening: screening),
+        const SizedBox(height: 14),
+        Text('Skor asesmen adalah alat bantu skrining, bukan diagnosis.',
+            style: TextStyle(fontSize: 11.5, color: onSurfaceVariant)),
+      ]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: entry.color.withValues(alpha: 0.14),
+              child: Icon(entry.icon, color: entry.color),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 16),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    formatAssessmentDate(entry.date),
+                    style: TextStyle(fontSize: 12, color: onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            if (entry.isShared)
+              const StatusPill(
+                label: 'Dibagikan',
+                color: MalvaColors.mint,
+                icon: Icons.send_rounded,
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (entry.module?.isAssessment == true)
+          AssessmentResultCard(
+            moduleId: entry.moduleId,
+            answers: entry.answers,
+          )
+        else
+          _WorksheetAnswerList(
+            moduleId: entry.moduleId,
+            answers: entry.answers,
+            summary: entry.subtitle,
+            color: entry.color,
+          ),
+        // Disclaimer hanya relevan untuk hasil skrining/asesmen. Worksheet
+        // terapi (mis. "Latihan Pernapasan Teratur") bukan hasil ukur, jadi
+        // tidak perlu catatan ini.
+        if (entry.isAssessmentResult) ...[
+          const SizedBox(height: 14),
+          Text(
+            'Skor asesmen adalah alat bantu skrining, bukan diagnosis.',
+            style: TextStyle(fontSize: 11.5, color: onSurfaceVariant),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// Daftar jawaban worksheet non-assessment (therapy record) di dalam detail.
@@ -677,6 +771,111 @@ Widget _historyClinicalLabel(
         ? '$label: ${score.score}/${score.maxScore}${level.isEmpty ? '' : ' ($domain $level)'}'
         : '$label Belum tersedia',
     _severityColor(level),
+  );
+}
+
+class ProfessionalAssessmentHistoryCard extends StatelessWidget {
+  const ProfessionalAssessmentHistoryCard({
+    super.key,
+    required this.entry,
+    required this.onTap,
+  });
+
+  final AssessmentHistoryEntry entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
+    final instrument = entry.isScreening
+        ? AssessmentInstrument.phqGad
+        : AssessmentInstrument.fromId(entry.moduleId);
+    final screening = entry.screening;
+    return SoftCard(
+      onTap: onTap,
+      color: Colors.white,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (instrument != null)
+            instrument.icon(39)
+          else
+            CircleAvatar(
+              backgroundColor: entry.color.withValues(alpha: 0.14),
+              child: Icon(entry.icon, color: entry.color),
+            ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.title,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900, fontSize: 14),
+                ),
+                if (entry.isShared) ...[
+                  const SizedBox(height: 4),
+                  const StatusPill(
+                    label: 'Dibagikan',
+                    color: MalvaColors.mint,
+                    icon: Icons.send_rounded,
+                  ),
+                ],
+                if (screening != null) ...[
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 5, runSpacing: 5, children: [
+                    _scoreLabel('PHQ-9', screening.phq9),
+                    _scoreLabel('GAD-7', screening.gad7),
+                  ]),
+                ] else if (entry.subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    entry.subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: onSurfaceVariant),
+                  ),
+                ],
+                const SizedBox(height: 3),
+                Row(children: [
+                  const Icon(Icons.schedule_rounded,
+                      size: 14, color: Color(0xff8794a1)),
+                  const SizedBox(width: 5),
+                  Expanded(
+                      child: Text(
+                    formatAssessmentDate(entry.date),
+                    style: TextStyle(fontSize: 11.5, color: onSurfaceVariant),
+                  )),
+                ]),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _scoreLabel(String label, BackendAssessmentSummary score) {
+  final color = switch (score.level.toLowerCase()) {
+    'minimal' || 'mild' => const Color(0xff087356),
+    'moderate' => const Color(0xff945418),
+    'moderately_severe' || 'severe' || 'crisis' => const Color(0xffac254f),
+    _ => const Color(0xff53616e),
+  };
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: color.withValues(alpha: .20)),
+      color: color.withValues(alpha: .06),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      child: Text(_screeningScorePart(label, score),
+          style: TextStyle(
+              color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+    ),
   );
 }
 
