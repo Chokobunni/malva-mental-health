@@ -359,7 +359,7 @@ func TestActivateVideoServerNotConfiguredDoesNotAskProfessionalToPressButton(t *
 		t.Errorf("pesan pasien menjanjikan link sebelum sesi padahal integrasi server mati: %q", patientNote.Body)
 	}
 	// Tetap menenangkan: sesi & pembayaran tidak hangus.
-	if !strings.Contains(patientNote.Body, "Sesi pada") {
+	if !strings.Contains(patientNote.Body, f.prof.DisplayName) || !strings.Contains(patientNote.Body, notificationDateTime(session.ScheduledAt)) {
 		t.Errorf("pesan pasien harus tetap menyebut sesi terjadwal: %q", patientNote.Body)
 	}
 }
@@ -392,17 +392,17 @@ func TestActivatePackageNotifiesActualSessionCount(t *testing.T) {
 		t.Fatalf("aktivasi paket tidak boleh error: %v", err)
 	}
 
-	profNote := findNotification(t, st, f.prof.ID, "package_activated")
-	if !strings.Contains(profNote.Body, "paket 8 sesi") {
-		t.Errorf("pesan profesional = %q, mau menyebut \"paket 8 sesi\"", profNote.Body)
-	}
-	if strings.Contains(profNote.Body, "paket 4 sesi") {
-		t.Errorf("pesan profesional masih memakai angka hardcoded 4: %q", profNote.Body)
+	profNote := findNotification(t, st, f.prof.ID, "session_scheduled")
+	if want := "Ada sesi baru yang dijadwalkan dengan " + f.patient.DisplayName + "."; profNote.Body != want {
+		t.Errorf("pesan profesional = %q, mau %q", profNote.Body, want)
 	}
 
 	patientNote := findNotification(t, st, f.patient.ID, "package_activated")
 	if !strings.Contains(patientNote.Body, "Paket 8 sesi") {
 		t.Errorf("pesan pasien = %q, mau menyebut \"Paket 8 sesi\"", patientNote.Body)
+	}
+	if !strings.Contains(patientNote.Body, f.prof.DisplayName) || strings.Contains(patientNote.Body, wantURL) || patientNote.Data["meeting_url"] != "" {
+		t.Errorf("pesan paket harus menyebut nama dan tidak memuat tautan video: %q", patientNote.Body)
 	}
 	if strings.Contains(patientNote.Body, "Paket 4 sesi") {
 		t.Errorf("pesan pasien masih memakai angka hardcoded 4: %q", patientNote.Body)

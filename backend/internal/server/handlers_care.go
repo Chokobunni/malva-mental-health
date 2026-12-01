@@ -501,13 +501,6 @@ func (s *Server) shareTherapySubmission(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	// Notifikasi ke profesional (in-app) bila dibagikan.
-	if professionalID != "" {
-		s.notifyPatient(r, professionalID, "therapy_shared",
-			"Worksheet terapi baru dibagikan oleh pasien.",
-			"Pasien membagikan worksheet terapi untuk kamu tinjau.",
-			map[string]string{"submission_id": sub.ID, "module_id": sub.ModuleID})
-	}
 	// Pesan chat: agar percakapan profesional benar-benar memuat worksheet yang
 	// dibagikan. Sebelumnya status hanya berubah jadi "Dibagikan" tanpa pesan
 	// apa pun, sehingga detail messages kosong.

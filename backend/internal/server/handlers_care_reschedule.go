@@ -236,16 +236,14 @@ func (s *Server) resolveCareRescheduleOffer(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) notifyCareRescheduled(ctx context.Context, session store.CareSession) {
-	payload := map[string]string{"session_id": session.ID}
-	body := "Sesi dipindahkan ke " + session.ScheduledAt.In(wibLoc).Format("02/01/2006 15:04") + " WIB."
 	for _, user := range []string{session.PatientID, session.ProfessionalID} {
-		s.notifyUser(ctx, user, "session_rescheduled", "Jadwal sesi dipindahkan", body, payload)
+		s.notifyCareSession(ctx, user, "session_rescheduled", session)
 	}
 }
 
 func (s *Server) publishCareRescheduleChange(ctx context.Context, change store.CareRescheduleChange) (store.CareSession, []string) {
 	session := change.Session
-	payload := map[string]string{"session_id": session.ID}
+	payload := sessionNotificationData(session)
 	for _, message := range change.Messages {
 		recipient := session.PatientID
 		if message.SenderID == session.PatientID {
@@ -260,17 +258,18 @@ func (s *Server) publishCareRescheduleChange(ctx context.Context, change store.C
 			continue
 		}
 		if metadata["offer_status"] == "pending" {
-			s.notifyUser(ctx, session.PatientID, "session_reschedule_offer", "Tawaran waktu khusus", "Buka detail sesi atau percakapan untuk meninjau tawaran.", payload)
-		} else {
-			for _, user := range []string{session.PatientID, session.ProfessionalID} {
-				s.notifyUser(ctx, user, "session_reschedule_offer_updated", "Status tawaran berubah", "Buka detail sesi atau percakapan untuk melihat status jadwal.", payload)
+			if session.RescheduleOffer != nil {
+				payload["scheduled_at"] = session.RescheduleOffer.ProposedScheduledAt.In(wibLoc).Format(time.RFC3339)
 			}
+			s.notifyUser(ctx, session.PatientID, "session_reschedule_offer", "", "", payload)
+		} else {
+			s.notifyCareSession(ctx, session.ProfessionalID, "session_reschedule_offer_updated", session)
 		}
 	}
 	if change.Cancelled {
 		s.cancelMeetEventBestEffort(ctx, s.calendar, session.ProfessionalID, session.GoogleEventID)
-		s.notifyUser(ctx, session.PatientID, "session_cancelled_professional", "Sesi dibatalkan profesional", "Profesional membatalkan sesi. Buka detail sesi untuk melihat pengembalian dana atau kredit.", payload)
-		s.notifyUser(ctx, session.ProfessionalID, "session_reschedule_offer_updated", "Sesi dibatalkan", "Sesi dibatalkan setelah tawaran waktu khusus ditutup.", payload)
+		s.notifyCareSession(ctx, session.PatientID, "session_cancelled_professional", session)
+		s.notifyCareSession(ctx, session.ProfessionalID, "session_reschedule_offer_cancelled", session)
 	}
 	if change.ChangedSchedule {
 		updated, warnings := s.syncRescheduledCareSession(ctx, session)

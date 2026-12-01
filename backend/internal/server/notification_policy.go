@@ -91,7 +91,7 @@ func digestBody(kind string, count int, professionalName string) string {
 	case "screening_reviewed":
 		return fmt.Sprintf("%d pembaruan screening dari %s.", count, professionalName)
 	case "health_record_updated":
-		return fmt.Sprintf("%d pembaruan Health Record dari %s.", count, professionalName)
+		return fmt.Sprintf("%d pembaruan Profil Klinis dari %s.", count, professionalName)
 	case "professional_note_shared":
 		return fmt.Sprintf("%d catatan baru dari %s.", count, professionalName)
 	case "therapy_shared":

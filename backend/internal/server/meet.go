@@ -52,24 +52,14 @@ const meetPendingWarning = "Jadwal tersimpan, tetapi link Google Meet belum ters
 // menampilkan tombol "Hubungkan" ke layar Akun Google.
 const meetPendingCode = "meet_belum_aktif"
 
-// meetPendingNotices menyusun teks notifikasi "link Meet belum ada" untuk
-// pasien (sufiks badan) dan profesional (judul + badan).
-//
-// serverUnavailable=true berarti integrasi Google di server mati
-// (ErrMeetUnavailable): tombol "Buat link Meet" akan membalas 501, sehingga
-// profesional TIDAK boleh disuruh menekannya (jalan buntu), dan pasien tidak
-// boleh dijanjikan link "sebelum sesi dimulai" karena tidak ada yang bisa
-// memenuhi janji itu sampai admin mengaktifkan integrasi. Pesannya tetap
-// menenangkan: sesi sudah terjadwal dan pembayaran tidak hangus.
-func meetPendingNotices(when string, serverUnavailable bool) (patientSuffix, profTitle, profBody string) {
+// Meet preparation failures are actionable only when the server is configured.
+func meetPendingNotices(when string, serverUnavailable bool) (title, body string) {
 	if serverUnavailable {
-		return " Link video akan dibuat otomatis setelah integrasi video di server aktif; hubungi dukungan bila sesi sudah dekat dan link belum muncul.",
-			"Link Google Meet belum bisa dibuat",
-			"Sesi video dengan pasien dijadwalkan pada " + when + " tetapi integrasi Google Meet di server belum aktif. Tidak ada tindakan yang bisa dilakukan dari akun Anda; link dibuat otomatis begitu admin mengaktifkan integrasi."
+		return "Panggilan Video Belum Tersedia",
+			"Sesi video dijadwalkan pada " + when + ". Integrasi panggilan video belum aktif."
 	}
-	return " Link video akan tersedia sebelum sesi dimulai.",
-		"Buat link Google Meet untuk sesi ini",
-		"Sesi video dengan pasien dijadwalkan pada " + when + " tetapi link Meet belum ada. Buka detail sesi lalu tekan \"Buat link Meet\"."
+	return "Siapkan Sesi Video",
+		"Sesi video dijadwalkan pada " + when + ". Buka detail sesi untuk menyiapkan panggilan video."
 }
 
 // errMeetNoLink: event dibuat tetapi Google tidak mengembalikan entry point
@@ -632,7 +622,7 @@ func (s *Server) setManualMeetLinkHandler(w http.ResponseWriter, r *http.Request
 	}
 	// Beri tahu pasien bahwa link video sudah tersedia.
 	s.notifyPatient(r, cs.PatientID, "session_meet_ready", "Link video call siap",
-		"Profesional menambahkan link video untuk sesimu. Buka detail sesi untuk bergabung.",
+		"Tautan panggilan video tersedia di detail sesi.",
 		map[string]string{"session_id": cs.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"session": updated, "manual": true})
 }
@@ -740,11 +730,11 @@ func (s *Server) ensureMeetLinkHandler(w http.ResponseWriter, r *http.Request, c
 	// Beri tahu lawan bicara bahwa link sudah tersedia.
 	if isProf {
 		s.notifyPatient(r, cs.PatientID, "session_meet_ready", "Link video call siap",
-			"Link Google Meet untuk sesimu sudah tersedia. Buka detail sesi untuk bergabung.",
+			"Tautan panggilan video tersedia di detail sesi.",
 			map[string]string{"session_id": cs.ID})
 	} else {
 		s.notifyPatient(r, cs.ProfessionalID, "session_meet_ready", "Link video call siap",
-			"Pasien membuka link Google Meet untuk sesi ini.",
+			"Tautan panggilan video tersedia di detail sesi.",
 			map[string]string{"session_id": cs.ID, "patient_id": cs.PatientID})
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"session": careSessionForRole(updated, claims.Role), "created": true})
@@ -776,26 +766,11 @@ func (s *Server) RunSessionReminders(ctx context.Context) (int, error) {
 		}
 	}
 	for _, cs := range sessions {
-		// Sesi video tanpa link: coba buat sekarang agar pengingat berisi link.
 		if cs.SessionType == "video" {
 			cs = s.ensureMeetLinkBestEffort(ctx, cs)
 		}
-		when := cs.ScheduledAt.In(clock.Location()).Format("02 Jan 15:04")
-		link := ""
-		if strings.TrimSpace(cs.MeetingURL) != "" {
-			link = " Link: " + cs.MeetingURL
-		}
-		s.notifyUser(ctx, cs.PatientID, "session_reminder",
-			"Sesi dimulai sebentar lagi",
-			"Sesi dengan profesional dimulai "+when+"."+link,
-			map[string]string{"session_id": cs.ID, "meeting_url": cs.MeetingURL})
-		profBody := "Sesi dengan pasien dimulai " + when + "." + link
-		if strings.TrimSpace(cs.PatientName) != "" {
-			profBody = "Sesi dengan " + cs.PatientName + " dimulai " + when + "." + link
-		}
-		s.notifyUser(ctx, cs.ProfessionalID, "session_reminder",
-			"Sesi dimulai sebentar lagi", profBody,
-			map[string]string{"session_id": cs.ID, "meeting_url": cs.MeetingURL, "patient_id": cs.PatientID})
+		s.notifyCareSession(ctx, cs.PatientID, "session_reminder", cs)
+		s.notifyCareSession(ctx, cs.ProfessionalID, "session_reminder", cs)
 		if err := s.store.MarkSessionReminderSent(ctx, cs.ID); err != nil {
 			logWarn("gagal menandai pengingat terkirim", "error", err, "session", cs.ID)
 			continue

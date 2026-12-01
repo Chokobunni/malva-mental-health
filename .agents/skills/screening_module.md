@@ -98,3 +98,5 @@ Modul skrining kesehatan mental. Skoring dihitung **di server** (bukan hanya kli
 
 Chat pasien dan profesional menampilkan rincian untuk asesmen baru dan riwayat yang telah dibagikan. DASS-21 memakai satu baris filter Semua, Depresi, Kecemasan dan Stres tanpa panel CF di bubble. WHO-5 memuat legenda 0–5. Filter Skor tertinggi pada DASS-21 dan PHQ-9/GAD-7 memakai skor maksimum dari tab aktif dan menampilkan semua jawaban yang seri. PHQ-9 mendahului GAD-7 di filter Semua, dan jawaban positif pada butir keselamatan diberi penanda. Detail mengikuti akses record, dan detail yang terbuka disembunyikan ketika akun berubah atau pesan dihapus.
 - Detail ber-ID yang ditolak/hilang tidak memakai snapshot sebagai pengganti otorisasi. Preview tiga assessment membuka popup entri tepat yang diklik, termasuk retake instrumen sama. Header Lihat semua tetap membuka riwayat lengkap.
+
+Ringkasan riwayat pasien memakai tata letak khusus PHQ-9/GAD-7, DASS-21, dan WHO-5. Rincian membuka komponen jawaban chat dengan jawaban tersimpan dan penjagaan akun. Tombol unduh memakai pemilih simpan PDF.

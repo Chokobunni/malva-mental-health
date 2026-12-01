@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -72,8 +73,11 @@ func (s *Server) clinicalProfileConsentAllows(r *http.Request, patientID, profes
 	return consent.ShareHealthRecord
 }
 
-func (s *Server) publishClinicalProfileCard(message *store.ChatMessage) {
+func (s *Server) publishClinicalProfileCard(ctx context.Context, message *store.ChatMessage) {
 	if message != nil {
 		s.publishChatMessage(*message, message.PatientID)
+		s.notifyUser(ctx, message.PatientID, "health_record_updated", "", "", map[string]string{
+			"professional_id": message.ProfessionalID,
+		})
 	}
 }

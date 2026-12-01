@@ -3314,8 +3314,6 @@ class _TherapySubmissionsScreenState
           const Color(0xfffaf4fe)
         ),
     };
-    final statusColor =
-        item.isShared ? const Color(0xff178a70) : const Color(0xffb8731b);
     final radius = BorderRadius.circular(17);
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -3372,38 +3370,6 @@ class _TherapySubmissionsScreenState
                               )),
                             ]),
                           ],
-                          const SizedBox(height: 7),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 9, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: item.isShared
-                                  ? const Color(0xffeafcf4)
-                                  : const Color(0xfffffae8),
-                              border: Border.all(
-                                  color: item.isShared
-                                      ? const Color(0xffc8edde)
-                                      : const Color(0xfff3e8b6)),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child:
-                                Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(
-                                  item.isShared
-                                      ? Icons.send_outlined
-                                      : Icons.folder_outlined,
-                                  size: 12,
-                                  color: statusColor),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                  child: Text(
-                                      item.isShared ? 'Dibagikan' : 'Tersimpan',
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: statusColor))),
-                            ]),
-                          ),
                         ],
                       ),
                     ),
@@ -3680,12 +3646,6 @@ class _TherapyRecordPreviewCard extends StatelessWidget {
                       if (created != null)
                         Text(formatTherapyRecordDate(created),
                             style: Theme.of(context).textTheme.bodySmall),
-                      StatusPill(
-                        label: item.isShared ? 'Dibagikan' : 'Tersimpan',
-                        color: item.isShared
-                            ? MalvaColors.mint
-                            : Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
                     ],
                   ),
                 ],
@@ -3899,11 +3859,6 @@ class TherapySubmissionView extends StatelessWidget {
             Expanded(
               child: Text(title,
                   style: const TextStyle(fontWeight: FontWeight.w900)),
-            ),
-            StatusPill(
-              label: isShared ? 'Dibagikan' : 'Tersimpan',
-              color: MalvaColors.mint,
-              icon: Icons.send_rounded,
             ),
           ],
         ),

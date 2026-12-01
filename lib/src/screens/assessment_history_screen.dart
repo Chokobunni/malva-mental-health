@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../platform/platform_providers.dart';
 import '../providers/providers.dart';
 import '../models.dart';
 import '../services/malva_api_client.dart';
 import '../theme.dart';
-import '../widgets/assessment_reference.dart';
+import '../ai/assessment_interpretation.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/malva_components.dart';
 import '../widgets/therapy_library.dart';
-import '../widgets/shared_record_detail.dart';
+import 'chat/screening_answers_sheet.dart';
+import 'safety/emergency_dashboard_screen.dart';
 import '../widgets/share_professional_sheet.dart';
 import '../time/wib.dart';
+
+part 'assessment_history_summary.dart';
 
 // ============================================================
 // ASSESSMENT RECORD — riwayat skrining & assessment pasien.
@@ -307,115 +311,39 @@ Future<void> showAssessmentHistoryDetail(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    useSafeArea: true,
+    clipBehavior: Clip.antiAlias,
+    constraints: const BoxConstraints(maxWidth: 640),
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    builder: (sheetContext) => SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
-        ),
-        // Scrollable: detail DASS-21 (tiga subskala + tabel rentang) bisa
-        // lebih tinggi dari layar.
+    builder: (sheetContext) => Consumer(builder: (context, ref, _) {
+      if (ref.watch(currentSessionProvider) != owner) {
+        return const SafeArea(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+                'Akun telah berubah. Buka kembali riwayat milik akun ini.'),
+          ),
+        );
+      }
+      if (entry.screening != null ||
+          isCompleteAssessmentAnswers(entry.moduleId, entry.answers)) {
+        return _AssessmentHistorySummary(entry: entry, owner: owner);
+      }
+      return SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
-          child: Consumer(builder: (context, ref, _) {
-            if (ref.watch(currentSessionProvider) != owner) {
-              return const Text(
-                  'Akun telah berubah. Buka kembali record milik akun ini.');
-            }
-            return _AssessmentDetailBody(entry: entry);
-          }),
-        ),
-      ),
-    ),
-  );
-}
-
-/// Isi bottom sheet detail: judul, tanggal, lalu kartu sesuai jenis hasil.
-class _AssessmentDetailBody extends StatelessWidget {
-  const _AssessmentDetailBody({required this.entry});
-
-  final AssessmentHistoryEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
-    final screening = entry.screening;
-    if (screening != null) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SharedRecordDetail.screening(screening: screening),
-        const SizedBox(height: 14),
-        Text('Skor asesmen adalah alat bantu skrining, bukan diagnosis.',
-            style: TextStyle(fontSize: 11.5, color: onSurfaceVariant)),
-        const SizedBox(height: 12),
-        AssessmentRecordShareActions(entry: entry),
-      ]);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: entry.color.withValues(alpha: 0.14),
-              child: Icon(entry.icon, color: entry.color),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    entry.title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w900, fontSize: 16),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    formatAssessmentDate(entry.date),
-                    style: TextStyle(fontSize: 12, color: onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            if (entry.isShared)
-              const StatusPill(
-                label: 'Dibagikan',
-                color: MalvaColors.mint,
-                icon: Icons.send_rounded,
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (entry.module?.isAssessment == true)
-          AssessmentResultCard(
-            moduleId: entry.moduleId,
-            answers: entry.answers,
-          )
-        else
-          _WorksheetAnswerList(
+          padding: const EdgeInsets.all(18),
+          child: _WorksheetAnswerList(
             moduleId: entry.moduleId,
             answers: entry.answers,
             summary: entry.subtitle,
             color: entry.color,
           ),
-        // Disclaimer hanya relevan untuk hasil skrining/asesmen. Worksheet
-        // terapi (mis. "Latihan Pernapasan Teratur") bukan hasil ukur, jadi
-        // tidak perlu catatan ini.
-        if (entry.isAssessmentResult) ...[
-          const SizedBox(height: 14),
-          Text(
-            'Skor asesmen adalah alat bantu skrining, bukan diagnosis.',
-            style: TextStyle(fontSize: 11.5, color: onSurfaceVariant),
-          ),
-          const SizedBox(height: 12),
-          AssessmentRecordShareActions(entry: entry),
-        ],
-      ],
-    );
-  }
+        ),
+      );
+    }),
+  );
 }
 
 /// Daftar jawaban worksheet non-assessment (therapy record) di dalam detail.
@@ -640,96 +568,115 @@ class AssessmentHistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
-    final instrument = entry.isScreening
-        ? AssessmentInstrument.phqGad
-        : AssessmentInstrument.fromId(entry.moduleId);
     final screening = entry.screening;
-    return SoftCard(
+    final isDass = entry.moduleId == 'dass21';
+    final isWho = entry.moduleId == 'who5';
+    final valid = isCompleteAssessmentAnswers(entry.moduleId, entry.answers);
+    final dass = isDass && valid ? scoreDass21(entry.answers) : null;
+    final who = isWho && valid ? scoreWho5(entry.answers) : null;
+    final (icon, color) = switch (entry.moduleId) {
+      'dass21' => (Icons.assignment_outlined, const Color(0xff2863c8)),
+      'who5' => (Icons.favorite_rounded, _wellBeing),
+      _ => (Icons.check_box_outlined, const Color(0xff8b449f)),
+    };
+    final title = isDass
+        ? 'DASS-21 (Skala Depresi, Kecemasan, dan Stres)'
+        : isWho
+            ? 'WHO-5 (Well-Being Index)'
+            : entry.title;
+    return _summaryCard(
       onTap: onTap,
-      color: Colors.white,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      radius: 23,
+      padding: const EdgeInsets.all(18),
+      border: isWho ? const Color(0xffddd5e7) : _summaryBorder,
+      Row(
         children: [
-          if (instrument != null)
-            instrument.icon(39)
-          else
-            CircleAvatar(
-              backgroundColor: entry.color.withValues(alpha: 0.14),
-              child: Icon(entry.icon, color: entry.color),
-            ),
-          const SizedBox(width: 12),
           Expanded(
-            child: Column(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  entry.title,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w900, fontSize: 14),
+                _AssessmentIcon(icon, color, size: 46),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: const TextStyle(
+                            color: _summaryInk,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          )),
+                      if (screening != null) ...[
+                        const SizedBox(height: 8),
+                        _historyClinicalLabel(
+                            'PHQ-9', 'Depresi', screening.phq9),
+                        const SizedBox(height: 5),
+                        _historyClinicalLabel(
+                            'GAD-7', 'Kecemasan', screening.gad7),
+                      ] else if (dass != null) ...[
+                        for (final (label, score, level) in [
+                          ('Depresi', dass.depression, dass.depressionLevel),
+                          ('Kecemasan', dass.anxiety, dass.anxietyLevel),
+                          ('Stres', dass.stress, dass.stressLevel),
+                        ]) ...[
+                          const SizedBox(height: 5),
+                          _AssessmentBadge(
+                              '$label $score ($level)', _severityColor(level)),
+                        ],
+                      ] else if (who != null) ...[
+                        const SizedBox(height: 8),
+                        Text.rich(
+                          TextSpan(
+                            style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.45,
+                                color: _summaryMuted),
+                            children: [
+                              TextSpan(
+                                text: 'Skor ${who.raw}/25 (${who.percent}%)',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: _summaryInk),
+                              ),
+                              TextSpan(
+                                  text: who.lowWellbeing
+                                      ? ' • Indikasi kesejahteraan rendah, disarankan skrining lanjutan.'
+                                      : ' • ${who.level}.'),
+                            ],
+                          ),
+                        ),
+                      ] else if (entry.subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(entry.subtitle,
+                            style: const TextStyle(color: _summaryMuted)),
+                      ],
+                      const SizedBox(height: 10),
+                      _SummaryDate(date: entry.date),
+                    ],
+                  ),
                 ),
-                if (entry.isShared) ...[
-                  const SizedBox(height: 4),
-                  const StatusPill(
-                    label: 'Dibagikan',
-                    color: MalvaColors.mint,
-                    icon: Icons.send_rounded,
-                  ),
-                ],
-                if (screening != null) ...[
-                  const SizedBox(height: 6),
-                  Wrap(spacing: 5, runSpacing: 5, children: [
-                    _scoreLabel('PHQ-9', screening.phq9),
-                    _scoreLabel('GAD-7', screening.gad7),
-                  ]),
-                ] else if (entry.subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    entry.subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, color: onSurfaceVariant),
-                  ),
-                ],
-                const SizedBox(height: 3),
-                Row(children: [
-                  const Icon(Icons.schedule_rounded,
-                      size: 14, color: Color(0xff8794a1)),
-                  const SizedBox(width: 5),
-                  Expanded(
-                      child: Text(
-                    formatAssessmentDate(entry.date),
-                    style: TextStyle(fontSize: 11.5, color: onSurfaceVariant),
-                  )),
-                ]),
               ],
             ),
           ),
+          const Icon(Icons.chevron_right_rounded,
+              size: 20, color: _summaryMuted),
         ],
       ),
     );
   }
 }
 
-Widget _scoreLabel(String label, BackendAssessmentSummary score) {
-  final color = switch (score.level.toLowerCase()) {
-    'minimal' || 'mild' => const Color(0xff087356),
-    'moderate' => const Color(0xff945418),
-    'moderately_severe' || 'severe' || 'crisis' => const Color(0xffac254f),
-    _ => const Color(0xff53616e),
-  };
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: color.withValues(alpha: .20)),
-      color: color.withValues(alpha: .06),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-      child: Text(_screeningScorePart(label, score),
-          style: TextStyle(
-              color: color, fontSize: 12, fontWeight: FontWeight.w700)),
-    ),
+Widget _historyClinicalLabel(
+    String label, String domain, BackendAssessmentSummary score) {
+  final level = _screeningLevelLabel(score.level);
+  final valid =
+      score.score >= 0 && score.maxScore > 0 && score.score <= score.maxScore;
+  return _AssessmentBadge(
+    valid
+        ? '$label: ${score.score}/${score.maxScore}${level.isEmpty ? '' : ' ($domain $level)'}'
+        : '$label Belum tersedia',
+    _severityColor(level),
   );
 }
 
@@ -744,9 +691,11 @@ class AssessmentRecordShareActions extends ConsumerStatefulWidget {
     super.key,
     required this.entry,
     this.shareLabel = 'Bagikan ke profesional',
+    this.summaryFooter = false,
   });
   final AssessmentHistoryEntry entry;
   final String shareLabel;
+  final bool summaryFooter;
   @override
   ConsumerState<AssessmentRecordShareActions> createState() =>
       _AssessmentRecordShareActionsState();
@@ -803,6 +752,16 @@ class _AssessmentRecordShareActionsState
           ]);
         }
         lines.add('Hasil skrining adalah alat bantu, bukan diagnosis.');
+        if (widget.summaryFooter) {
+          final bytes = await ref
+              .read(exportServiceProvider)
+              .buildPdf(title: entry.title, lines: lines);
+          if (!_ownerMatches) return;
+          final saved = await ref.read(savePdfFileProvider)(
+              'malva_assessment_record.pdf', bytes);
+          if (saved) _toast('Hasil asesmen tersimpan sebagai PDF.');
+          return;
+        }
         await ref.read(exportServiceProvider).sharePdf(
             title: entry.title,
             lines: lines,
@@ -867,6 +826,30 @@ class _AssessmentRecordShareActionsState
       if (next != _owner && mounted) Navigator.maybePop(context);
     });
     if (_owner?.role != UserRole.patient) return const SizedBox.shrink();
+    if (widget.summaryFooter) {
+      return Row(children: [
+        Expanded(
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: _summaryPurple),
+            onPressed: _busy ? null : () => _share(pdf: false),
+            icon: const Icon(Icons.send_outlined, size: 18),
+            label: Text(widget.shareLabel),
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffeff2f7),
+              foregroundColor: _summaryInk,
+            ),
+            onPressed: _busy ? null : () => _share(pdf: true),
+            icon: const Icon(Icons.file_download_outlined, size: 18),
+            label: const Text('Unduh PDF'),
+          ),
+        ),
+      ]);
+    }
     return Wrap(spacing: 8, runSpacing: 8, children: [
       OutlinedButton.icon(
           onPressed: _busy ? null : () => _share(pdf: false),

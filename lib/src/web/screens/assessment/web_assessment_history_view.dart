@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
-import '../../../theme.dart';
+import '../../../screens/assessment_history_screen.dart';
 import '../../services/web_assessment_service.dart';
-import '../../web_format.dart';
 import '../../web_theme.dart';
 import '../../widgets/web_admin_widgets.dart';
 import '../../widgets/web_page_header.dart';
 
 /// Riwayat asesmen web: gabungan screening (PHQ-9 + GAD-7) dan therapy
-/// submission (DASS-21 / WHO-5), dengan filter instrumen dan dialog detail.
+/// submission (DASS-21 / WHO-5), dengan filter instrumen dan panel Ringkasan Hasil.
 class WebAssessmentHistoryView extends StatefulWidget {
   const WebAssessmentHistoryView({
     super.key,
@@ -116,9 +115,12 @@ class _WebAssessmentHistoryViewState extends State<WebAssessmentHistoryView> {
           ],
         ),
         const SizedBox(height: 14),
-        WebAdminCard(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-          child: _buildBody(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: _buildBody(),
+          ),
         ),
       ],
     );
@@ -132,204 +134,23 @@ class _WebAssessmentHistoryViewState extends State<WebAssessmentHistoryView> {
       return WebAdminError(error: widget.error!, onRetry: widget.onRefresh);
     }
     final entries = _filtered;
-    return WebAdminTable(
-      minWidth: 1120,
-      emptyMessage: 'Belum ada hasil asesmen pada filter ini.',
-      columns: const <WebAdminColumn>[
-        WebAdminColumn('TANGGAL (WIB)', 160),
-        WebAdminColumn('INSTRUMEN', 170),
-        WebAdminColumn('SKOR', 280),
-        WebAdminColumn('LEVEL', 130),
-        WebAdminColumn('CF', 80),
-        WebAdminColumn('DIBAGIKAN', 130),
-        WebAdminColumn('', 100, align: Alignment.centerRight),
-      ],
-      rowKeyBuilder: (int index) => Key('history-row-${entries[index].id}'),
-      rows: entries
-          .map(
-            (WebAssessmentHistoryEntry entry) => <Widget>[
-              Text(
-                formatWibDateTimeOrDash(entry.createdAt),
-                style: const TextStyle(fontSize: 12),
-              ),
-              Text(
-                entry.instrument.shortTitle,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                entry.scoreText,
-                style: const TextStyle(fontSize: 12),
-              ),
-              WebStatusPill(
-                label: entry.level,
-                color: entry.level.toLowerCase() == 'krisis'
-                    ? MalvaColors.danger
-                    : MalvaColors.seed,
-              ),
-              Text(
-                '${entry.certaintyPercent}%',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                entry.shared ? 'Sudah' : 'Belum',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: entry.shared
-                      ? const Color(0xFF1F7A66)
-                      : const Color(0xFF8B8194),
-                ),
-              ),
-              TextButton(
-                onPressed: () => _openDetail(entry),
-                child: const Text('Detail'),
-              ),
-            ],
-          )
-          .toList(growable: false),
-    );
-  }
-
-  void _openDetail(WebAssessmentHistoryEntry entry) {
-    showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) =>
-          _WebHistoryDetailDialog(entry: entry),
-    );
-  }
-}
-
-class _WebHistoryDetailDialog extends StatelessWidget {
-  const _WebHistoryDetailDialog({required this.entry});
-
-  final WebAssessmentHistoryEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: SizedBox(
-        width: 560,
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      '${entry.instrument.shortTitle} · '
-                      '${formatWibDateTimeOrDash(entry.createdAt)}',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Tutup',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              _DetailRow(label: 'Skor', value: entry.scoreText),
-              _DetailRow(label: 'Level', value: entry.level),
-              _DetailRow(
-                label: 'Keyakinan (CF)',
-                value: '${entry.certaintyPercent}%',
-              ),
-              _DetailRow(
-                label: 'Sumber',
-                value: entry.isScreening
-                    ? 'POST /v1/screenings'
-                    : 'Terapi submission',
-              ),
-              _DetailRow(
-                label: 'Dibagikan',
-                value: entry.shared ? 'Sudah dibagikan' : 'Belum dibagikan',
-              ),
-              if (entry.reasons.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 14),
-                const Text(
-                  'ALASAN / RULE',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                    color: Color(0xFF8B8194),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                ...entry.reasons.map(
-                  (String reason) => Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      '• $reason',
-                      style: const TextStyle(fontSize: 12, height: 1.45),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Tutup'),
-                ),
-              ),
-            ],
+    if (entries.isEmpty) {
+      return const WebAdminCard(
+        child: Text('Belum ada hasil asesmen pada filter ini.'),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in entries) ...[
+          AssessmentHistoryCard(
+            key: Key('history-row-${entry.id}'),
+            entry: entry.record,
+            onTap: () => showAssessmentHistoryDetail(context, entry.record),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SizedBox(
-            width: 130,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                color: Color(0xFF8B8194),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+          const SizedBox(height: 12),
         ],
-      ),
+      ],
     );
   }
 }

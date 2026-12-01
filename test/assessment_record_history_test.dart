@@ -1,3 +1,4 @@
+import 'package:malva_mental_health/src/screens/chat/screening_answers_sheet.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -251,7 +252,11 @@ void main() {
     expect(find.text('Retake 1'), findsNothing);
     await tester.tap(find.textContaining('Tampilkan lebih banyak'));
     await tester.pumpAndSettle();
-    expect(find.text('Retake 1'), findsOneWidget);
+    expect(
+        find.byWidgetPredicate((widget) =>
+            widget is AssessmentHistoryCard &&
+            widget.entry.title == 'Retake 1'),
+        findsOneWidget);
     expect(find.text('Tanggal tidak tercatat'), findsOneWidget);
     final dropdown =
         tester.widget<DropdownButton<bool>>(find.byType(DropdownButton<bool>));
@@ -384,22 +389,22 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('PHQ-9 16/27 (Cukup berat)'), findsOneWidget);
-    expect(find.text('GAD-7 7/21 (Ringan)'), findsOneWidget);
+    expect(find.text('PHQ-9: 16/27 (Depresi Cukup berat)'), findsOneWidget);
+    expect(find.text('GAD-7: 7/21 (Kecemasan Ringan)'), findsOneWidget);
     await tester.tap(find.text('Skrining PHQ-9 + GAD-7'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rincian Hasil'), findsOneWidget);
-    expect(find.text('Skor Total PHQ-9'), findsOneWidget);
-    expect(find.text('Skor Total GAD-7'), findsOneWidget);
+    expect(find.text('Ringkasan Hasil'), findsOneWidget);
+    expect(find.text('PHQ-9'), findsOneWidget);
+    expect(find.text('GAD-7'), findsOneWidget);
     expect(find.text('16'), findsOneWidget);
     expect(find.text('7'), findsOneWidget);
-    expect(find.text('Cukup Berat'), findsOneWidget);
+    expect(find.text('Cukup berat'), findsOneWidget);
     expect(find.text('Ringan'), findsOneWidget);
     expect(find.text('KRISIS'), findsOneWidget);
-    expect(find.text('INDIKATOR KESELAMATAN: YA'), findsOneWidget);
-    expect(find.text('PHQ-9 · Dukungan aturan internal (CF)'), findsOneWidget);
-    expect(find.text('GAD-7 · Dukungan aturan internal (CF)'), findsOneWidget);
+    expect(find.text('Indikator Keselamatan: Ya'), findsOneWidget);
+    expect(find.text('PHQ-9 Internal Rule'), findsOneWidget);
+    expect(find.text('GAD-7 Internal Rule'), findsOneWidget);
     expect(find.textContaining('0.95', findRichText: true), findsOneWidget);
     expect(find.textContaining('0.68', findRichText: true), findsOneWidget);
     expect(find.text('moderately_severe'), findsNothing);
@@ -596,23 +601,32 @@ void main() {
         expect(find.byType(BottomSheet), findsOneWidget);
         final sheet = find.byType(BottomSheet);
         if (index == 0) {
-          expect(
-              find.descendant(
-                  of: sheet, matching: find.text('Skor Total PHQ-9')),
+          expect(find.descendant(of: sheet, matching: find.text('PHQ-9')),
               findsOneWidget);
-          expect(
-              find.descendant(
-                  of: sheet, matching: find.text('Skor Total GAD-7')),
+          expect(find.descendant(of: sheet, matching: find.text('GAD-7')),
               findsOneWidget);
           expect(find.descendant(of: sheet, matching: find.text('12')),
               findsOneWidget);
           expect(find.descendant(of: sheet, matching: find.text('9')),
               findsOneWidget);
         } else {
-          final result = tester.widget<AssessmentResultCard>(find.descendant(
-              of: sheet, matching: find.byType(AssessmentResultCard)));
-          expect(result.moduleId, index == 1 || repeatWho ? 'who5' : 'dass21');
-          expect(result.answers['q1'], index == 1 ? 1 : (repeatWho ? 4 : 2));
+          final who = index == 1 || repeatWho;
+          expect(
+              find.descendant(
+                  of: sheet, matching: find.text(who ? 'WHO-5' : 'DASS-21')),
+              findsOneWidget);
+          final button =
+              find.text('Lihat Rincian Jawaban (${who ? 5 : 21} item)');
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          final details = tester.widget<ScreeningAnswersSheet>(
+              find.byType(ScreeningAnswersSheet));
+          expect(details.answers.first.value,
+              index == 1 ? 1 : (repeatWho ? 4 : 2));
+          Navigator.of(tester.element(find.byType(ScreeningAnswersSheet)))
+              .pop();
+          await tester.pumpAndSettle();
         }
         if (capture && index == 0) {
           await captureRecord(tester, boundary, 'assessment-popup.png');
@@ -625,7 +639,7 @@ void main() {
   }
 
   testWidgets(
-      'tap entri asesmen -> bottom sheet berisi AssessmentResultCard + disclaimer',
+      'tap entri asesmen -> bottom sheet Ringkasan Hasil dan disclaimer',
       (tester) async {
     final api = _api(
       submissions: [
@@ -649,9 +663,8 @@ void main() {
     await tester.tap(find.text('WHO-5 (Well-Being Index)'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hasil WHO-5'), findsOneWidget);
-    expect(
-        find.text('Skor asesmen adalah alat bantu skrining, bukan diagnosis.'),
+    expect(find.text('Ringkasan Hasil'), findsOneWidget);
+    expect(find.text('Alat bantu skrining awal, bukan diagnosis medis resmi.'),
         findsOneWidget);
   });
 
@@ -665,14 +678,14 @@ void main() {
     await tester.pumpAndSettle();
 
     // Ringkasan skor tampil di kartu daftar.
-    expect(find.text('PHQ-9 12/27 (Sedang)'), findsOneWidget);
-    expect(find.text('GAD-7 9/21 (Ringan)'), findsOneWidget);
+    expect(find.text('PHQ-9: 12/27 (Depresi Sedang)'), findsOneWidget);
+    expect(find.text('GAD-7: 9/21 (Kecemasan Ringan)'), findsOneWidget);
 
     await tester.tap(find.text('Skrining PHQ-9 + GAD-7'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Skor Total PHQ-9'), findsOneWidget);
-    expect(find.text('Skor Total GAD-7'), findsOneWidget);
+    expect(find.text('PHQ-9'), findsOneWidget);
+    expect(find.text('GAD-7'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     expect(find.text('9'), findsOneWidget);
     expect(find.textContaining('Screening ini menandai risiko krisis'),

@@ -1184,7 +1184,7 @@ List chat messages between a patient and professional.
 
 #### `GET /v1/notifications`
 
-List notifications for the current user.
+List notifications for the current user. Titles and bodies use Indonesian copy. Legacy worksheet share notices are excluded and video call URLs are omitted.
 
 **Auth:** Any authenticated user
 
@@ -1456,10 +1456,9 @@ tarik izin berbagi bila `professional_id` dikirim kosong.
 | Field | Type | Keterangan |
 |---|---|---|
 | submission | object | Worksheet setelah diperbarui (`shared_with_professional_id`, `shared_at`) |
-| chat_message_id | string | Opsional. Ada hanya bila pesan chat berhasil dibuat; kegagalan membuat pesan chat TIDAK menggagalkan share (worksheet tetap tersimpan dan profesional tetap menerima notifikasi in-app) |
+| chat_message_id | string | Opsional. Ada hanya bila pesan chat berhasil dibuat; kegagalan membuat pesan chat TIDAK menggagalkan share (worksheet tetap tersimpan) |
 
 **Side effects:**
-- Membuat notifikasi in-app untuk profesional (`therapy_shared`)
 - Membuat pesan chat berisi ringkasan worksheet: `kind` = `assessment` untuk DASS-21/WHO-5, `worksheet` untuk worksheet latihan lain. Pesan disiarkan lewat event realtime `chat_message` ke pasien & profesional
 
 **Errors:** 400 (payload tidak valid) · 401 · 403 (bukan pasien, atau tidak punya paket sesi aktif dengan profesional tersebut) · 404 (worksheet tidak ditemukan) · 500
