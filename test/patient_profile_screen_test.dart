@@ -26,17 +26,19 @@ const _other = AuthSession(
     backendUserId: 'other',
     accessToken: 'other-token');
 
-http.Response _profile(String id, String name, {String? dob}) => http.Response(
-    jsonEncode({
-      'user': {
-        'id': id,
-        'email': '$id@example.test',
-        'role': 'patient',
-        'display_name': name,
-        'date_of_birth': dob
-      }
-    }),
-    200);
+http.Response _profile(String id, String name, {String? dob, String? gender}) =>
+    http.Response(
+        jsonEncode({
+          'user': {
+            'id': id,
+            'email': '$id@example.test',
+            'role': 'patient',
+            'display_name': name,
+            'date_of_birth': dob,
+            'gender': gender,
+          }
+        }),
+        200);
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -81,6 +83,26 @@ void main() {
     expect(field(tester, 'Date of Birth').controller!.text, isEmpty);
   });
 
+  testWidgets('saves the selected gender through the account API',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? savedGender;
+    await mount(tester, (request) async {
+      if (request.method == 'PATCH' && request.url.path == '/v1/me') {
+        savedGender = jsonDecode(request.body)['gender'] as String?;
+      }
+      return _profile('ami', 'Ami', gender: savedGender);
+    });
+    await tester.ensureVisible(find.text('Perempuan'));
+    await tester.tap(find.text('Perempuan'));
+    await tester.pump();
+    await tester.tap(find.text('Simpan perubahan'));
+    await tester.pumpAndSettle();
+    expect(savedGender, 'female');
+  });
+
   testWidgets('can switch from an illustrated avatar to the default image',
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({
@@ -97,12 +119,12 @@ void main() {
       }
       return _profile('ami', 'Ami');
     });
-    await tester.tap(find.text('Change avatar'));
+    await tester.tap(find.text('Ganti avatar'));
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('Avatar default'));
     await tester.tap(find.text('Use avatar'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save changes'));
+    await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
     expect(
       await container.read(secureStoreProvider).read('profile.avatar.ami'),
@@ -124,12 +146,12 @@ void main() {
       }
       return _profile('ami', 'Ami');
     });
-    await tester.tap(find.text('Change avatar'));
+    await tester.tap(find.text('Ganti avatar'));
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('Avatar default'));
     await tester.tap(find.text('Use avatar'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save changes'));
+    await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
     expect(await container.read(secureStoreProvider).read('profile.avatar.ami'),
         'assets/reference/avatar-2.png');
@@ -153,7 +175,7 @@ void main() {
         find.byKey(const ValueKey('profile.name')), 'Ami Updated');
     await tester.enterText(
         find.byKey(const ValueKey('profile.dateOfBirth')), '31/12/2000');
-    await tester.tap(find.text('Save changes'));
+    await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
     expect(
         sent, {'display_name': 'Ami Updated', 'date_of_birth': '2000-12-31'});
@@ -178,12 +200,12 @@ void main() {
     });
     await tester.enterText(
         find.byKey(const ValueKey('profile.dateOfBirth')), '31/02/2000');
-    await tester.tap(find.text('Save changes'));
+    await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
     expect(patches, 0);
     await tester.enterText(
         find.byKey(const ValueKey('profile.dateOfBirth')), '');
-    await tester.tap(find.text('Save changes'));
+    await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
     expect(patches, 1);
     expect(find.text('Tidak tersimpan'), findsOneWidget);
@@ -206,7 +228,7 @@ void main() {
                     : 'Ami'));
     await tester.enterText(
         find.byKey(const ValueKey('profile.name')), 'Old save');
-    await tester.tap(find.text('Save changes'));
+    await tester.tap(find.text('Simpan perubahan'));
     await tester.pump();
     container.read(authStateProvider.notifier).setSession(_other);
     container.read(malvaStoreProvider.notifier).applySession(_other);
@@ -252,7 +274,7 @@ void main() {
         .updateTokens('rotated-access', 'rotated-refresh');
     await tester.enterText(
         find.byKey(const ValueKey('profile.name')), 'Updated');
-    await tester.tap(find.text('Save changes'));
+    await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
     expect(sentToken, 'Bearer rotated-access');
     expect(

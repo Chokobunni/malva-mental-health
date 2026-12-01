@@ -15,6 +15,7 @@ import '../screens/patient_reschedule_screen.dart';
 import '../screens/booking/booking_owner.dart';
 import '../screens/chat_screen.dart';
 import '../screens/chat/session_follow_up_card.dart';
+import 'account_avatar.dart';
 import 'meet_join_button.dart';
 import 'patient_session_actions.dart';
 import 'session_attendance_actions.dart';
@@ -35,23 +36,62 @@ bool isCareSessionCancelled(BackendCareSession session) => const {
       'expired_unpaid',
     }.contains(session.status);
 
-void _openRescheduleDetail(BuildContext context, CareSessionCard card) {
-  Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => CareSessionDetailScreen(card: card)));
-}
-
 Future<void> showProfessionalRescheduleOffer(
-    BuildContext context, WidgetRef ref, BackendCareSession session) async {
+  BuildContext context,
+  WidgetRef ref,
+  BackendCareSession session, {
+  MalvaApiClient? apiClient,
+  String? accessToken,
+  Future<void> Function()? onChanged,
+}) async {
   final viewer = ref.read(currentSessionProvider);
-  if (viewer?.role != UserRole.professional) return;
-  _openRescheduleDetail(
-      context,
-      CareSessionCard(
-        session: session,
-        role: UserRole.professional,
-        onOpenChat: () {},
-        onChanged: () async {},
-      ));
+  final offer = session.rescheduleOffer;
+  final api = apiClient ?? ref.read(apiClientProvider);
+  if (offer == null ||
+      api == null ||
+      !session.hasPendingRescheduleOffer ||
+      (viewer != null && viewer.role != UserRole.professional)) return;
+  String token() {
+    if (!context.mounted) return '';
+    final current = ref.read(currentSessionProvider);
+    if (viewer == null) return current == null ? accessToken ?? '' : '';
+    if (current?.identifier != viewer.identifier ||
+        current?.role != viewer.role ||
+        current?.backendUserId != viewer.backendUserId) return '';
+    return current?.accessToken ?? '';
+  }
+
+  final action =
+      await showProfessionalRescheduleStatus(context, session, offer);
+  if (!context.mounted ||
+      action == null ||
+      token().isEmpty ||
+      session.scheduledDateTime?.isAfter(ServerClock.now()) != true) return;
+  try {
+    if (action == 'cancel') {
+      if (!await cancelProfessionalRescheduleSession(context, session,
+          api: api, token: token, expectedOfferId: offer.id)) return;
+    } else {
+      final result = await api.respondCareRescheduleOffer(
+        accessToken: token(),
+        sessionId: session.id,
+        offerId: offer.id,
+        action: action,
+      );
+      if (context.mounted && token().isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(professionalOfferActionMessage(result, action))));
+      }
+    }
+    if (context.mounted && token().isNotEmpty) await onChanged?.call();
+  } on Object catch (error) {
+    if (context.mounted && token().isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(friendlyErrorMessage(error)),
+          backgroundColor: MalvaColors.danger));
+      await onChanged?.call();
+    }
+  }
 }
 
 bool _pendingReschedule(BackendCareSession session) =>
@@ -266,7 +306,13 @@ class _SessionPresentationState extends State<_SessionPresentation> {
             ]));
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (!professional && s.photoIntroUrl.isNotEmpty)
+            if (professional)
+              LinkedPatientAvatar(
+                  patientId: s.patientId,
+                  displayName: name,
+                  radius: 24,
+                  borderRadius: 24)
+            else if (s.photoIntroUrl.isNotEmpty)
               ProfessionalAvatar(
                   displayName: name, photoUrl: s.photoIntroUrl, radius: 24)
             else
@@ -340,7 +386,11 @@ class _SessionPresentationState extends State<_SessionPresentation> {
                           ? 'Kelola Status Tawaran'
                           : 'Tinjau Tawaran Sekarang',
                       onPressed: professional
-                          ? () => _openRescheduleDetail(context, c)
+                          ? () => showProfessionalRescheduleOffer(
+                              context, ref, s,
+                              apiClient: c.apiClient,
+                              accessToken: widget.token,
+                              onChanged: c.onChanged)
                           : () async {
                               if (await showPatientRescheduleOffer(
                                   context, ref, s)) await c.onChanged();
@@ -739,7 +789,9 @@ class _CareSessionDetailScreenState
       }
       if (action == 'cancel') {
         if (await cancelProfessionalRescheduleSession(context, _session,
-            api: _api!, token: () => mounted && _owns ? _token : '')) {
+            api: _api!,
+            token: () => mounted && _owns ? _token : '',
+            expectedOfferId: offer.id)) {
           await _reloadOffer();
         }
       } else {
@@ -751,11 +803,7 @@ class _CareSessionDetailScreenState
         );
         if (!mounted || !_owns) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(result.warnings.isNotEmpty
-                ? result.warnings.join(' ')
-                : action == 'withdraw'
-                    ? 'Tawaran ditarik.'
-                    : 'Jadwal semula dikonfirmasi.')));
+            content: Text(professionalOfferActionMessage(result, action))));
         _revision++;
         setState(() => _session = result.session);
         await _reloadOffer();
@@ -1199,18 +1247,25 @@ class _CareSessionDetailScreenState
               gradient: white ? null : _gradient,
               borderRadius: BorderRadius.circular(24)),
           child: Row(children: [
-            Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                    color: white ? _purple : Colors.white,
-                    borderRadius: BorderRadius.circular(15)),
-                child: Text(initials,
-                    style: TextStyle(
-                        color: white ? Colors.white : _purple,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 18))),
+            if (_professional)
+              LinkedPatientAvatar(
+                  patientId: _session.patientId,
+                  displayName: name,
+                  radius: 24,
+                  borderRadius: 15)
+            else
+              Container(
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: white ? _purple : Colors.white,
+                      borderRadius: BorderRadius.circular(15)),
+                  child: Text(initials,
+                      style: TextStyle(
+                          color: white ? Colors.white : _purple,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18))),
             const SizedBox(width: 12),
             Expanded(
                 child: Column(

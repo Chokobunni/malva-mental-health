@@ -226,3 +226,184 @@ class _RecipientCardState extends State<_RecipientCard> {
     );
   }
 }
+
+class ChatShareProfessionalSheet extends StatelessWidget {
+  const ChatShareProfessionalSheet({
+    super.key,
+    required this.professionalName,
+    required this.onShare,
+  });
+
+  final String professionalName;
+  final void Function(String kind, String label) onShare;
+
+  static const _ink = Color(0xff111827);
+  static const _muted = Color(0xff6b7280);
+  static const _background = Color(0xfff6f7f9);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: _background,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ColoredBox(
+                color: Colors.white,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(23, 12, 23, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                          child: Container(
+                        width: 38,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: const Color(0xffe3e5e8),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      )),
+                      const SizedBox(height: 15),
+                      Row(children: [
+                        const Expanded(
+                            child: Text('Bagikan ke profesional',
+                                style: TextStyle(
+                                    color: _ink,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800))),
+                        IconButton(
+                          tooltip: 'Tutup',
+                          style: IconButton.styleFrom(
+                            backgroundColor: const Color(0xfff1f2f4),
+                            foregroundColor: const Color(0xff4b5563),
+                          ),
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ]),
+                      Text(
+                        'Data dikirim sebagai kartu ringkasan ke $professionalName '
+                        'dan tersimpan di riwayat chat.',
+                        style: const TextStyle(
+                            color: _muted, fontSize: 13, height: 1.55),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(15, 11, 15, 26),
+                child: Column(
+                  children: [
+                    for (final item in const [
+                      (
+                        Icons.fact_check_rounded,
+                        'Riwayat Asesmen',
+                        'assessment',
+                        'Bagikan hasil tes dan evaluasi psikologi',
+                        Color(0xff8b35d5),
+                        Color(0xfff8f3fc)
+                      ),
+                      (
+                        Icons.medication_rounded,
+                        'Obat & Resep',
+                        'prescription',
+                        'Kirim daftar obat yang sedang dikonsumsi',
+                        Color(0xff008b6d),
+                        Color(0xffeafbf4)
+                      ),
+                      (
+                        Icons.assignment_turned_in_rounded,
+                        'Riwayat Terapi',
+                        'worksheet',
+                        'Lihat dan bagikan catatan sesi sebelumnya',
+                        Color(0xff5145cd),
+                        Color(0xffedf0fd)
+                      ),
+                      (
+                        Icons.flag_rounded,
+                        'Target & Kebiasaan',
+                        'goals',
+                        'Bagikan progres tujuan harian kamu',
+                        Color(0xffc5740a),
+                        Color(0xfffcf9e9)
+                      ),
+                      (
+                        Icons.edit_note_rounded,
+                        'Jurnal',
+                        'diary',
+                        'Kirim catatan suasana hati dan refleksi',
+                        Color(0xff773bc9),
+                        Color(0xfff4f1fc)
+                      ),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 11),
+                        child: Material(
+                          elevation: 1,
+                          shadowColor: const Color(0xffe9eaec),
+                          color: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: const BorderSide(color: Color(0xffe7e8ea)),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => onShare(item.$3, item.$2),
+                            child: Padding(
+                              padding: const EdgeInsets.all(15),
+                              child: Row(children: [
+                                Container(
+                                  width: 45,
+                                  height: 45,
+                                  decoration: BoxDecoration(
+                                    color: item.$6,
+                                    borderRadius: BorderRadius.circular(13),
+                                  ),
+                                  child:
+                                      Icon(item.$1, color: item.$5, size: 23),
+                                ),
+                                const SizedBox(width: 15),
+                                Expanded(
+                                    child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(item.$2,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                          color: _ink,
+                                        )),
+                                    const SizedBox(height: 4),
+                                    Text(item.$4,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 13, color: _muted)),
+                                  ],
+                                )),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.chevron_right_rounded,
+                                    color: Color(0xff9ca3af)),
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

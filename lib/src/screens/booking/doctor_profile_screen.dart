@@ -13,6 +13,7 @@ import '../../time/wib.dart';
 import '../../widgets/friendly_error.dart';
 import '../../widgets/malva_components.dart';
 import '../../widgets/professional_avatar.dart';
+import '../../widgets/profile_gender.dart';
 import '../../widgets/professional_availability_summary.dart';
 import '../../widgets/doctor_review_actions.dart';
 import 'booking_detail_screen.dart';
@@ -267,17 +268,29 @@ class _DoctorProfileScreenState extends ConsumerState<DoctorProfileScreen> {
                                               : 'Belum ada ulasan',
                                           icon: Icons.star_rounded,
                                           color: const Color(0xff955708)),
-                                      if (_profile!.ageYears case final age?)
-                                        StatusPill(
-                                            label: '$age tahun',
-                                            icon: Icons.person_outline_rounded,
-                                            color: MalvaColors.plum),
                                       StatusPill(
                                           label:
                                               '${cred.yearsExperience} thn praktik',
                                           icon: Icons.medical_services_outlined,
                                           color: MalvaColors.plum),
                                     ]),
+                                if (_profile!.ageYears != null ||
+                                    genderLabel(_profile!.gender) != null) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      if (_profile!.ageYears case final age?)
+                                        StatusPill(
+                                            label: '$age tahun',
+                                            icon: Icons.person_outline_rounded,
+                                            color: MalvaColors.plum),
+                                      ProfileGenderPill(_profile!.gender),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                           ),

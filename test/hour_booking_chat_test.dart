@@ -98,8 +98,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Bagikan data'));
       await tester.pumpAndSettle();
+      expect(find.text('Ringkasan (Mini Summary)'), findsNothing);
+      expect(find.byTooltip('Tutup'), findsOneWidget);
       for (final label in [
-        'Ringkasan (Mini Summary)',
         'Riwayat Asesmen',
         'Obat & Resep',
         'Riwayat Terapi',

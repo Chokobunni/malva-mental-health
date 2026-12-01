@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models.dart';
 import '../providers/providers.dart';
 import '../services/malva_api_client.dart';
 import '../services/server_clock.dart';
 import '../theme.dart';
 import '../time/wib.dart';
+import '../widgets/account_avatar.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/session_cancellation_sheet.dart';
 import 'booking/booking_owner.dart';
@@ -63,7 +65,6 @@ class _ProfessionalRescheduleFormState
   DateTime? _date;
   TimeOfDay? _time;
   bool _busy = false;
-  bool _unavailable = false;
   String? _error;
 
   BackendCareSession get _session => widget.session;
@@ -167,7 +168,6 @@ class _ProfessionalRescheduleFormState
         sessionId: _session.id,
         scheduledAt: wibApiDateTime(start),
         note: _note.text.trim(),
-        unavailableAtOriginal: _unavailable,
       );
       if (!mounted || (_providerOwned && _owner.session == null)) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -203,8 +203,20 @@ class _ProfessionalRescheduleFormState
                   child: const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Aturan Penawaran Waktu Khusus',
-                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      Row(children: [
+                        Image(
+                            image: AssetImage(
+                                'assets/reference/reschedule-special-time.png'),
+                            width: 20,
+                            height: 20,
+                            excludeFromSemantics: true),
+                        SizedBox(width: 8),
+                        Expanded(
+                            child: Text('Aturan Penawaran Waktu Khusus',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: MalvaColors.plum))),
+                      ]),
                       SizedBox(height: 8),
                       Text(
                           '• Anda dapat memilih jam di luar jadwal reguler, termasuk di hari yang sama.'),
@@ -220,13 +232,24 @@ class _ProfessionalRescheduleFormState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('Pilih Tanggal Pengganti',
-                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 5,
+                        children: [
+                          const Text('Pilih Tanggal Pengganti',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          if (date != null)
+                            _reschedulePill(wibWeekdayDate(
+                                wibFromParts(date.year, date.month, date.day))),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       _pickerButton(
                         date == null
                             ? 'Pilih tanggal'
-                            : wibWeekdayDate(
+                            : formatWibDate(
                                 wibFromParts(date.year, date.month, date.day)),
                         Icons.calendar_today_outlined,
                         _busy ? null : _pickDate,
@@ -262,22 +285,10 @@ class _ProfessionalRescheduleFormState
                         maxLines: 5,
                         maxLength: 500,
                         decoration: const InputDecoration(
-                          hintText: 'Jelaskan alasan perubahan jadwal.',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      Material(
-                        type: MaterialType.transparency,
-                        child: CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title:
-                              const Text('Saya berhalangan pada jadwal semula'),
-                          value: _unavailable,
-                          onChanged: _busy
-                              ? null
-                              : (value) {
-                                  setState(() => _unavailable = value ?? false);
-                                },
+                          filled: false,
+                          border: OutlineInputBorder(
+                              borderRadius:
+                                  BorderRadius.all(Radius.circular(16))),
                         ),
                       ),
                     ],
@@ -366,6 +377,7 @@ Future<bool> cancelProfessionalRescheduleSession(
   BackendCareSession session, {
   required MalvaApiClient api,
   required String Function() token,
+  String? expectedOfferId,
 }) async {
   final reason = await showSessionCancellationSheet(context,
       session: session, professional: true);
@@ -381,6 +393,7 @@ Future<bool> cancelProfessionalRescheduleSession(
       sessionId: session.id,
       status: 'cancelled_by_professional',
       cancelReason: reason,
+      expectedOfferId: expectedOfferId,
     );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -397,6 +410,30 @@ Future<bool> cancelProfessionalRescheduleSession(
     }
     return false;
   }
+}
+
+String professionalOfferActionMessage(
+  BackendRescheduleResult result,
+  String action,
+) {
+  if (result.warnings.isNotEmpty) return result.warnings.join(' ');
+  final session = result.session;
+  final offer = session.rescheduleOffer;
+  if (offer?.status == 'accepted') return 'Pasien sudah menyetujui tawaran.';
+  if (offer != null &&
+      session.isScheduled &&
+      session.scheduledDateTime?.isAtSameMomentAs(offer.originalScheduledAt) ==
+          true) {
+    if (action == 'withdraw' && offer.status == 'withdrawn') {
+      return 'Tawaran ditarik.';
+    }
+    if (action == 'keep_original' &&
+        offer.status != 'pending' &&
+        !offer.followUpRequired) {
+      return 'Jadwal semula dikonfirmasi.';
+    }
+  }
+  return 'Status tawaran berubah. Lihat jadwal sesi yang berlaku.';
 }
 
 String rescheduleExpiryExplanation(BackendCareRescheduleOffer offer) =>
@@ -548,6 +585,103 @@ Future<String?> showProfessionalRescheduleConfirmation(
   );
 }
 
+Widget _reschedulePill(String label,
+        {bool amber = false, bool strong = false}) =>
+    Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: amber
+            ? (strong ? const Color(0xfffbe797) : const Color(0xfffff0c1))
+            : const Color(0xffefe1f4),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: amber ? _warningInk : MalvaColors.plum)),
+    );
+
+String _proposedRange(
+    BackendCareSession session, BackendCareRescheduleOffer offer) {
+  final start = offer.proposedScheduledAt;
+  final end = start.add(Duration(minutes: session.durationMinutes));
+  return '${wibWeekdayDate(start)} • ${formatWibBubbleTime(start)}–${formatWibBubbleTime(end)} WIB';
+}
+
+Future<bool> _confirmWithdraw(BuildContext context, BackendCareSession session,
+    BackendCareRescheduleOffer offer) async {
+  final schedule = rescheduleDate(offer.originalScheduledAt);
+  return await showDialog<bool>(
+        context: context,
+        builder: (context) => Dialog(
+          backgroundColor: Colors.white,
+          insetPadding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const CircleAvatar(
+                        backgroundColor: Color(0xffffe3e5),
+                        foregroundColor: Color(0xffc91143),
+                        child: Icon(Icons.restart_alt)),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text('Batalkan Tawaran Waktu Khusus?',
+                              style: TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800)),
+                          Text('Tarik kembali usulan jadwal pengganti',
+                              style: TextStyle(color: Color(0xff627083))),
+                        ])),
+                    IconButton(
+                        tooltip: 'Tutup',
+                        onPressed: () => Navigator.pop(context, false),
+                        icon: const Icon(Icons.close)),
+                  ]),
+                  const SizedBox(height: 16),
+                  Text(
+                      'Usulan waktu khusus pada ${_proposedRange(session, offer)} akan dibatalkan dan pasien tidak lagi dapat menyetujuinya.'),
+                  const SizedBox(height: 14),
+                  _reschedulePanel(
+                      color: _surface,
+                      child: Text(offer.unavailableAtOriginal
+                          ? 'Dampak Jadwal. Anda sebelumnya menyatakan berhalangan pada $schedule. Menarik tawaran akan membatalkan sesi dan mengembalikan dana atau kredit pasien.'
+                          : 'Dampak Jadwal. Sesi kembali mengacu pada jadwal semula ($schedule) dengan status Terjadwal.')),
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    Expanded(
+                        child: FilledButton(
+                            onPressed: () => Navigator.pop(context, false),
+                            style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xffeef1f6),
+                                foregroundColor: const Color(0xff344154)),
+                            child: const Text('Kembali'))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: FilledButton(
+                            onPressed: () => Navigator.pop(context, true),
+                            style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xffe31646)),
+                            child: const Text('Ya, Batalkan Tawaran',
+                                textAlign: TextAlign.center))),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ) ??
+      false;
+}
+
 Future<String?> showProfessionalRescheduleStatus(
   BuildContext context,
   BackendCareSession session,
@@ -558,24 +692,40 @@ Future<String?> showProfessionalRescheduleStatus(
           _ProfessionalRescheduleStatus(session: session, offer: offer),
     ));
 
-class _ProfessionalRescheduleStatus extends StatefulWidget {
+class _ProfessionalRescheduleStatus extends ConsumerStatefulWidget {
   const _ProfessionalRescheduleStatus(
       {required this.session, required this.offer});
   final BackendCareSession session;
   final BackendCareRescheduleOffer offer;
 
   @override
-  State<_ProfessionalRescheduleStatus> createState() =>
+  ConsumerState<_ProfessionalRescheduleStatus> createState() =>
       _ProfessionalRescheduleStatusState();
 }
 
 class _ProfessionalRescheduleStatusState
-    extends State<_ProfessionalRescheduleStatus> {
+    extends ConsumerState<_ProfessionalRescheduleStatus> {
+  late final BookingOwner _owner;
   late final Stream<DateTime> _clock = Stream<DateTime>.periodic(
       const Duration(seconds: 1), (_) => ServerClock.now());
 
   @override
+  void initState() {
+    super.initState();
+    _owner = BookingOwner(ref, ref.read(currentSessionProvider));
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.watch(currentSessionProvider);
+    final owner = _owner.session;
+    if (owner?.role != UserRole.professional ||
+        owner?.backendUserId != widget.session.professionalId) {
+      return Scaffold(
+        appBar: _rescheduleAppBar('Status & Konfirmasi Jadwal'),
+        body: const Center(child: Text('Sesi akun telah berubah.')),
+      );
+    }
     final offer = widget.offer;
     return Scaffold(
       backgroundColor: _surface,
@@ -591,7 +741,11 @@ class _ProfessionalRescheduleStatusState
             children: [
               _reschedulePanel(
                 child: Row(children: [
-                  const CircleAvatar(child: Icon(Icons.person_outline)),
+                  LinkedPatientAvatar(
+                      patientId: widget.session.patientId,
+                      displayName: widget.session.patientName,
+                      radius: 24,
+                      borderRadius: 15),
                   const SizedBox(width: 12),
                   Expanded(
                       child: Column(
@@ -607,6 +761,7 @@ class _ProfessionalRescheduleStatusState
                             style: const TextStyle(
                                 color: Colors.black54, fontSize: 12)),
                       ])),
+                  if (active) _reschedulePill('Menunggu Respons', amber: true),
                 ]),
               ),
               const SizedBox(height: 14),
@@ -616,22 +771,53 @@ class _ProfessionalRescheduleStatusState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                        active
-                            ? 'Menunggu Persetujuan Pasien'
-                            : 'Tawaran Kedaluwarsa',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w800, color: _warningInk)),
-                    if (active)
-                      Text('Sisa ${rescheduleTimeLeft(offer.expiresAt)}'),
+                    Row(children: [
+                      const CircleAvatar(
+                          radius: 17,
+                          backgroundColor: Color(0xfffff0c1),
+                          foregroundColor: Color(0xffa94b00),
+                          child: Image(
+                              image: AssetImage(
+                                  'assets/reference/reschedule-stopwatch.png'),
+                              width: 20,
+                              height: 20,
+                              excludeFromSemantics: true)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(
+                                active
+                                    ? 'Menunggu Persetujuan Pasien'
+                                    : 'Tawaran Kedaluwarsa',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: _warningInk)),
+                            Text(
+                                active
+                                    ? 'Tawaran waktu khusus telah dikirim'
+                                    : rescheduleExpiryExplanation(offer),
+                                style: const TextStyle(
+                                    fontSize: 12, color: _warningInk)),
+                          ])),
+                      if (active) ...[
+                        const SizedBox(width: 8),
+                        _reschedulePill(rescheduleTimeLeft(offer.expiresAt),
+                            amber: true, strong: true)
+                      ],
+                    ]),
                     const SizedBox(height: 12),
                     _reschedulePanel(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Waktu Khusus Diusulkan',
-                              style: TextStyle(color: Colors.black54)),
-                          Text(rescheduleDate(offer.proposedScheduledAt),
+                          const Text('WAKTU KHUSUS DIUSULKAN',
+                              style: TextStyle(
+                                  color: Color(0xff627083),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700)),
+                          Text(_proposedRange(widget.session, offer),
                               style:
                                   const TextStyle(fontWeight: FontWeight.w800)),
                         ],
@@ -640,7 +826,14 @@ class _ProfessionalRescheduleStatusState
                     if (active) ...[
                       const SizedBox(height: 12),
                       OutlinedButton(
-                        onPressed: () => Navigator.pop(context, 'withdraw'),
+                        onPressed: () async {
+                          if (await _confirmWithdraw(
+                                  context, widget.session, offer) &&
+                              context.mounted &&
+                              ServerClock.now().isBefore(offer.expiresAt)) {
+                            Navigator.pop(context, 'withdraw');
+                          }
+                        },
                         style: _dangerStyle,
                         child: const Text('Batalkan Tawaran'),
                       ),
@@ -668,7 +861,12 @@ class _ProfessionalRescheduleStatusState
                           if (context.mounted && action != null)
                             Navigator.pop(context, action);
                         },
-                        icon: const Icon(Icons.event_available_outlined),
+                        icon: const Image(
+                            image: AssetImage(
+                                'assets/reference/reschedule-calendar-check.png'),
+                            width: 20,
+                            height: 20,
+                            excludeFromSemantics: true),
                         label: const Text('Konfirmasi Kehadiran Jadwal Lama',
                             textAlign: TextAlign.center),
                       ),

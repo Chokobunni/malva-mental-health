@@ -9,6 +9,7 @@ import '../services/malva_api_client.dart';
 import '../services/server_clock.dart';
 import '../time/wib.dart';
 import '../widgets/friendly_error.dart';
+import '../widgets/professional_avatar.dart';
 
 const _purple = Color(0xff78209a);
 const _deepPurple = Color(0xff461681);
@@ -350,9 +351,9 @@ class _EligibilitySheet extends StatelessWidget {
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _heading('PEMERIKSAAN KELAYAKAN', size: 12, color: _muted),
             _check(
-                'Batas Waktu (≥ H-24 Jam)',
+                'Batas Waktu 24 Jam',
                 _pill(
-                  timely ? 'Memenuhi Syarat' : 'Terkunci (< H-24 Jam)',
+                  timely ? 'Memenuhi Syarat' : 'Terkunci < 24 Jam',
                   background: timely ? _mint : _pink,
                   color: timely ? _green : _red,
                 )),
@@ -671,11 +672,10 @@ class _SlotScreenState extends State<_SlotScreen> {
       busy: _saving,
       children: [
         _panel(Row(children: [
-          CircleAvatar(
-            backgroundColor: _lilac,
-            foregroundColor: _purple,
-            child:
-                Text(name.isEmpty ? 'P' : name.characters.first.toUpperCase()),
+          ProfessionalAvatar(
+            displayName: name.isEmpty ? 'Profesional' : name,
+            photoUrl: session.photoIntroUrl,
+            radius: 20,
           ),
           const SizedBox(width: 10),
           Expanded(

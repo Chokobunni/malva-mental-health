@@ -101,7 +101,7 @@ class PatientSessionActions extends StatelessWidget {
                                 const SizedBox(width: 7),
                                 Flexible(
                                     child: Text(
-                                  locked ? 'Reschedule <24' : 'Reschedule',
+                                  locked ? 'Reschedule <24 Jam' : 'Reschedule',
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
                                       fontSize: 12,

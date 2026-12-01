@@ -158,6 +158,23 @@ func testProfessionalOfferResponse(t *testing.T, status string) {
 	if err := f.db.QueryRow(`SELECT count(*) FROM chat_messages WHERE patient_id=$1 AND professional_id=$2 AND kind='session_reschedule_offer'`, f.patient.ID, f.prof.ID).Scan(&cards); err != nil || cards != 2 {
 		t.Fatalf("expected pending and terminal chat cards, got %d: %v", cards, err)
 	}
+	if status == "accepted" || status == "rejected" {
+		cancelPath := "/v1/care-sessions/" + f.sessionID + "?expected_offer_id=" + result.Session.Offer.ID
+		cancel := f.call(t, "PATCH", cancelPath, "professional", f.prof.ID, map[string]string{
+			"status": "cancelled_by_professional", "cancel_reason": "Berhalangan pada jadwal semula.",
+		})
+		wantCode, wantStatus := http.StatusConflict, "scheduled"
+		if status == "rejected" {
+			wantCode, wantStatus = http.StatusOK, "cancelled_by_professional"
+		}
+		if cancel.Code != wantCode {
+			t.Fatalf("cancel after %s: got %d, want %d: %s", status, cancel.Code, wantCode, cancel.Body)
+		}
+		saved, err := f.st.GetCareSession(context.Background(), f.sessionID)
+		if err != nil || saved.Status != wantStatus || !saved.ScheduledAt.Equal(wantSchedule) {
+			t.Fatalf("schedule after cancellation attempt: %+v, %v", saved, err)
+		}
+	}
 }
 
 func TestExpiredRescheduleWithKnownUnavailabilityProtectsPatientCredit(t *testing.T) {

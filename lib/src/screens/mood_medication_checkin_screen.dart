@@ -121,12 +121,20 @@ class _MoodMedicationCheckinScreenState
                       minimumSize: const Size.square(40),
                       padding: EdgeInsets.zero,
                     ),
-                    icon: const Image(
-                      image: AssetImage('assets/checkin/activity-history.png'),
-                      width: 20,
-                      height: 20,
-                      excludeFromSemantics: true,
-                    ),
+                    icon: _tab == 1
+                        ? const Image(
+                            image: AssetImage(
+                                'assets/checkin/medication-history.png'),
+                            width: 20,
+                            height: 20,
+                            excludeFromSemantics: true)
+                        : const Image(
+                            image: AssetImage(
+                                'assets/checkin/activity-history.png'),
+                            width: 20,
+                            height: 20,
+                            excludeFromSemantics: true,
+                          ),
                     onPressed: _openHistory,
                   ),
                 ]),

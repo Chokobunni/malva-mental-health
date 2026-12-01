@@ -8,6 +8,7 @@ import '../../services/malva_api_client.dart';
 import '../../theme.dart';
 import '../../time/wib.dart';
 import '../../widgets/friendly_error.dart';
+import '../../widgets/account_avatar.dart';
 import '../../widgets/malva_components.dart';
 import '../../widgets/shared_record_detail.dart';
 
@@ -261,7 +262,10 @@ class _PatientGroupSection extends StatelessWidget {
       children: [
         Row(
           children: [
-            InitialAvatar(name: group.patientName, radius: 16),
+            LinkedPatientAvatar(
+                patientId: group.patientId,
+                displayName: group.patientName,
+                radius: 16),
             const SizedBox(width: 10),
             Expanded(
               child: Text(

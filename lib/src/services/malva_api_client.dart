@@ -1074,6 +1074,39 @@ class MalvaApiClient {
     );
   }
 
+  Future<BackendMoodCheckin> updateMoodCheckin({
+    required String accessToken,
+    required String id,
+    required String mood,
+    required double sleepHours,
+    required int energy,
+    required int anxiety,
+    required int irritability,
+  }) async {
+    final payload = await _send(
+      'PATCH',
+      '/v1/mood-checkins/$id',
+      accessToken: accessToken,
+      body: {
+        'mood': mood,
+        'sleep_hours': sleepHours,
+        'energy': energy,
+        'anxiety': anxiety,
+        'irritability': irritability,
+      },
+    );
+    return BackendMoodCheckin.fromJson(
+      _expectMap(payload['mood'], 'Respons mood tidak valid.'),
+    );
+  }
+
+  Future<void> deleteMoodCheckin({
+    required String accessToken,
+    required String id,
+  }) async {
+    await _send('DELETE', '/v1/mood-checkins/$id', accessToken: accessToken);
+  }
+
   Future<List<BackendMoodCheckin>> listMoodCheckins({
     required String accessToken,
     String? patientId,
@@ -2304,13 +2337,19 @@ class MalvaApiClient {
     required String sessionId,
     String? status,
     String? cancelReason,
+    String? expectedOfferId,
     String? meetingUrl,
     String? summaryForPatient,
     String? privateNote,
   }) async {
-    final payload = await _send(
+    final payload = await _sendUri(
       'PATCH',
-      '/v1/care-sessions/$sessionId',
+      baseUri.replace(
+        path: '/v1/care-sessions/$sessionId',
+        queryParameters: expectedOfferId == null
+            ? null
+            : {'expected_offer_id': expectedOfferId},
+      ),
       accessToken: accessToken,
       body: {
         if (status != null) 'status': status,
@@ -6382,6 +6421,7 @@ class BackendDoctorProfile {
     this.reviews = const BackendDoctorReviews(),
     this.remainingPatientSlots,
     this.ageYears,
+    this.gender,
     this.canRenewPackage = false,
     this.canResumePackage = false,
   });
@@ -6409,6 +6449,7 @@ class BackendDoctorProfile {
       reviews: BackendDoctorReviews.fromJson(json),
       remainingPatientSlots: (json['remaining_patient_slots'] as num?)?.toInt(),
       ageYears: (json['age_years'] as num?)?.toInt(),
+      gender: json['gender']?.toString(),
       canRenewPackage: json['can_renew_package'] == true,
       canResumePackage: json['can_resume_package'] == true,
     );
@@ -6422,6 +6463,7 @@ class BackendDoctorProfile {
   final BackendDoctorReviews reviews;
   final int? remainingPatientSlots;
   final int? ageYears;
+  final String? gender;
   final bool canRenewPackage;
   final bool canResumePackage;
 }

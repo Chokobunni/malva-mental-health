@@ -246,6 +246,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /v1/follow-ups/{follow_up_id}/read", s.requireAuth(s.markFollowUpRead))
 	mux.HandleFunc("GET /v1/mood-checkins", s.requireAuth(s.listMoodCheckins))
 	mux.HandleFunc("POST /v1/mood-checkins", s.requireAuth(s.createMoodCheckin))
+	mux.HandleFunc("PATCH /v1/mood-checkins/{checkin_id}", s.requireAuth(s.updateMoodCheckin))
+	mux.HandleFunc("DELETE /v1/mood-checkins/{checkin_id}", s.requireAuth(s.deleteMoodCheckin))
 	mux.HandleFunc("GET /v1/diary-entries", s.requireAuth(s.listDiaryEntries))
 	mux.HandleFunc("POST /v1/diary-media", s.requireAuth(s.uploadDiaryImage))
 	mux.HandleFunc("GET /v1/diary-media/{patient_id}/{filename}", s.requireAuth(s.getDiaryImage))

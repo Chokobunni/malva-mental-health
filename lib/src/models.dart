@@ -479,6 +479,7 @@ class MedicationLog {
 
 class MoodEntry {
   const MoodEntry({
+    this.id,
     required this.date,
     required this.mood,
     required this.sleepHours,
@@ -488,6 +489,7 @@ class MoodEntry {
     required this.note,
   });
 
+  final String? id;
   final DateTime date;
   final MoodValue mood;
   final double sleepHours;

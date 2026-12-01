@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../widgets/delete_confirmation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models.dart';
 import '../models/diary_content.dart';
@@ -533,22 +534,13 @@ class _DiaryHistoryScreenState extends ConsumerState<DiaryHistoryScreen> {
   Future<bool> _delete(DiaryEntry entry) async {
     if (_saving || _accountChanged) return false;
     final owner = _identity(_session);
-    final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => _protect(
-            () => AlertDialog(
-                    title: const Text('Hapus Jurnal?'),
-                    content:
-                        Text('Hapus “${entry.title}” dari riwayat jurnal?'),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(dialog, false),
-                          child: const Text('Batal')),
-                      FilledButton(
-                          onPressed: () => Navigator.pop(dialog, true),
-                          child: const Text('Hapus'))
-                    ]),
-            owner));
+    final confirmed = await showDeleteConfirmation(
+      context,
+      title: 'Hapus Jurnal?',
+      description:
+          'Hapus “${entry.title}” dari riwayat jurnal? Tindakan ini tidak dapat dibatalkan.',
+      protect: (dialog) => _protect(() => dialog, owner),
+    );
     if (confirmed != true ||
         !mounted ||
         _accountChanged ||

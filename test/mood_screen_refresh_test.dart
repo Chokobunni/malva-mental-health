@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'package:malva_mental_health/src/time/wib.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,6 +13,72 @@ import 'package:malva_mental_health/src/screens/mood_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 
 void main() {
+  testWidgets(
+      'calendar mood deletion confirms and removes only the selected ID',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final now = wibNow();
+    final second = wibFromParts(now.year, now.month, now.day, 12);
+    final calendarLabel =
+        RegExp('^' + formatMoodCalendarDate(now) + ', 2 check-in');
+    final remaining = <Map<String, dynamic>>[
+      {'id': 'older', 'mood': 'sad', 'occurred_at': wibIso(now)},
+      {'id': 'newer', 'mood': 'good', 'occurred_at': wibIso(second)},
+    ];
+    final deleted = <String>[];
+    final api = MalvaApiClient(
+      baseUrl: 'https://test.invalid',
+      httpClient: MockClient((request) async {
+        if (request.method == 'DELETE') {
+          final id = request.url.pathSegments.last;
+          deleted.add(id);
+          remaining.removeWhere((row) => row['id'] == id);
+          return http.Response('', 204);
+        }
+        return http.Response(jsonEncode({'moods': remaining}), 200);
+      }),
+    );
+    const session = AuthSession(
+      role: UserRole.patient,
+      identifier: 'patient',
+      displayName: 'Pasien',
+      backendUserId: 'patient',
+      accessToken: 'token',
+    );
+    final container = ProviderContainer(overrides: [
+      authStateProvider
+          .overrideWith((ref) => AuthNotifier()..setSession(session)),
+    ]);
+    addTearDown(container.dispose);
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(home: MoodScreen(session: session, apiClient: api)),
+    ));
+    await tester.pumpAndSettle();
+    final day = find.byWidgetPredicate((widget) =>
+        widget is Semantics &&
+        calendarLabel.hasMatch(widget.properties.label ?? ''));
+    await tester.ensureVisible(day);
+    await tester.tap(day);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    expect(find.descendant(of: sheet, matching: find.text('Hapus')),
+        findsNWidgets(2));
+    await tester
+        .tap(find.descendant(of: sheet, matching: find.text('Hapus')).first);
+    await tester.pumpAndSettle();
+    expect(deleted, isEmpty);
+    final dialog = find.byType(Dialog);
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Hapus')));
+    await tester.pumpAndSettle();
+    expect(deleted, ['older']);
+    expect(container.read(malvaStoreProvider).moodEntries.single.id, 'newer');
+  });
+
   testWidgets(
       'token rotation for the same owner preserves results and uses the new token',
       (tester) async {

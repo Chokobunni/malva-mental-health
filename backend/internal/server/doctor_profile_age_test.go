@@ -46,13 +46,16 @@ func TestPublicDoctorProfileReturnsAgeWithoutBirthDate(t *testing.T) {
 	if _, present := load()["age_years"]; present {
 		t.Fatal("age must be omitted when no birth date was provided")
 	}
-	if _, err := f.db.Exec("UPDATE users SET date_of_birth=$2::date WHERE id=$1",
+	if _, err := f.db.Exec("UPDATE users SET date_of_birth=$2::date, gender='female' WHERE id=$1",
 		f.prof.ID, clock.Now().AddDate(-40, 0, -1).Format("2006-01-02")); err != nil {
 		t.Fatal(err)
 	}
 	got := load()
 	if string(got["age_years"]) != "40" {
 		t.Fatalf("expected derived age 40, got %q", got["age_years"])
+	}
+	if string(got["gender"]) != `"female"` {
+		t.Fatalf("expected selected gender, got %q", got["gender"])
 	}
 	if _, present := got["date_of_birth"]; present {
 		t.Fatal("public profile exposed the date of birth")

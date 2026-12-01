@@ -18,7 +18,8 @@ const patient = AuthSession(
     backendUserId: 'p',
     displayName: 'Patient',
     accessToken: 'old');
-Future<ProviderContainer> open(WidgetTester tester, http.Client client) async {
+Future<ProviderContainer> open(WidgetTester tester, http.Client client,
+    {MoodEntry? entry}) async {
   final container = ProviderContainer();
   container.read(authStateProvider.notifier).setSession(patient);
   addTearDown(container.dispose);
@@ -27,6 +28,7 @@ Future<ProviderContainer> open(WidgetTester tester, http.Client client) async {
       child: MaterialApp(
           home: MoodEntryScreen(
               session: patient,
+              entry: entry,
               apiClient: MalvaApiClient(
                   baseUrl: 'https://test.invalid', httpClient: client)))));
   await tester.pumpAndSettle();
@@ -35,6 +37,45 @@ Future<ProviderContainer> open(WidgetTester tester, http.Client client) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('edit prefills the original mood and updates the existing ID',
+      (tester) async {
+    http.Request? mutation;
+    await open(
+      tester,
+      MockClient((request) async {
+        mutation = request;
+        return http.Response('{"mood":{"id":"existing"}}', 200);
+      }),
+      entry: MoodEntry(
+        id: 'existing',
+        date: wibFromParts(2026, 12, 1, 9),
+        mood: MoodValue.sad,
+        sleepHours: 2.5,
+        energy: 3,
+        anxiety: 7,
+        irritability: 4,
+        note: 'Keep existing note',
+      ),
+    );
+    expect(
+        tester.widget<Slider>(find.byKey(const Key('metric-energy'))).value, 3);
+    expect(tester.widget<Slider>(find.byKey(const Key('metric-anxiety'))).value,
+        7);
+    final save = find.byKey(const Key('save-mood-entry'));
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(mutation?.method, 'PATCH');
+    expect(mutation?.url.path, '/v1/mood-checkins/existing');
+    expect(jsonDecode(mutation!.body), {
+      'mood': 'sad',
+      'sleep_hours': 2.5,
+      'energy': 3,
+      'anxiety': 7,
+      'irritability': 4,
+    });
+  });
   testWidgets(
       'form sends chosen mood, zero metrics and precise sleep duration in WIB with refreshed token',
       (tester) async {

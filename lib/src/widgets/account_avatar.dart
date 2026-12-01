@@ -59,6 +59,50 @@ final patientAvatarProvider =
   }
 });
 
+final _linkedPatientAvatarProvider =
+    FutureProvider.autoDispose.family<String?, String>((ref, patientId) async {
+  final viewer = ref.watch(currentSessionProvider);
+  final token = viewer?.accessToken;
+  if (viewer?.role != UserRole.professional ||
+      token?.isNotEmpty != true ||
+      patientId.isEmpty) return null;
+  return ref.watch(apiClientProvider).fetchPatientAvatar(
+        accessToken: token!,
+        patientId: patientId,
+      );
+});
+
+class LinkedPatientAvatar extends ConsumerWidget {
+  const LinkedPatientAvatar({
+    super.key,
+    required this.patientId,
+    required this.displayName,
+    this.radius = 26,
+    this.borderRadius,
+  });
+
+  final String patientId;
+  final String displayName;
+  final double radius;
+  final double? borderRadius;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final viewer = ref.watch(currentSessionProvider);
+    final avatar =
+        viewer?.role == UserRole.patient && viewer?.backendUserId == patientId
+            ? ref.watch(patientAvatarProvider(patientId)).valueOrNull
+            : ref.watch(_linkedPatientAvatarProvider(patientId)).asData?.value;
+    return PatientAvatar(
+      displayName: displayName,
+      avatar: avatar,
+      radius: radius,
+      borderRadius:
+          borderRadius == null ? null : BorderRadius.circular(borderRadius!),
+    );
+  }
+}
+
 /// A patient identity shared only through authenticated pair-scoped reads.
 class PatientAvatar extends StatelessWidget {
   const PatientAvatar(

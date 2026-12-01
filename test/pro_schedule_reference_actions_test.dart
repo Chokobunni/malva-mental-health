@@ -113,7 +113,7 @@ void main() {
     await tester.tap(find.text('Aksi lain'));
     await tester.pumpAndSettle();
     expect(find.text('Profil'), findsOneWidget);
-    expect(find.text('Reschedule'), findsOneWidget);
+    expect(find.text('Reschedule (Tawarkan Waktu Khusus)'), findsOneWidget);
     await tester.tap(find.text('Link'));
     await tester.pumpAndSettle();
     expect(copied, s.meetingUrl);
@@ -138,8 +138,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Link'), findsNothing);
     expect(find.text('Ubah link video'), findsNothing);
-    final reschedule =
-        tester.getSize(find.widgetWithText(OutlinedButton, 'Reschedule'));
+    final reschedule = tester.getSize(find.widgetWithText(
+        OutlinedButton, 'Reschedule (Tawarkan Waktu Khusus)'));
     final profile =
         tester.getSize(find.widgetWithText(OutlinedButton, 'Profil'));
     expect(reschedule.width, greaterThan(profile.width * 1.8));

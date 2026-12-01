@@ -609,6 +609,7 @@ class FakeAdminApi extends MalvaApiClient {
     required String sessionId,
     String? status,
     String? cancelReason,
+    String? expectedOfferId,
     String? meetingUrl,
     String? summaryForPatient,
     String? privateNote,

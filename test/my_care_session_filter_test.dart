@@ -176,8 +176,8 @@ void main() {
     await tester.ensureVisible(find.text('Aksi lain'));
     await tester.tap(find.text('Aksi lain'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Reschedule <24'));
-    await tester.tap(find.text('Reschedule <24'));
+    await tester.ensureVisible(find.text('Reschedule <24 Jam'));
+    await tester.tap(find.text('Reschedule <24 Jam'));
     await tester.pumpAndSettle();
     expect(find.text('Kelola Jadwal Sesi'), findsOneWidget);
     expect(

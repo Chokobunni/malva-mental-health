@@ -10,6 +10,7 @@ import '../services/malva_api_client.dart';
 import '../theme.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/professional_avatar.dart';
+import '../widgets/profile_gender.dart';
 import '../time/wib.dart';
 
 // ============================================================
@@ -86,6 +87,8 @@ class _ProfessionalProfileEditorScreenState
   String? _uploadedVideoName;
   bool _birthDateLoadError = false;
   String? _savedBirthDateKey;
+  String? _savedGender;
+  String? _gender;
   DateTime? _selectedBirthDate;
   final _birthDateController = TextEditingController();
   String? _successMessage;
@@ -177,6 +180,7 @@ class _ProfessionalProfileEditorScreenState
       if (!mounted) return;
       setState(() {
         final birthDate = profile.birthDateTime;
+        _gender = _savedGender = profile.gender;
         _savedBirthDateKey = birthDate == null ? null : wibDateKey(birthDate);
         _selectedBirthDate = birthDate;
         _birthDateController.text =
@@ -266,10 +270,15 @@ class _ProfessionalProfileEditorScreenState
       }
       final birthDate = _selectedBirthDate;
       final dateKey = birthDate == null ? null : wibDateKey(birthDate);
-      if (saveBirthDate && dateKey != null && dateKey != _savedBirthDateKey) {
-        await _api.updateMe(accessToken: token, dateOfBirth: dateKey);
+      final birthChange = dateKey != _savedBirthDateKey ? dateKey : null;
+      final genderChange = _gender != _savedGender ? _gender : null;
+      if (saveBirthDate && (birthChange != null || genderChange != null)) {
+        await _api.updateMe(
+            accessToken: token, dateOfBirth: birthChange, gender: genderChange);
         if (!mounted) return;
         _savedBirthDateKey = dateKey;
+        _savedGender = _gender;
+        ref.read(professionalProfileRevisionProvider.notifier).state++;
       }
       final primary = locations?.firstOrNull;
       final updated = await _api.uploadProfessionalCredentials(
@@ -617,6 +626,14 @@ class _ProfessionalProfileEditorScreenState
                           onPressed: busy ? null : _loadBirthDate,
                           child: const Text('Muat ulang tanggal lahir'),
                         ),
+                      const SizedBox(height: 18),
+                      ProfileGenderPicker(
+                        value: _gender,
+                        femaleFirst: false,
+                        onChanged: busy || _birthDateLoadError
+                            ? null
+                            : (value) => setState(() => _gender = value),
+                      ),
                     ]),
                     _section(
                         'Video Perkenalan',

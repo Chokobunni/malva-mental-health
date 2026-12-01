@@ -806,7 +806,10 @@ func (s *Server) getDoctorProfile(w http.ResponseWriter, r *http.Request, claims
 		"can_renew_package":       canRenew,
 		"can_resume_package":      canResume,
 	}
-	if birth, err := s.store.ProfessionalBirthDate(r.Context(), userID); err == nil && birth != "" {
+	if birth, gender, err := s.store.ProfessionalDemographics(r.Context(), userID); err == nil {
+		if gender != "" {
+			profile["gender"] = gender
+		}
 		if years, ok := professionalAge(birth, clock.Now()); ok {
 			profile["age_years"] = years
 		}

@@ -1718,3 +1718,5 @@ Pesan `session_follow_up` memakai endpoint pesan yang ada. Satu sesi sekali yang
 ## Reschedule konsultasi
 
 Endpoint Reschedule pasien menerima slot terverifikasi. Profesional mengirim tawaran waktu khusus dengan endpoint tersendiri. Lihat [Kontrak Reschedule](RESCHEDULE_SPEC.md#kontrak-konkurensi-dan-kerahasiaan).
+
+Edit dan hapus catatan Mood memakai ID catatan pada `/v1/mood-checkins/{checkin_id}`. Kedua operasi hanya tersedia untuk pasien pemilik. Edit mempertahankan waktu dan metadata yang tidak dapat diubah dari formulir Mood. Info Profesional menampilkan nilai `gender` jika sudah dipilih dan profil profesional terverifikasi.

@@ -6,6 +6,9 @@ import '../models.dart';
 import '../providers/providers.dart';
 import '../services/malva_api_client.dart';
 import '../theme.dart';
+import '../widgets/account_avatar.dart';
+import '../widgets/delete_confirmation.dart';
+import '../widgets/profile_gender.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/clinical_allergy_section.dart';
 import '../widgets/clinical_profile_cards.dart';
@@ -43,6 +46,7 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
   List<BackendHealthRecordAllergy> _allergies = const [];
   String? _allergyError;
   int? _adherence;
+  BackendUserProfile? _profile;
 
   /// Filter jenis entri Record (dokumen / assessment / therapy).
   String _kindFilter = _RecordEntry.kindAll;
@@ -152,6 +156,13 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
     setState(() => _isLoading = false);
 
     final additionalClinical = Future.wait([
+      apiClient.fetchUserProfile(accessToken: accessToken).then((profile) {
+        if (!isCurrent()) return;
+        final active = ref.read(currentSessionProvider) ?? widget.session;
+        if (profile.id == active?.backendUserId) {
+          setState(() => _profile = profile);
+        }
+      }).catchError((Object _) {}),
       apiClient
           .listHealthRecordAllergies(accessToken: accessToken)
           .then((records) {
@@ -305,6 +316,7 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
     }
     ref.listen<int>(clinicalDataRevisionProvider, (_, __) => _loadFromServer());
     final storeState = ref.watch(malvaStoreProvider);
+    final viewer = ref.watch(currentSessionProvider) ?? widget.session;
     // Record = gabungan kronologis dokumen unggahan + assessment record +
     // therapy record agar riwayat klinis pasien terbaca dalam satu daftar.
     final entries = _buildEntries(context, storeState.records);
@@ -329,6 +341,10 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (viewer?.role == UserRole.patient) ...[
+                    _ProfileIdentity(session: viewer!, profile: _profile),
+                    const SizedBox(height: 14),
+                  ],
                   ClinicalProfileSection(
                     title: 'Diagnosis Klinis',
                     art: 'diagnosis',
@@ -615,23 +631,13 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
 
   Future<void> _deleteAllergy(BackendHealthRecordAllergy record) async {
     if (_allergyToken == null || record.reportedBy != 'patient') return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Hapus catatan alergi?'),
-        content: Text(record.substance),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Hapus')),
-        ],
-      ),
+    final confirmed = await showDeleteConfirmation(
+      context,
+      title: 'Hapus catatan alergi?',
+      description: '${record.substance}: ${record.symptoms}',
     );
     final token = _allergyToken;
-    if (confirmed != true || token == null) return;
+    if (!confirmed || token == null) return;
     try {
       await widget.apiClient!
           .deleteHealthRecordAllergy(accessToken: token, allergyId: record.id);
@@ -799,6 +805,66 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
 
 /// Satu baris gabungan di bagian Record: dokumen unggahan, assessment record,
 /// atau therapy record. [kind] dipakai filter primer di atas daftar.
+class _ProfileIdentity extends StatelessWidget {
+  const _ProfileIdentity({required this.session, required this.profile});
+
+  final AuthSession session;
+  final BackendUserProfile? profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final birth = profile?.birthDateTime;
+    final now = toWib(wibNow());
+    final birthday = birth == null ? null : toWib(birth);
+    final age = birthday == null
+        ? null
+        : now.year -
+            birthday.year -
+            ((now.month < birthday.month ||
+                    (now.month == birthday.month && now.day < birthday.day))
+                ? 1
+                : 0);
+    return SoftCard(
+      color: Colors.white,
+      outline: const BorderSide(color: Color(0xffede8f2)),
+      radius: 22,
+      child: Column(children: [
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: const BoxDecoration(
+            color: Color(0xffd9b9ee),
+            shape: BoxShape.circle,
+          ),
+          child: AccountAvatar(session: session, size: 100),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          profile?.displayName.trim().isNotEmpty == true
+              ? profile!.displayName
+              : session.displayName,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 22),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (age != null && age >= 0)
+              StatusPill(
+                  label: '$age tahun',
+                  icon: Icons.person_outline,
+                  color: MalvaColors.plum),
+            ProfileGenderPill(profile?.gender),
+          ],
+        ),
+      ]),
+    );
+  }
+}
+
 class _RecordEntry {
   const _RecordEntry({
     required this.kind,

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/screens/professional_session_notes_screen.dart';
+import 'package:malva_mental_health/src/screens/professional_reschedule_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 import 'package:malva_mental_health/src/services/server_clock.dart';
 import 'package:malva_mental_health/src/time/wib.dart';
@@ -87,7 +88,7 @@ void main() {
     await tester.tap(find.text('Aksi lain'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Reschedule <24'), findsOneWidget);
+    expect(find.text('Reschedule <24 Jam'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets(
@@ -140,6 +141,77 @@ void main() {
     expect(find.text('Reschedule'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('professional status withdraws only after confirmation',
+      (tester) async {
+    final now = ServerClock.now();
+    final original = now.add(const Duration(days: 2));
+    final offer = BackendCareRescheduleOffer(
+      id: 'offer',
+      status: 'pending',
+      originalScheduledAt: original,
+      proposedScheduledAt: original.add(const Duration(hours: 3)),
+      expiresAt: now.add(const Duration(hours: 18)),
+    );
+    final session = BackendCareSession(
+      id: 'session',
+      patientId: 'patient',
+      professionalId: 'pro',
+      patientName: 'Emi Emi',
+      status: 'scheduled',
+      scheduledAt: wibIso(original),
+      rescheduleOffer: offer,
+    );
+    String? action;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(authStateProvider.notifier).setSession(const AuthSession(
+        role: UserRole.professional,
+        identifier: 'pro',
+        backendUserId: 'pro',
+        displayName: 'Profesional'));
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Builder(
+              builder: (context) => Scaffold(
+                    body: TextButton(
+                      onPressed: () async {
+                        action = await showProfessionalRescheduleStatus(
+                            context, session, offer);
+                      },
+                      child: const Text('Kelola Status Tawaran'),
+                    ),
+                  )),
+        )));
+    await tester.tap(find.text('Kelola Status Tawaran'));
+    await tester.pumpAndSettle();
+    expect(find.text('Status & Konfirmasi Jadwal'), findsOneWidget);
+    expect(find.text('Menunggu Respons'), findsOneWidget);
+    await tester.tap(find.text('Batalkan Tawaran'));
+    await tester.pumpAndSettle();
+    expect(find.text('Batalkan Tawaran Waktu Khusus?'), findsOneWidget);
+    await tester.tap(find.text('Kembali'));
+    await tester.pumpAndSettle();
+    expect(action, isNull);
+    expect(find.text('Status & Konfirmasi Jadwal'), findsOneWidget);
+    await tester.tap(find.text('Batalkan Tawaran'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ya, Batalkan Tawaran'));
+    await tester.pumpAndSettle();
+    expect(action, 'withdraw');
+    await tester.tap(find.text('Kelola Status Tawaran'));
+    await tester.pumpAndSettle();
+    expect(find.text('Emi Emi'), findsOneWidget);
+    container.read(authStateProvider.notifier).setSession(const AuthSession(
+        role: UserRole.professional,
+        identifier: 'other',
+        backendUserId: 'other',
+        displayName: 'Profesional Lain'));
+    await tester.pump();
+    expect(find.text('Emi Emi'), findsNothing);
+    expect(find.text('Sesi akun telah berubah.'), findsOneWidget);
   });
 
   testWidgets('publish writes readable summary and preserves private note',

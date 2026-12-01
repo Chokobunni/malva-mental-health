@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/delete_confirmation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models.dart';
@@ -1617,20 +1618,12 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen>
     if (!_current || _mutating || _loggingGoals.isNotEmpty) return;
     setState(() => _mutating = true);
     try {
-      final confirm = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-                  title: const Text('Hapus Goal?'),
-                  content: const Text(
-                      'Target dan seluruh riwayatnya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Batal')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Hapus'))
-                  ]));
+      final confirm = await showDeleteConfirmation(
+        context,
+        title: 'Hapus Target?',
+        description:
+            'Target dan seluruh riwayatnya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.',
+      );
       if (confirm != true || !_current) return;
       if (_server) {
         await ref.read(apiClientProvider).deleteGoal(

@@ -8,8 +8,9 @@ import '../time/wib.dart';
 
 /// Standalone mood entry; returns true only after the server saves this account.
 class MoodEntryScreen extends ConsumerStatefulWidget {
-  const MoodEntryScreen({super.key, this.session, this.apiClient});
+  const MoodEntryScreen({super.key, this.session, this.apiClient, this.entry});
   final AuthSession? session;
+  final MoodEntry? entry;
   final MalvaApiClient? apiClient;
   @override
   ConsumerState<MoodEntryScreen> createState() => _MoodEntryScreenState();
@@ -41,7 +42,17 @@ class _MoodEntryScreenState extends ConsumerState<MoodEntryScreen> {
     final active = ref.read(authStateProvider).session;
     _owner = _key(widget.session ?? active);
     _bound = active != null;
-    _occurredAt = ServerClock.now();
+    final entry = widget.entry;
+    _occurredAt = entry?.date ?? ServerClock.now();
+    if (entry != null) {
+      _mood = entry.mood;
+      _anxiety = entry.anxiety.toDouble();
+      _irritability = entry.irritability.toDouble();
+      _energy = entry.energy.toDouble();
+      final minutes = (entry.sleepHours * 60).round().clamp(0, 24 * 60);
+      _sleepHours = minutes ~/ 60;
+      _sleepMinutes = minutes % 60;
+    }
   }
 
   Future<void> _save() async {
@@ -59,7 +70,19 @@ class _MoodEntryScreenState extends ConsumerState<MoodEntryScreen> {
     try {
       final api = widget.apiClient ?? ref.read(apiClientProvider);
       if (api == null) throw StateError('Api unavailable');
-      await api.createMoodCheckin(
+      final id = widget.entry?.id;
+      if (id != null) {
+        await api.updateMoodCheckin(
+          accessToken: token,
+          id: id,
+          mood: _mood.name,
+          sleepHours: _sleepHours + _sleepMinutes / 60,
+          energy: _energy.round(),
+          anxiety: _anxiety.round(),
+          irritability: _irritability.round(),
+        );
+      } else {
+        await api.createMoodCheckin(
           accessToken: token,
           mood: _mood.name,
           sleepHours: _sleepHours + _sleepMinutes / 60,
@@ -67,7 +90,9 @@ class _MoodEntryScreenState extends ConsumerState<MoodEntryScreen> {
           anxiety: _anxiety.round(),
           irritability: _irritability.round(),
           note: '',
-          occurredAt: _occurredAt);
+          occurredAt: _occurredAt,
+        );
+      }
       if (!mounted || generation != _generation || _session == null) return;
       Navigator.pop(context, true);
     } on Object {
@@ -401,7 +426,8 @@ class _MoodEntryScreenState extends ConsumerState<MoodEntryScreen> {
                                   const SizedBox(height: 18),
                                   Container(
                                       decoration: BoxDecoration(
-                                          gradient: const LinearGradient(colors: [Color(0xff85439a), Color(0xffc06aca)]),
+                                          gradient:
+                                              const LinearGradient(colors: [Color(0xff85439a), Color(0xffc06aca)]),
                                           borderRadius: BorderRadius.circular(17),
                                           boxShadow: const [
                                             BoxShadow(
@@ -426,9 +452,17 @@ class _MoodEntryScreenState extends ConsumerState<MoodEntryScreen> {
                                           icon: _saving
                                               ? const SizedBox.square(
                                                   dimension: 18,
-                                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                                  child: CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white))
                                               : const Icon(Icons.check_rounded, size: 26),
-                                          label: Text(_saving ? 'Menyimpan...' : 'Simpan', style: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 18, fontWeight: FontWeight.w500, color: Colors.white)))),
+                                          label: Text(
+                                              _saving
+                                                  ? 'Menyimpan...'
+                                                  : widget.entry == null
+                                                      ? 'Simpan'
+                                                      : 'Simpan Perubahan',
+                                              style: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 18, fontWeight: FontWeight.w500, color: Colors.white)))),
                                 ])),
                     ])))));
   }

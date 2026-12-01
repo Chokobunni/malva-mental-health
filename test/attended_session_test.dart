@@ -176,7 +176,7 @@ void main() {
     expect(find.text('Check-in dibuka 10 menit sebelum sesi.'), findsOneWidget);
     expect(find.text('Kehadiran saya'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Gabung Sesi'), findsNothing);
-    expect(find.text('Aksi lain'), findsNothing);
+    expect(find.text('Aksi lain'), findsOneWidget);
     expect(find.text('Profil'), findsNothing);
     expect(find.text('Reschedule'), findsNothing);
     await tester.pumpWidget(const SizedBox());

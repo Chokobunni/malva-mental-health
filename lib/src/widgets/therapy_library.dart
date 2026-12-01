@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'delete_confirmation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -3052,24 +3053,14 @@ Future<void> _editTherapyRecord(
   );
 }
 
-Future<bool?> _confirmTherapyDeletion(
+Future<bool> _confirmTherapyDeletion(
   BuildContext context,
   BackendTherapySubmission submission,
 ) =>
-    showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus lembar kerja?'),
-        content: Text('"${submission.title}" akan dihapus permanen.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Hapus')),
-        ],
-      ),
+    showDeleteConfirmation(
+      context,
+      title: 'Hapus lembar kerja?',
+      description: '"${submission.title}" akan dihapus permanen.',
     );
 
 class TherapySubmissionsScreen extends ConsumerStatefulWidget {
