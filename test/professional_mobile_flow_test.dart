@@ -91,6 +91,8 @@ class _Client extends http.BaseClient {
             ? [session(upcoming: scope == 'upcoming')]
             : [],
       };
+    } else if (path == '/v1/patient-avatar') {
+      body = {'avatar': 'assets/reference/avatar-2.png'};
     }
     return http.StreamedResponse(
         Stream.value(utf8.encode(jsonEncode(body))), 200,
@@ -167,6 +169,21 @@ void main() {
     await tester.tap(day);
     await tester.pumpAndSettle();
     expect(find.textContaining('Daftar Pasien'), findsOneWidget);
+    final calendarPatient = find.widgetWithText(
+      ListTile,
+      'Pasien Sintetis Mendatang',
+    );
+    expect(
+      find.descendant(
+        of: calendarPatient,
+        matching: find.byWidgetPredicate((widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName ==
+                'assets/reference/avatar-2.png'),
+      ),
+      findsOneWidget,
+    );
     final showToday = find.byKey(const Key('web-pro-schedule-today'));
     await tester.ensureVisible(showToday);
     await tester.pumpAndSettle();
@@ -364,6 +381,7 @@ void main() {
     expect(find.text('Rp 0'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 1));
   });
 
   testWidgets('upcoming video patient and time stay readable on narrow mobile',

@@ -10,6 +10,7 @@ import '../services/malva_api_client.dart';
 import '../time/wib.dart';
 import '../theme.dart';
 import '../widgets/account_avatar.dart';
+import '../widgets/profile_gender.dart';
 import '../widgets/care_reference_widgets.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/malva_components.dart';
@@ -142,6 +143,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _saving = false;
   String? _error;
   String? _avatarDraft;
+  String? _gender;
 
   @override
   void initState() {
@@ -161,6 +163,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     _name.text = session?.displayName ?? '';
     _dob.clear();
     _avatarDraft = null;
+    _gender = null;
     _error = null;
     _saving = false;
     _loading = true;
@@ -178,6 +181,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         throw const AuthFailure('Profil tidak sesuai dengan akun aktif.');
       }
       _name.text = profile.displayName;
+      _gender = profile.gender;
       final birthDate = profile.birthDateTime;
       _dob.text = birthDate == null ? '' : formatWibDate(birthDate);
     } on Object catch (error) {
@@ -223,7 +227,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     });
     try {
       final profile = await ref.read(apiClientProvider).updateMe(
-          accessToken: token, displayName: name, dateOfBirth: dob ?? '');
+          accessToken: token,
+          displayName: name,
+          dateOfBirth: dob ?? '',
+          gender: _gender);
       if (!_ownsRequest(session, generation)) return;
       if (profile.id != session.backendUserId) {
         throw const AuthFailure('Profil tidak sesuai dengan akun aktif.');
@@ -339,7 +346,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return Scaffold(
       backgroundColor: carePageColor,
       appBar: AppBar(
-        title: const Text('Profile'),
+        title: const Text('Profil'),
         centerTitle: true,
         backgroundColor: MalvaColors.seed,
         foregroundColor: Colors.white,
@@ -359,7 +366,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ? null
                     : () => _chooseAvatar(session!),
                 icon: const Icon(Icons.edit_outlined),
-                label: const Text('Change avatar'),
+                label: const Text('Ganti avatar'),
               ),
             ),
             const SizedBox(height: 28),
@@ -371,7 +378,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SectionLabel('Name'),
+                const SectionLabel('Nama'),
                 Semantics(
                   label: 'Name',
                   child: TextField(
@@ -383,7 +390,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                const SectionLabel('Date of Birth'),
+                const SectionLabel('Tanggal Lahir'),
                 Semantics(
                   label: 'Date of Birth',
                   child: TextField(
@@ -401,6 +408,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ),
                   ),
+                ),
+                const SizedBox(height: 18),
+                ProfileGenderPicker(
+                  value: _gender,
+                  onChanged: disabled
+                      ? null
+                      : (value) => setState(() => _gender = value),
                 ),
               ],
             ),
@@ -427,7 +441,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onPressed: disabled || session?.accessToken?.isNotEmpty != true
                     ? null
                     : _saveProfile,
-                child: Text(_saving ? 'Menyimpan...' : 'Save changes'),
+                child: Text(_saving ? 'Menyimpan...' : 'Simpan perubahan'),
               ),
             ],
           ),

@@ -597,10 +597,13 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 		return
 	case (isProf && status == "cancelled_by_professional") || (isPatient && status == "cancelled_by_patient"):
 		reason := strings.TrimSpace(req.CancelReason)
+		expectedOfferID := strings.TrimSpace(r.URL.Query().Get("expected_offer_id"))
 		var offerMessage store.ChatMessage
-		updated, refund, message, err := s.store.CancelCareSession(r.Context(), sessionID, claims.Role, claims.Subject, reason, &offerMessage)
+		updated, refund, message, err := s.store.CancelCareSession(r.Context(), sessionID, claims.Role, claims.Subject, reason, expectedOfferID, &offerMessage)
 		if err != nil {
-			if errors.Is(err, store.ErrCareSessionTerminal) || errors.Is(err, store.ErrCareCancellationEnded) {
+			if errors.Is(err, store.ErrCareCancellationOfferChanged) {
+				writeUserError(w, http.StatusConflict, err.Error())
+			} else if errors.Is(err, store.ErrCareSessionTerminal) || errors.Is(err, store.ErrCareCancellationEnded) {
 				writeUserError(w, http.StatusBadRequest, err.Error())
 			} else {
 				s.logger.Error("gagal menyimpan pembatalan sesi", "error", err)

@@ -6,6 +6,7 @@ import '../providers/providers.dart';
 import '../services/malva_api_client.dart';
 import '../services/mood_insights.dart';
 import 'mood_entry_screen.dart';
+import '../widgets/delete_confirmation.dart';
 import '../widgets/malva_components.dart';
 import '../widgets/mood_insights.dart';
 
@@ -171,6 +172,8 @@ class _MoodScreenState extends ConsumerState<MoodScreen> {
                         MoodInsights(
                             entries: _entries,
                             checkinLayout: widget.embedded,
+                            onEdit: (entry) => _openEntry(entry),
+                            onDelete: _deleteEntry,
                             ownerKey: _session?.backendUserId ??
                                 _session?.identifier),
                       ])),
@@ -178,7 +181,7 @@ class _MoodScreenState extends ConsumerState<MoodScreen> {
     return widget.embedded ? content : Scaffold(body: content);
   }
 
-  Future<void> _openEntry() async {
+  Future<void> _openEntry([MoodEntry? entry]) async {
     if (_saving) return;
     final startedSession = _session;
     final startedAuth = ref.read(authStateProvider).session;
@@ -188,8 +191,8 @@ class _MoodScreenState extends ConsumerState<MoodScreen> {
     final saved = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
-            builder: (_) =>
-                MoodEntryScreen(session: startedSession, apiClient: _api)));
+            builder: (_) => MoodEntryScreen(
+                session: startedSession, apiClient: _api, entry: entry)));
     if (mounted && _current(startedGeneration, startedAuth)) {
       setState(() => _saving = false);
     }
@@ -201,6 +204,44 @@ class _MoodScreenState extends ConsumerState<MoodScreen> {
         _owner(ref.read(authStateProvider).session) == _owner(startedAuth)) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Catatan Mood tersimpan.')));
+    }
+  }
+
+  Future<void> _deleteEntry(MoodEntry entry) async {
+    final id = entry.id;
+    final session = _session;
+    if (_saving || id == null || session == null) return;
+    final auth = ref.read(authStateProvider).session;
+    final generation = _generation;
+    setState(() => _saving = true);
+    try {
+      final confirmed = await showDeleteConfirmation(
+        context,
+        title: 'Hapus Catatan?',
+        description:
+            'Catatan mood ini akan dihapus secara permanen dari daftar.',
+      );
+      if (!confirmed || !_current(generation, auth)) return;
+      final token = _session?.accessToken;
+      if (token == null || token.isEmpty) return;
+      try {
+        await _api.deleteMoodCheckin(accessToken: token, id: id);
+      } on MalvaApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+      }
+      if (!_current(generation, auth)) return;
+      final entries = _entries.where((item) => item.id != id).toList();
+      ref.read(malvaStoreProvider.notifier).replaceMoodEntries(entries);
+      setState(() => _entries = entries);
+      await _refreshData();
+    } on Object {
+      if (_current(generation, auth)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Catatan mood belum dapat dihapus.')),
+        );
+      }
+    } finally {
+      if (mounted && !_accountInvalidated) setState(() => _saving = false);
     }
   }
 }

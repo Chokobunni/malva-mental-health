@@ -31,11 +31,14 @@ class MoodInsights extends StatefulWidget {
       required this.entries,
       this.now,
       this.ownerKey,
-      this.checkinLayout = false});
+      this.checkinLayout = false,
+      this.onEdit,
+      this.onDelete});
   final List<MoodEntry> entries;
   final DateTime? now;
   final String? ownerKey;
   final bool checkinLayout;
+  final ValueChanged<MoodEntry>? onEdit, onDelete;
   @override
   State<MoodInsights> createState() => _MoodInsightsState();
 }
@@ -162,9 +165,19 @@ class _MoodInsightsState extends State<MoodInsights> {
       for (final entry in recent.take(3))
         Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: _RecentMood(entry: entry)),
+            child: _entryCard(entry)),
     ]);
   }
+
+  Widget _entryCard(MoodEntry entry) => _RecentMood(
+        entry: entry,
+        onEdit: entry.id == null || widget.onEdit == null
+            ? null
+            : () => widget.onEdit!(entry),
+        onDelete: entry.id == null || widget.onDelete == null
+            ? null
+            : () => widget.onDelete!(entry),
+      );
 
   Widget _calendar() {
     final firstOffset = _month.weekday % 7;
@@ -210,8 +223,9 @@ class _MoodInsightsState extends State<MoodInsights> {
                             padding: const EdgeInsets.all(18),
                             child: Column(
                                 mainAxisSize: MainAxisSize.min,
+                                spacing: 12,
                                 children: [
-                                  for (final e in matches) _RecentMood(entry: e)
+                                  for (final e in matches) _entryCard(e)
                                 ])));
                   }),
           child: Container(
@@ -474,8 +488,9 @@ void _text(Canvas canvas, String text, Offset offset) {
 }
 
 class _RecentMood extends StatelessWidget {
-  const _RecentMood({required this.entry});
+  const _RecentMood({required this.entry, this.onEdit, this.onDelete});
   final MoodEntry entry;
+  final VoidCallback? onEdit, onDelete;
   @override
   Widget build(BuildContext context) => SoftCard(
           child:
@@ -519,5 +534,35 @@ class _RecentMood extends StatelessWidget {
                 const SizedBox(width: 10),
                 Text('${value.$2}/10', style: const TextStyle(fontSize: 11))
               ])),
+        if (onEdit != null || onDelete != null) ...[
+          const Divider(),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (onEdit != null)
+                  TextButton.icon(
+                    onPressed: onEdit,
+                    style: TextButton.styleFrom(
+                        backgroundColor: const Color(0xfff7f0fa),
+                        foregroundColor: const Color(0xff694d7b)),
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('Edit'),
+                  ),
+                if (onDelete != null)
+                  TextButton.icon(
+                    onPressed: onDelete,
+                    style: TextButton.styleFrom(
+                        backgroundColor: const Color(0xfffcefee),
+                        foregroundColor: const Color(0xffae2929)),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Hapus'),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ]));
 }

@@ -560,11 +560,10 @@ func (s *Store) SearchDoctors(ctx context.Context, params DoctorSearchParams) ([
 	return out, rows.Err()
 }
 
-// ProfessionalBirthDate reads the calendar date without loading account secrets.
-func (s *Store) ProfessionalBirthDate(ctx context.Context, userID string) (string, error) {
-	var date string
-	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(to_char(date_of_birth, 'YYYY-MM-DD'), '') FROM users WHERE id=$1 AND role='professional' AND disabled_at IS NULL", userID).Scan(&date)
-	return date, err
+// ProfessionalDemographics reads the public profile fields without account secrets.
+func (s *Store) ProfessionalDemographics(ctx context.Context, userID string) (birthDate, gender string, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT COALESCE(to_char(date_of_birth, 'YYYY-MM-DD'), ''), COALESCE(gender,'') FROM users WHERE id=$1 AND role='professional' AND disabled_at IS NULL", userID).Scan(&birthDate, &gender)
+	return birthDate, gender, err
 }
 
 type DoctorSearchParams struct {

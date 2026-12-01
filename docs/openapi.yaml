@@ -884,6 +884,84 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  "/v1/mood-checkins/{checkin_id}":
+    patch:
+      tags:
+        - mood-checkins
+      summary: updateMoodCheckin
+      parameters:
+        - name: checkin_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mood:
+                  type: string
+                sleep_hours:
+                  type: number
+                energy:
+                  type: integer
+                anxiety:
+                  type: integer
+                irritability:
+                  type: integer
+              required:
+                - mood
+                - sleep_hours
+                - energy
+                - anxiety
+                - irritability
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OK'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - mood-checkins
+      summary: deleteMoodCheckin
+      parameters:
+        - name: checkin_id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OK'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   "/v1/diary-entries":
     get:
       tags:
@@ -2594,6 +2672,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: expected_offer_id
+          in: query
+          description: Tawaran aktif yang menjadi dasar pembatalan jadwal semula oleh profesional.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -2628,6 +2711,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':

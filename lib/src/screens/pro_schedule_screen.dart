@@ -498,6 +498,7 @@ class _ProSessionCard extends ConsumerWidget {
             accessToken: accessToken,
             apiClient: apiClient,
             liveActionsOnly: true,
+            showUpcomingActions: true,
             onCancel: session.isBeforeJoinWindow
                 ? () => ProfessionalSessionActions(
                       session: session,
@@ -513,7 +514,7 @@ class _ProSessionCard extends ConsumerWidget {
             otherActions: session.isScheduled && !session.isAfterJoinWindow
                 ? ProfessionalSessionActions(
                     session: session,
-                    liveLayout: true,
+                    liveLayout: !session.isBeforeJoinWindow,
                     onChanged: onChanged,
                     accessToken: accessToken,
                     apiClient: apiClient)
@@ -580,12 +581,17 @@ class ProfessionalSessionActions extends ConsumerWidget {
                   color: Colors.black54)),
           children: [
             LayoutBuilder(builder: (context, constraints) {
+              final columns = session.isVideo && !liveLayout ? 3 : 2;
+              final buttonRowWidth = constraints.maxWidth;
+              final actionWidth = buttonRowWidth >=
+                      MediaQuery.textScalerOf(context)
+                          .scale(columns == 3 ? 264 : 200)
+                  ? (buttonRowWidth - (columns - 1) * 8) / columns
+                  : buttonRowWidth;
               Widget action(IconData icon, String label, VoidCallback? callback,
                       {bool full = false, bool danger = false}) =>
                   SizedBox(
-                      width: full
-                          ? constraints.maxWidth
-                          : (constraints.maxWidth - 8) / 2,
+                      width: full ? buttonRowWidth : actionWidth,
                       child: OutlinedButton.icon(
                           onPressed: callback,
                           style: OutlinedButton.styleFrom(
@@ -603,27 +609,36 @@ class ProfessionalSessionActions extends ConsumerWidget {
                                       ? const Color(0xfff2dadd)
                                       : const Color(0xffece6f1)),
                               shape: RoundedRectangleBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(liveLayout ? 24 : 12)),
+                                  borderRadius: BorderRadius.circular(
+                                      liveLayout ? 24 : 12)),
                               textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                           icon: Icon(icon, size: 17),
                           label: Text(label, textAlign: TextAlign.center)));
               final canOffer = canOfferProfessionalReschedule(session) &&
                   session.rescheduleOffer?.followUpRequired != true;
               return Wrap(spacing: 8, runSpacing: 8, children: [
-                if (!session.isVideo && !liveLayout && canOffer)
-                  action(Icons.event_repeat, 'Reschedule',
-                      () => _reschedule(context, ref),
-                      full: true),
+                if (!liveLayout &&
+                    session.isScheduled &&
+                    !session.hasPendingRescheduleOffer)
+                  Tooltip(
+                    message: canOffer
+                        ? ''
+                        : session.patientRescheduleRemaining == 0
+                            ? 'Kuota reschedule pasien sudah habis.'
+                            : 'Tawaran waktu khusus tidak tersedia.',
+                    child: action(
+                        Icons.event_repeat,
+                        'Reschedule (Tawarkan Waktu Khusus)',
+                        canOffer ? () => _reschedule(context, ref) : null,
+                        full: true),
+                  ),
                 action(Icons.person_outline, 'Profil',
                     () => _openPatientDetail(context, ref, session, apiClient)),
-                action(Icons.cancel_outlined, 'Batal',
-                    _canCancel ? () => _cancel(context, ref) : null,
-                    danger: true),
+                if (liveLayout)
+                  action(Icons.cancel_outlined, 'Batal',
+                      _canCancel ? () => _cancel(context, ref) : null,
+                      danger: true),
                 if (session.isVideo) ...[
-                  if (!liveLayout && canOffer)
-                    action(Icons.event_repeat, 'Reschedule',
-                        () => _reschedule(context, ref)),
                   action(Icons.link, 'Link', () async {
                     if (session.meetingUrl.trim().isEmpty) {
                       await _editLink(context, ref);
@@ -637,6 +652,10 @@ class ProfessionalSessionActions extends ConsumerWidget {
                     }
                   }, full: liveLayout)
                 ],
+                if (!liveLayout)
+                  action(Icons.cancel_outlined, 'Batal',
+                      _canCancel ? () => _cancel(context, ref) : null,
+                      danger: true),
               ]);
             })
           ]));

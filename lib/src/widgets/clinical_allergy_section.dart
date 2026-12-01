@@ -175,25 +175,26 @@ class _AllergyCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                if (onEdit != null || onDelete != null)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (onEdit != null)
-                        IconButton(
-                            tooltip: 'Edit alergi',
-                            onPressed: onEdit,
-                            icon: const Icon(Icons.edit_outlined, size: 18)),
-                      if (onDelete != null)
-                        IconButton(
-                            tooltip: 'Hapus alergi',
-                            onPressed: onDelete,
-                            icon: const Icon(Icons.delete_outline, size: 18)),
-                    ],
-                  ),
-                Text(record.substance,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w900, fontSize: 15)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(record.substance,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900, fontSize: 15)),
+                    ),
+                    if (onEdit != null)
+                      IconButton(
+                          tooltip: 'Edit alergi',
+                          onPressed: onEdit,
+                          icon: const Icon(Icons.edit_outlined, size: 18)),
+                    if (onDelete != null)
+                      IconButton(
+                          tooltip: 'Hapus alergi',
+                          onPressed: onDelete,
+                          icon: const Icon(Icons.delete_outline, size: 18)),
+                  ],
+                ),
                 const SizedBox(height: 4),
                 Text('Reaksi: ${record.symptoms}'),
                 if (author.isNotEmpty || occurrence.isNotEmpty) ...[

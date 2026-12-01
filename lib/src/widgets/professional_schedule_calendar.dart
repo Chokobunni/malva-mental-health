@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/malva_api_client.dart';
 import '../theme.dart';
 import '../time/wib.dart';
+import 'account_avatar.dart';
 import 'malva_components.dart';
 
 const _monthNames = [
@@ -195,10 +196,10 @@ class ProfessionalScheduleCalendar extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12)),
                   tileColor: const Color(0xFFF7F3FA),
                   dense: true,
-                  leading: InitialAvatar(
-                    name: session.patientName,
+                  leading: LinkedPatientAvatar(
+                    patientId: session.patientId,
+                    displayName: session.patientName,
                     radius: 15,
-                    color: MalvaColors.seed,
                   ),
                   title: Text(
                       session.patientName.isEmpty

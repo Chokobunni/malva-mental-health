@@ -15,6 +15,7 @@ import '../services/weekly_summary_service.dart';
 import '../theme.dart';
 import '../widgets/malva_components.dart';
 import '../widgets/friendly_error.dart';
+import '../widgets/share_professional_sheet.dart';
 import '../widgets/care_session_card.dart' show showProfessionalRescheduleOffer;
 import '../widgets/mini_summary.dart';
 import '../widgets/professional_avatar.dart';
@@ -853,7 +854,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 item.kind == 'session_reschedule_offer' &&
                 item.metadata?['offer_id'] == offerId &&
                 item.metadata?['offer_status'] == 'original_confirmed'),
-        actionLabel: _isPatient ? 'Tinjau & Respons Tawaran' : 'Kelola Tawaran',
+        actionLabel:
+            _isPatient ? 'Tinjau & Respons Tawaran' : 'Kelola Status Tawaran',
         onAction:
             canOpen ? () => _openRescheduleOffer(sessionId, offerId) : null,
       ),
@@ -1153,88 +1155,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
     showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-            child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Bagikan ke profesional',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-              const SizedBox(height: 4),
-              Text(
-                'Data dikirim sebagai kartu ringkasan ke ${widget.otherUserName} '
-                'dan tersimpan di riwayat chat.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: Colors.black54),
-              ),
-              const SizedBox(height: 14),
-              for (final item in const [
-                (
-                  Icons.auto_awesome_rounded,
-                  'Ringkasan (Mini Summary)',
-                  'summary',
-                  MalvaColors.seed
-                ),
-                (
-                  Icons.fact_check_rounded,
-                  'Riwayat Asesmen',
-                  'assessment',
-                  MalvaColors.orchid
-                ),
-                (
-                  Icons.medication_rounded,
-                  'Obat & Resep',
-                  'prescription',
-                  MalvaColors.mint
-                ),
-                (
-                  Icons.assignment_turned_in_rounded,
-                  'Riwayat Terapi',
-                  'worksheet',
-                  MalvaColors.plum
-                ),
-                (
-                  Icons.flag_rounded,
-                  'Target & Kebiasaan',
-                  'goals',
-                  MalvaColors.amber
-                ),
-                (Icons.edit_note_rounded, 'Jurnal', 'diary', MalvaColors.plum),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: SoftCard(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: item.$4.withValues(alpha: 0.14),
-                        child: Icon(item.$1, color: item.$4),
-                      ),
-                      title: Text(item.$2,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w900, fontSize: 14)),
-                      trailing: const Icon(Icons.send_rounded, size: 18),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        _shareData(item.$3, item.$2);
-                      },
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        )),
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => ChatShareProfessionalSheet(
+        professionalName: widget.otherUserName,
+        onShare: (kind, label) {
+          Navigator.pop(ctx);
+          _shareData(kind, label);
+        },
       ),
     );
   }
@@ -3069,8 +2998,8 @@ class _ChatInput extends StatelessWidget {
                 controller: controller,
                 enabled: enabled,
                 onChanged: onChanged,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => onSend(),
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
                 minLines: enabled ? 1 : 3,
                 maxLines: 4,
                 decoration: InputDecoration(

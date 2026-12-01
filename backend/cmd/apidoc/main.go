@@ -327,6 +327,7 @@ func renderOpenAPI(routes []route) []byte {
 			// Parameter path.
 			params := pathParamRe.FindAllStringSubmatch(r.Path, -1)
 			rescheduleSlots := r.Path == "/v1/care-sessions/{session_id}/reschedule-slots"
+			careSessionPatch := r.Method == "PATCH" && r.Path == "/v1/care-sessions/{session_id}"
 			if len(params) > 0 || rescheduleSlots {
 				b.WriteString("      parameters:\n")
 				for _, pm := range params {
@@ -339,6 +340,11 @@ func renderOpenAPI(routes []route) []byte {
 				if rescheduleSlots {
 					b.WriteString("        - name: date\n          in: query\n          required: true\n")
 					b.WriteString("          schema:\n            type: string\n            format: date\n")
+				}
+				if careSessionPatch {
+					b.WriteString("        - name: expected_offer_id\n          in: query\n")
+					b.WriteString("          description: Tawaran aktif yang menjadi dasar pembatalan jadwal semula oleh profesional.\n")
+					b.WriteString("          schema:\n            type: string\n")
 				}
 			}
 			if r.Method == "GET" && r.Path == "/v1/goals" {
@@ -363,8 +369,8 @@ func renderOpenAPI(routes []route) []byte {
 			writeResponseRef(&b, "401", "Unauthorized")
 			writeResponseRef(&b, "403", "Forbidden")
 			writeResponseRef(&b, "404", "NotFound")
-			if r.Method == "POST" && (r.Path == "/v1/care-sessions/{session_id}/reschedule" ||
-				r.Path == "/v1/care-sessions/{session_id}/reschedule-offers") {
+			if careSessionPatch || (r.Method == "POST" && (r.Path == "/v1/care-sessions/{session_id}/reschedule" ||
+				r.Path == "/v1/care-sessions/{session_id}/reschedule-offers")) {
 				writeResponseRef(&b, "409", "Conflict")
 			}
 			writeResponseRef(&b, "422", "UnprocessableEntity")
@@ -532,6 +538,13 @@ var requestBodies = map[string][]bodyField{
 		{"is_initial", "boolean", "", false},
 		{"phq9", "array", "integer", true},
 		{"gad7", "array", "integer", true},
+	},
+	"PATCH /v1/mood-checkins/{checkin_id}": {
+		{"mood", "string", "", true},
+		{"sleep_hours", "number", "", true},
+		{"energy", "integer", "", true},
+		{"anxiety", "integer", "", true},
+		{"irritability", "integer", "", true},
 	},
 	"POST /v1/mood-checkins": {
 		{"mood", "string", "", true},

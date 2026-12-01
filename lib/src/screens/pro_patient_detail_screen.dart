@@ -17,6 +17,7 @@ import '../services/server_clock.dart';
 import '../time/wib.dart';
 import '../widgets/clinical_allergy_section.dart';
 import '../widgets/clinical_profile_cards.dart';
+import '../widgets/account_avatar.dart';
 import '../theme.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/malva_components.dart';
@@ -857,16 +858,24 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
               fontWeight: FontWeight.w800,
               color: Colors.white,
             ),
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(widget.patientName,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                const Text('PROFIL KLINIS',
-                    style:
-                        TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-              ],
-            ),
+            title: Row(children: [
+              LinkedPatientAvatar(
+                  patientId: widget.patientId,
+                  displayName: widget.patientName,
+                  radius: 17),
+              const SizedBox(width: 9),
+              Expanded(
+                  child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(widget.patientName,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const Text('PROFIL KLINIS',
+                      style:
+                          TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                ],
+              )),
+            ]),
             flexibleSpace: const DecoratedBox(
               decoration: BoxDecoration(
                   gradient: LinearGradient(

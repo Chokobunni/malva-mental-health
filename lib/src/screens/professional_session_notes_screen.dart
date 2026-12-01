@@ -14,6 +14,8 @@ import 'goals/goal_reference_widgets.dart';
 import 'portal/prescription_wizard_screen.dart';
 import '../time/wib.dart';
 import '../widgets/friendly_error.dart';
+import '../widgets/account_avatar.dart';
+import '../widgets/professional_avatar.dart';
 
 const sessionNoteSections = [
   'Keluhan Utama',
@@ -918,7 +920,7 @@ class _ProfessionalSessionNotesScreenState
           body: ListView(padding: const EdgeInsets.all(15), children: [
             sessionNoteIdentity(session,
                 session.patientName.isEmpty ? 'Pasien' : session.patientName,
-                packageLabel: widget.packageLabel),
+                packageLabel: widget.packageLabel, patientIdentity: true),
             sessionNoteId(context, session.id),
             if (_restoredDraft)
               const Align(
@@ -1149,17 +1151,8 @@ class _NotesPanel extends StatelessWidget {
 }
 
 Widget sessionNoteIdentity(BackendCareSession session, String name,
-    {String? packageLabel}) {
+    {String? packageLabel, bool patientIdentity = false}) {
   final at = session.scheduledDateTime;
-  final initials = name
-      .trim()
-      .replaceFirst(RegExp(r'^dr\.?\s+', caseSensitive: false), '')
-      .split(RegExp(r'\s+'))
-      .where((word) => word.isNotEmpty)
-      .take(2)
-      .map((word) => word.characters.first)
-      .join()
-      .toUpperCase();
   return Container(
     margin: const EdgeInsets.only(bottom: 14),
     padding: const EdgeInsets.all(16),
@@ -1169,17 +1162,18 @@ Widget sessionNoteIdentity(BackendCareSession session, String name,
       style: const TextStyle(color: Colors.white, fontSize: 13),
       child: Column(children: [
         Row(children: [
-          Container(
-              width: 43,
-              height: 43,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: Colors.white, borderRadius: BorderRadius.circular(13)),
-              child: Text(initials,
-                  style: const TextStyle(
-                      color: _notesPurple,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800))),
+          if (patientIdentity)
+            LinkedPatientAvatar(
+                patientId: session.patientId,
+                displayName: name,
+                radius: 21.5,
+                borderRadius: 13)
+          else
+            ProfessionalAvatar(
+                displayName: name,
+                photoUrl: session.photoIntroUrl,
+                radius: 21.5,
+                borderRadius: BorderRadius.circular(13)),
           const SizedBox(width: 12),
           Expanded(
               child: Column(

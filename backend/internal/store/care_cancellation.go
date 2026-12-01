@@ -13,6 +13,7 @@ import (
 
 var ErrCareCancellationEnded = errors.New("sesi sudah berakhir dan tidak bisa dibatalkan")
 var ErrCareCancellationRefundManual = errors.New("refund sesi memerlukan penanganan manual")
+var ErrCareCancellationOfferChanged = errors.New("Tawaran atau jadwal sesi sudah berubah. Muat ulang status sesi.")
 
 const automaticRefundPrefix = "auto:session-cancellation:"
 const automaticCreditPrefix = "credit:session-cancellation:"
@@ -28,7 +29,7 @@ func cancellationHasPenalty(status string, now, start time.Time) bool {
 }
 
 // CancelCareSession commits the cancellation and its financial outcome together.
-func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID, reason string, offerMessage ...*ChatMessage) (CareSession, CareRefund, *ChatMessage, error) {
+func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID, reason, expectedOfferID string, offerMessage ...*ChatMessage) (CareSession, CareRefund, *ChatMessage, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return CareSession{}, CareRefund{}, nil, err
@@ -74,6 +75,14 @@ func (s *Store) CancelCareSession(ctx context.Context, sessionID, role, actorID,
 	cs, err = getCareSession(ctx, tx, sessionID, "")
 	if err != nil {
 		return CareSession{}, CareRefund{}, nil, err
+	}
+	if expectedOfferID != "" {
+		offer := cs.RescheduleOffer
+		if !isProfessional || offer == nil || offer.ID != expectedOfferID ||
+			!offer.OriginalScheduledAt.Equal(cs.ScheduledAt) || !now.Before(cs.ScheduledAt) ||
+			(offer.Status != "pending" && !offer.FollowUpRequired) {
+			return CareSession{}, CareRefund{}, nil, ErrCareCancellationOfferChanged
+		}
 	}
 	var withdrawn ChatMessage
 	// Patients who cancel when professional unavailability is on record

@@ -26,7 +26,7 @@ void main() {
         ),
       ),
     ));
-    await tester.tap(find.text('Reschedule <24'));
+    await tester.tap(find.text('Reschedule <24 Jam'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
     expect(rescheduled, isTrue);

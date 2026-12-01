@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../widgets/delete_confirmation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/providers.dart';
@@ -124,15 +125,14 @@ class _WebTherapyHistoryViewState extends ConsumerState<WebTherapyHistoryView> {
   }
 
   Future<void> _delete(BackendTherapySubmission item) async {
-    final confirmed = await showWebConfirmDialog(
+    final confirmed = await showDeleteConfirmation(
       context,
-      title: 'Hapus lembar kerja',
-      message:
+      title: 'Hapus lembar kerja?',
+      description:
           'Lembar Kerja "${item.title}" akan dihapus dari riwayat dan tidak '
           'bisa dikembalikan. Profesional yang pernah menerimanya tidak lagi '
           'bisa membuka salinan baru.',
       confirmLabel: 'Hapus',
-      destructive: true,
     );
     if (!confirmed || !mounted) return;
     try {

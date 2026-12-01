@@ -218,7 +218,7 @@ class _ProfessionalDashboardScreenState
           return;
         if (action == 'cancel') {
           if (!await cancelProfessionalRescheduleSession(context, session,
-              api: api, token: activeToken)) return;
+              api: api, token: activeToken, expectedOfferId: offer.id)) return;
         } else {
           final result = await api.respondCareRescheduleOffer(
             accessToken: activeToken(),
@@ -228,9 +228,7 @@ class _ProfessionalDashboardScreenState
           );
           if (mounted && activeToken().isNotEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(result.warnings.isEmpty
-                    ? 'Jadwal semula dikonfirmasi.'
-                    : result.warnings.join(' '))));
+                content: Text(professionalOfferActionMessage(result, action))));
           }
         }
         if (mounted && activeToken().isNotEmpty)
@@ -936,10 +934,10 @@ class _ConnectedPatientList extends StatelessWidget {
             onTap: () => onOpen(patient),
             child: Row(
               children: [
-                InitialAvatar(
-                  name: patient.displayName,
+                LinkedPatientAvatar(
+                  patientId: patient.patientId,
+                  displayName: patient.displayName,
                   radius: 18,
-                  color: MalvaColors.seed,
                 ),
                 const SizedBox(width: 12),
                 Expanded(

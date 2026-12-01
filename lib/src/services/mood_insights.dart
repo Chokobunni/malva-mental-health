@@ -3,6 +3,7 @@ import '../time/wib.dart';
 import 'malva_api_client.dart';
 
 MoodEntry moodEntryFromBackend(BackendMoodCheckin value) => MoodEntry(
+      id: value.id,
       date: value.occurredAt!,
       mood: MoodValue.values.firstWhere((m) => m.name == value.mood,
           orElse: () => MoodValue.okay),
