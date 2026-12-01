@@ -1433,7 +1433,12 @@ func (s *Server) createMedication(w http.ResponseWriter, r *http.Request, claims
 		return
 	}
 	s.publishClinicalChange(patientID, "medications")
-	s.publishClinicalProfileCard(message)
+	s.publishClinicalProfileCard(r.Context(), message)
+	if message != nil {
+		s.notifyPatient(r, patientID, "medication_added", "", "", map[string]string{
+			"professional_id": claims.Subject, "medication_id": item.ID,
+		})
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"medication": medicationForResponse(item)})
 }
 
@@ -1538,7 +1543,7 @@ func (s *Server) updateMedication(w http.ResponseWriter, r *http.Request, claims
 		return
 	}
 	s.publishClinicalChange(patientID, "medications")
-	s.publishClinicalProfileCard(message)
+	s.publishClinicalProfileCard(r.Context(), message)
 	writeJSON(w, http.StatusOK, map[string]any{"medication": medicationForResponse(item)})
 }
 
@@ -2025,6 +2030,9 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request, claim
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	for i := range items {
+		items[i] = s.presentCareNotification(r.Context(), claims.Role, items[i])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"notifications": items})
 }
 
@@ -2034,7 +2042,7 @@ func (s *Server) markNotificationRead(w http.ResponseWriter, r *http.Request, cl
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"notification": item})
+	writeJSON(w, http.StatusOK, map[string]any{"notification": s.presentCareNotification(r.Context(), claims.Role, item)})
 }
 
 func (s *Server) markAllNotificationsRead(w http.ResponseWriter, r *http.Request, claims auth.Claims) {
@@ -2176,10 +2184,14 @@ func (s *Server) notifyPatient(r *http.Request, patientID, kind, title, body str
 // di-push untuk peristiwa penting, dan jenis low-priority digabung menjadi satu
 // baris digest harian; profesional hanya di-push untuk sesi & chat.
 func (s *Server) notifyUser(ctx context.Context, userID, kind, title, body string, data map[string]string) {
+	if kind == "therapy_shared" {
+		return
+	}
 	if data == nil {
 		data = map[string]string{}
 	}
 	data["kind"] = kind
+	delete(data, "meeting_url")
 
 	// Penjaga entity-level: notifikasi sesi (jadwal/pengingat/link siap) hanya
 	// dibuat sekali per sesi per pengguna. Retry atau jalur ganda tidak boleh
@@ -2201,10 +2213,28 @@ func (s *Server) notifyUser(ctx context.Context, userID, kind, title, body strin
 		role = ""
 	}
 
+	if hasCareNotificationCopy(kind) {
+		formatted := s.presentCareNotification(ctx, role, store.Notification{
+			UserID: userID, Type: kind, Title: title, Body: body, Data: data, CreatedAt: clock.Now(),
+		})
+		if formatted.Title == "" {
+			loginName := "akun terhubung"
+			at, _ := time.Parse(time.RFC3339, data["scheduled_at"])
+			expires, _ := time.Parse(time.RFC3339, data["expires_at"])
+			count, _ := strconv.Atoi(data["total_sessions"])
+			formatted.Title, formatted.Body = careNotificationCopy(kind, role, loginName, at, expires, count)
+		}
+		title, body = formatted.Title, formatted.Body
+		if title == "" {
+			return
+		}
+		data["copy_version"] = "1"
+	}
+	title, body = cleanNotificationText(title, clock.Now()), cleanNotificationText(body, clock.Now())
 	// Pasien + jenis low-priority -> gabung menjadi satu baris digest harian.
 	if role == "patient" && isDigestKind(kind) {
 		professionalID := data["professional_id"]
-		professionalName := "Profesional Anda"
+		professionalName := "akun terhubung"
 		if professionalID != "" {
 			if u, err := s.store.GetUserByID(ctx, professionalID); err == nil && strings.TrimSpace(u.DisplayName) != "" {
 				professionalName = strings.TrimSpace(u.DisplayName)

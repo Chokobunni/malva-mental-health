@@ -96,6 +96,12 @@ void main() {
                   'read_at': null,
                 },
                 {
+                  'id': 'old_worksheet',
+                  'type': 'therapy_shared',
+                  'title': 'Worksheet terapi baru dibagikan oleh pasien.',
+                  'created_at': '2026-11-01T08:00:00+07:00',
+                },
+                {
                   'id': 'notif_2',
                   'type': 'kind_yang_belum_dikenal',
                   'title': 'Notifikasi lain',
@@ -133,6 +139,9 @@ void main() {
     expect(find.byIcon(Icons.event_busy_rounded), findsOneWidget);
     // Kind tak dikenal tetap aman lewat fallback wildcard.
     expect(find.text('Notifikasi lain'), findsOneWidget);
+    expect(find.textContaining('Worksheet terapi baru'), findsNothing);
+    expect(find.text('Notifikasi (2)'), findsOneWidget);
+    expect(find.text('Minggu, 1 November 2026 09:00'), findsOneWidget);
     expect(find.byIcon(Icons.notifications_rounded), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -324,29 +324,11 @@ func (s *Server) scheduleSession(w http.ResponseWriter, r *http.Request, claims 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.notifyPatient(r, pkg.ProfessionalID, "session_scheduled",
-		"Sesi baru dijadwalkan", "Ada sesi baru yang dijadwalkan dengan pasien.",
-		map[string]string{"session_id": cs.ID, "patient_id": pkg.PatientID})
-	when := cs.ScheduledAt.In(wibLoc).Format("02 Jan 2006 15:04")
+	s.notifyCareSession(r.Context(), pkg.ProfessionalID, "session_scheduled", cs)
+	s.notifyCareSession(r.Context(), pkg.PatientID, "session_scheduled", cs)
 	if meetPending {
-		// Link belum ada: jangan menjanjikan link yang tidak ada, dan minta
-		// profesional membuatnya (hanya dia yang bisa).
-		s.notifyPatient(r, pkg.PatientID, "session_scheduled",
-			"Sesi berhasil dijadwalkan",
-			"Sesi dengan profesional dijadwalkan pada "+when+". Link video akan tersedia sebelum sesi dimulai.",
-			map[string]string{"session_id": cs.ID, "meet_pending": "true"})
-		s.notifyPatient(r, pkg.ProfessionalID, "session_meet_missing",
-			"Buat link Google Meet untuk sesi ini",
-			"Sesi video dengan pasien dijadwalkan pada "+when+" tetapi link Meet belum ada. Buka detail sesi lalu tekan \"Buat link Meet\".",
-			map[string]string{"session_id": cs.ID, "patient_id": pkg.PatientID, "meet_pending": "true"})
-	} else {
-		body := "Sesi dengan profesional dijadwalkan pada " + when + "."
-		if strings.TrimSpace(cs.MeetingURL) != "" {
-			body += " Link video call: " + cs.MeetingURL
-		}
-		s.notifyPatient(r, pkg.PatientID, "session_scheduled",
-			"Sesi berhasil dijadwalkan", body,
-			map[string]string{"session_id": cs.ID, "meeting_url": cs.MeetingURL})
+		s.notifyPatient(r, pkg.ProfessionalID, "session_meet_missing", "Siapkan Sesi Video",
+			"Buka detail sesi untuk menyiapkan panggilan video.", sessionNotificationData(cs))
 	}
 	// meet_pending memberi tahu klien bahwa link video menyusul, sehingga UI
 	// menampilkan "Menunggu link video" alih-alih tombol "Gabung" kosong.
@@ -554,15 +536,18 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 		}
 		if medicationChangeID != "" {
 			s.publishClinicalChange(cs.PatientID, "medications")
+			if medicationChangeID != cs.ID {
+				s.notifyPatient(r, cs.PatientID, "prescription_created", "", "", map[string]string{
+					"professional_id": cs.ProfessionalID, "prescription_id": medicationChangeID,
+				})
+				s.notifyCareSession(r.Context(), cs.PatientID, "medication_added", cs)
+			}
 		}
 		if noteMessage != nil {
 			s.publishChatMessage(*noteMessage, cs.PatientID)
 		}
 		if noteMessage != nil && updated.SummaryForPatient != "" {
-			s.notifyPatient(r, cs.PatientID, "session_summary",
-				"Ringkasan sesi tersedia",
-				"Profesional membagikan ringkasan sesi terakhirmu.",
-				map[string]string{"session_id": sessionID})
+			s.notifyCareSession(r.Context(), cs.PatientID, "session_summary", cs)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"session": careSessionForRole(updated, claims.Role)})
 		return
@@ -626,23 +611,13 @@ func (s *Server) updateCareSession(w http.ResponseWriter, r *http.Request, claim
 			}
 			s.publishChatMessage(*message, recipientID)
 			s.cancelMeetEventBestEffort(r.Context(), s.calendar, cs.ProfessionalID, cs.GoogleEventID)
-			meta := map[string]string{"session_id": sessionID}
 			if professionalCancellation {
-				body := "Profesional membatalkan sesi terjadwal."
-				switch refund.Kind {
-				case "credit":
-					body += " Kredit sesimu kembali dan dapat dijadwalkan ulang."
-				case "refund":
-					body += " Pengembalian dana penuh sedang diproses."
-				}
-				s.notifyPatient(r, cs.PatientID, "session_cancelled_professional", "Sesi dibatalkan profesional", body, meta)
-				if isPatient {
-					s.notifyPatient(r, cs.ProfessionalID, "session_reschedule_offer_updated", "Sesi dibatalkan", "Sesi dibatalkan karena profesional berhalangan pada jadwal semula.", meta)
-				}
-			} else {
-				meta["patient_id"] = cs.PatientID
-				s.notifyPatient(r, cs.ProfessionalID, "session_cancelled_patient",
-					"Pasien membatalkan sesi", "Seorang pasien membatalkan sesi terjadwal.", meta)
+				s.notifyCareSession(r.Context(), cs.PatientID, "session_cancelled_professional", cs)
+			}
+			if offerMessage.ID != "" || expectedOfferID != "" {
+				s.notifyCareSession(r.Context(), cs.ProfessionalID, "session_reschedule_offer_cancelled", cs)
+			} else if !professionalCancellation {
+				s.notifyCareSession(r.Context(), cs.ProfessionalID, "session_cancelled_patient", cs)
 			}
 		}
 		resp := map[string]any{"session": careSessionForRole(updated, claims.Role)}

@@ -5,6 +5,7 @@ import '../models.dart';
 import '../providers/providers.dart';
 import '../services/malva_api_client.dart';
 import '../theme.dart';
+import '../time/wib.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/malva_components.dart';
 import '../widgets/care_reference_widgets.dart';
@@ -59,7 +60,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       final items = await apiClient.listNotifications(accessToken: accessToken);
       if (!mounted) return;
       setState(() {
-        _items = items;
+        _items = items.where((item) => item.type != 'therapy_shared').toList();
         _isLoading = false;
       });
     } on Object catch (e) {
@@ -75,9 +76,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
   Future<void> _markOneRead(BackendNotification notification) async {
     if (notification.isRead) return;
-    final apiClient = widget.apiClient;
+    final MalvaApiClient apiClient =
+        widget.apiClient ?? ref.read(apiClientProvider);
     final accessToken = widget.session?.accessToken;
-    if (apiClient == null || accessToken == null || accessToken.isEmpty) {
+    if (accessToken == null || accessToken.isEmpty) {
       return;
     }
     try {
@@ -101,9 +103,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   Future<void> _markAllRead() async {
-    final apiClient = widget.apiClient;
+    final MalvaApiClient apiClient =
+        widget.apiClient ?? ref.read(apiClientProvider);
     final accessToken = widget.session?.accessToken;
-    if (apiClient == null || accessToken == null || accessToken.isEmpty) {
+    if (accessToken == null || accessToken.isEmpty) {
       return;
     }
     try {
@@ -178,7 +181,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   imageHeight: 135,
                   title: 'Belum ada notifikasi',
                   subtitle:
-                      'Update skrining, chat, dan reminder akan muncul di sini.',
+                      'Pembaruan layanan dan pengingat akan muncul di sini.',
                 ),
               )
             else if (_items.isEmpty)
@@ -186,7 +189,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 icon: Icons.notifications_none_rounded,
                 title: 'Belum ada notifikasi',
                 subtitle:
-                    'Update skrining, chat, dan reminder akan muncul di sini.',
+                    'Pembaruan layanan dan pengingat akan muncul di sini.',
               )
             else
               for (final item in _items) ...[
@@ -219,7 +222,12 @@ class _NotificationCard extends StatelessWidget {
       'crisis_alert' => (Icons.warning_amber_rounded, MalvaColors.danger),
       'screening_crisis' => (Icons.warning_amber_rounded, MalvaColors.danger),
       'chat_message' => (Icons.chat_bubble_rounded, MalvaColors.orchid),
-      'therapy_shared' => (Icons.assignment_rounded, MalvaColors.seed),
+      'session_reminder' => (Icons.schedule_rounded, MalvaColors.orchid),
+      'session_reschedule_offer' || 'session_reschedule_offer_updated' => (
+          Icons.event_repeat_rounded,
+          MalvaColors.orchid
+        ),
+      'prescription_created' => (Icons.receipt_long_rounded, MalvaColors.mint),
       'session_scheduled' => (Icons.event_available_rounded, MalvaColors.seed),
       'session_rescheduled' => (
           Icons.edit_calendar_rounded,
@@ -231,10 +239,9 @@ class _NotificationCard extends StatelessWidget {
           Icons.event_busy_rounded,
           MalvaColors.amber
         ),
-      'session_cancelled_professional' => (
-          Icons.event_busy_rounded,
-          MalvaColors.amber
-        ),
+      'session_cancelled_professional' ||
+      'session_reschedule_offer_cancelled' =>
+        (Icons.event_busy_rounded, MalvaColors.amber),
       'session_cancelled_patient' => (
           Icons.event_busy_rounded,
           MalvaColors.amber
@@ -252,7 +259,10 @@ class _NotificationCard extends StatelessWidget {
           MalvaColors.seed
         ),
       'professional_note_shared' => (Icons.edit_note_rounded, MalvaColors.seed),
-      'medication' => (Icons.medication_rounded, MalvaColors.mint),
+      'medication' || 'medication_added' => (
+          Icons.medication_rounded,
+          MalvaColors.mint
+        ),
       'screening' => (Icons.fact_check_rounded, MalvaColors.amber),
       _ => (Icons.notifications_rounded, MalvaColors.seed),
     };
@@ -317,7 +327,7 @@ class _NotificationCard extends StatelessWidget {
                 ),
                 if (item.body.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(item.body, maxLines: 3, overflow: TextOverflow.ellipsis),
+                  Text(item.body),
                 ],
                 const SizedBox(height: 4),
                 Text(
@@ -337,10 +347,22 @@ class _NotificationCard extends StatelessWidget {
 
   static String _dateLabel(DateTime? date) {
     if (date == null) return '';
-    // `created_at` notifikasi berasal dari server (UTC) → tampilkan lokal.
-    final local = date;
-    final h = local.hour.toString().padLeft(2, '0');
-    final m = local.minute.toString().padLeft(2, '0');
-    return '${local.day}/${local.month}/${local.year} $h:$m';
+    const months = [
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    final at = toWib(date);
+    return '${wibWeekdayName(at)}, ${at.day} ${months[at.month - 1]} '
+        '${at.year} ${formatWibBubbleTime(at)}';
   }
 }

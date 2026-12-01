@@ -128,7 +128,7 @@ func TestDigestBodyFormat(t *testing.T) {
 		want  string
 	}{
 		{"screening_reviewed", 2, "Rina Prasetyo, M.Psi", "2 pembaruan screening dari Rina Prasetyo, M.Psi."},
-		{"health_record_updated", 3, "Prof X", "3 pembaruan Health Record dari Prof X."},
+		{"health_record_updated", 3, "Prof X", "3 pembaruan Profil Klinis dari Prof X."},
 		{"professional_note_shared", 1, "Prof Y", "1 catatan baru dari Prof Y."},
 		{"therapy_shared", 4, "Prof Z", "4 pembaruan terapi dari Prof Z."},
 		// Kind tak dikenal -> fallback generik yang tetap memuat jumlah & nama.

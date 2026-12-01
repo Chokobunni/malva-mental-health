@@ -975,7 +975,9 @@ class _RecordEntryCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12.5, color: onSurfaceVariant),
                 ),
-                if (entry.isShared)
+                if (entry.isShared &&
+                    entry.kind != _RecordEntry.kindAssessment &&
+                    entry.kind != _RecordEntry.kindTherapy)
                   const Padding(
                     padding: EdgeInsets.only(top: 5),
                     child: StatusPill(

@@ -16,7 +16,6 @@ class _TherapySubmissionSheet extends StatefulWidget {
 
 class _TherapySubmissionSheetState extends State<_TherapySubmissionSheet> {
   bool _sharing = false, _downloading = false;
-  late bool _isShared = widget.view.isShared;
   String? _message;
 
   Future<void> _share() async {
@@ -40,7 +39,7 @@ class _TherapySubmissionSheetState extends State<_TherapySubmissionSheet> {
           onEmpty: () => setState(() => _message =
               'Belum ada profesional dengan paket terhubung atau sesi aktif.'));
       if (recipient == null || !current()) return;
-      final saved = await api.shareTherapySubmission(
+      await api.shareTherapySubmission(
           accessToken: token,
           submissionId: widget.patientSubmissionId!,
           professionalId: recipient);
@@ -48,7 +47,6 @@ class _TherapySubmissionSheetState extends State<_TherapySubmissionSheet> {
       container.read(_therapyHistoryRevision.notifier).state++;
       if (!mounted) return;
       setState(() {
-        _isShared = saved.isShared;
         _message = 'Lembar kerja dibagikan ke profesional.';
       });
     } on Object catch (error) {
@@ -146,27 +144,6 @@ class _TherapySubmissionSheetState extends State<_TherapySubmissionSheet> {
                           color: const Color(0xffe0e6ed),
                           borderRadius: BorderRadius.circular(5)))),
               Row(children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                      color: const Color(0xffeafcf4),
-                      border: Border.all(color: const Color(0xffc4eddd)),
-                      borderRadius: BorderRadius.circular(30)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(
-                        _isShared
-                            ? Icons.send_outlined
-                            : Icons.check_circle_outline_rounded,
-                        color: _recordTeal,
-                        size: 16),
-                    const SizedBox(width: 5),
-                    Text(_isShared ? 'Dibagikan' : 'Tersimpan',
-                        style: const TextStyle(
-                            color: _recordTeal, fontWeight: FontWeight.w700)),
-                  ]),
-                ),
-                const SizedBox(width: 9),
                 if (at != null)
                   Expanded(
                       child: Row(children: [

@@ -249,19 +249,17 @@ class _WebTherapyHistoryViewState extends ConsumerState<WebTherapyHistoryView> {
       return WebAdminError(error: _error!, onRetry: () => unawaited(_load()));
     }
     return WebAdminTable(
-      minWidth: 1040,
+      minWidth: 920,
       emptyMessage: 'Belum ada lembar kerja tersimpan.',
       columns: const <WebAdminColumn>[
         WebAdminColumn('TANGGAL (WIB)', 160),
         WebAdminColumn('MODUL', 220),
         WebAdminColumn('RINGKASAN', 320),
-        WebAdminColumn('DIBAGIKAN', 120),
         WebAdminColumn('AKSI', 200, align: Alignment.centerRight),
       ],
       rowKeyBuilder: (int index) => Key('therapy-row-${entries[index].id}'),
       rows: entries.map((BackendTherapySubmission item) {
         final module = webTherapyModuleById(item.moduleId);
-        final shared = (item.sharedWithProfessionalId ?? '').isNotEmpty;
         return <Widget>[
           Text(
             formatWibDateTimeOrDash(parseWibStored(item.createdAt)),
@@ -294,14 +292,6 @@ class _WebTherapyHistoryViewState extends ConsumerState<WebTherapyHistoryView> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12),
-          ),
-          Text(
-            shared ? 'Sudah' : 'Belum',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: shared ? const Color(0xFF1F7A66) : const Color(0xFF8B8194),
-            ),
           ),
           Wrap(
             alignment: WrapAlignment.end,

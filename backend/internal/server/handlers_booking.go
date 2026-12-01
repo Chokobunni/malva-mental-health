@@ -423,26 +423,16 @@ func (s *Server) activatePaidBooking(r *http.Request, p store.Payment) (string, 
 		// Jumlah sesi diambil dari paket sebenarnya, bukan angka 4: paket bisa
 		// DIGABUNG ke paket aktif (store.ActivatePendingPackage) sehingga
 		// total_sessions menjadi 4+4 dan masa berlakunya melewati 42 hari.
-		s.notifyPatient(r, booking.ProfessionalID, "package_activated",
-			"Paket baru aktif", fmt.Sprintf("Pasien membeli paket %d sesi.", pkg.TotalSessions),
-			map[string]string{"package_id": pkg.ID, "patient_id": booking.PatientID})
-		when := start.In(wibLoc).Format("02 Jan 2006 15:04")
-		pkgBody := fmt.Sprintf("Paket %d sesi aktif (sampai %s). Sesi pertama: %s.",
-			pkg.TotalSessions, pkg.ExpiresAt.In(wibLoc).Format("02 Jan 2006"), when)
+		s.notifyCareSession(ctx, booking.ProfessionalID, "session_scheduled", cs)
+		payload := sessionNotificationData(cs)
+		payload["package_id"] = pkg.ID
+		payload["total_sessions"] = strconv.Itoa(pkg.TotalSessions)
+		payload["expires_at"] = pkg.ExpiresAt.In(clock.Location()).Format(time.RFC3339)
+		s.notifyPatient(r, booking.PatientID, "package_activated", "", "", payload)
 		if meetPending {
-			// Link belum ada: pesan menyesuaikan penyebabnya, dan profesional
-			// hanya diminta membuat link bila tombolnya memang berfungsi.
-			patientSuffix, profTitle, profBody := meetPendingNotices(when, meetServerUnavailable)
-			pkgBody += patientSuffix
-			s.notifyPatient(r, booking.ProfessionalID, "session_meet_missing",
-				profTitle, profBody,
-				map[string]string{"session_id": cs.ID, "patient_id": booking.PatientID, "meet_pending": "true"})
-		} else if strings.TrimSpace(cs.MeetingURL) != "" {
-			pkgBody += " Link video call: " + cs.MeetingURL
+			title, body := meetPendingNotices(notificationDateTime(start), meetServerUnavailable)
+			s.notifyPatient(r, booking.ProfessionalID, "session_meet_missing", title, body, sessionNotificationData(cs))
 		}
-		s.notifyPatient(r, booking.PatientID, "package_activated",
-			"Paket aktif!", pkgBody,
-			map[string]string{"package_id": pkg.ID, "session_id": cs.ID, "meeting_url": cs.MeetingURL})
 		mergedID := ""
 		if merged {
 			mergedID = pkg.ID
@@ -537,26 +527,12 @@ func (s *Server) activatePaidBooking(r *http.Request, p store.Payment) (string, 
 	}
 	// Quick consult: buat relasi agar chat sesi bisa dipakai (tanpa data sharing).
 	_, _ = s.store.LinkPatientToProfessional(ctx, booking.PatientID, booking.ProfessionalID)
-	s.notifyPatient(r, booking.ProfessionalID, "session_scheduled",
-		"Sesi baru dijadwalkan", "Ada sesi quick consult baru.",
-		map[string]string{"session_id": cs.ID, "patient_id": booking.PatientID})
-	when := start.In(wibLoc).Format("02 Jan 2006 15:04")
-	quickBody := "Sesi pada " + when + "."
+	s.notifyCareSession(ctx, booking.ProfessionalID, "session_scheduled", cs)
+	s.notifyCareSession(ctx, booking.PatientID, "session_scheduled", cs)
 	if meetPending {
-		// Link belum ada: pesan menyesuaikan penyebabnya (lihat
-		// meetPendingNotices) agar profesional tidak disuruh menekan tombol
-		// yang akan membalas 501 saat integrasi server mati.
-		patientSuffix, profTitle, profBody := meetPendingNotices(when, meetServerUnavailable)
-		quickBody += patientSuffix
-		s.notifyPatient(r, booking.ProfessionalID, "session_meet_missing",
-			profTitle, profBody,
-			map[string]string{"session_id": cs.ID, "patient_id": booking.PatientID, "meet_pending": "true"})
-	} else if strings.TrimSpace(cs.MeetingURL) != "" {
-		quickBody += " Link video call: " + cs.MeetingURL
+		title, body := meetPendingNotices(notificationDateTime(start), meetServerUnavailable)
+		s.notifyPatient(r, booking.ProfessionalID, "session_meet_missing", title, body, sessionNotificationData(cs))
 	}
-	s.notifyPatient(r, booking.PatientID, "session_scheduled",
-		"Sesi berhasil dijadwalkan", quickBody,
-		map[string]string{"session_id": cs.ID, "meeting_url": cs.MeetingURL})
 	return "", nil
 }
 
@@ -1429,14 +1405,8 @@ func (s *Server) createEPrescription(w http.ResponseWriter, r *http.Request, cla
 	}
 	s.publishClinicalChange(rx.PatientID, "medications")
 	// Notifikasi pasien (best-effort; kegagalan TIDAK menggagalkan resep). AC-3.1.
-	doctorName := "dokter"
-	if user, uerr := s.store.GetUserByID(r.Context(), claims.Subject); uerr == nil && strings.TrimSpace(user.DisplayName) != "" {
-		doctorName = strings.TrimSpace(user.DisplayName)
-	}
 	if rx.Status == "issued" {
-		s.notifyPatient(r, rx.PatientID, "prescription_created",
-			"Resep baru dari "+doctorName,
-			"Resep elektronik barumu sudah tersedia. Buka Malva untuk melihat detail.",
+		s.notifyPatient(r, rx.PatientID, "prescription_created", "", "",
 			map[string]string{"prescription_id": rx.ID, "professional_id": claims.Subject})
 	}
 	full, err := s.store.GetEPrescription(r.Context(), rx.ID)

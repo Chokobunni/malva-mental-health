@@ -2278,7 +2278,7 @@ func (s *Store) ListNotifications(ctx context.Context, userID string, limit int)
 		SELECT id, user_id, type, title, body, data::text, status,
 		       created_at, sent_at, read_at
 		FROM notifications
-		WHERE user_id = $1
+		WHERE user_id = $1 AND type <> 'therapy_shared'
 		ORDER BY created_at DESC
 		LIMIT $2
 	`, userID, limit)

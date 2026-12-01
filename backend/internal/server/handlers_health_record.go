@@ -119,6 +119,6 @@ func (s *Server) updateHealthRecord(w http.ResponseWriter, r *http.Request, clai
 		return
 	}
 	s.publishClinicalChange(patientID, "health_record")
-	s.publishClinicalProfileCard(message)
+	s.publishClinicalProfileCard(r.Context(), message)
 	writeJSON(w, http.StatusOK, map[string]any{"health_record": record})
 }

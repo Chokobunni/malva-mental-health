@@ -125,8 +125,7 @@ func (s *Server) createPaidPackageCheckoutSession(r *http.Request, booking store
 		}
 		return err
 	}
-	s.notifyPatient(r, booking.PatientID, "session_scheduled", "Sesi tambahan terjadwal",
-		slot.ScheduledAt.In(wibLoc).Format("02 Jan 2006 15:04")+" WIB",
-		map[string]string{"session_id": cs.ID, "package_id": pkg.ID})
+	s.notifyCareSession(ctx, booking.PatientID, "session_scheduled", cs)
+	s.notifyCareSession(ctx, booking.ProfessionalID, "session_scheduled", cs)
 	return nil
 }

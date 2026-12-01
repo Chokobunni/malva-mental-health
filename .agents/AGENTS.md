@@ -339,6 +339,11 @@ Repo ini memakai tiga alat bantu. **Semuanya aktif default**, dan semuanya berad
 - Therapy Record di chat dipilih pasien melalui endpoint share yang memeriksa pemilik dan paket aktif. Jangan membuat pesan kedua setelah endpoint share. Detail dibaca melalui endpoint berotorisasi; jawaban privat tidak masuk payload push.
 - Rujukan: [rencana](../docs/superpowers/plans/2026-11-05-patient-flow-repairs.md), [screening](skills/screening_module.md), [therapy/chat](skills/therapy_chat_module.md).
 
+## Riwayat Asesmen dan Notifikasi (2026-12-02)
+
+- Ringkasan Asesmen pasien memakai skor kanonis. Tombol rincian memakai panel jawaban yang sama dengan chat.
+- Daftar Notifikasi memakai waktu WIB dengan nama hari dan bulan lengkap, nama lawan sesi, serta istilah Profil Klinis. URL video tetap tersedia di detail sesi. Berbagi worksheet memublikasikan kartu chat dan tidak menambah entri Notifikasi Profesional.
+
 ## Kontrak koreksi rilis mobile (2026-11-05)
 
 - Home pasien menampilkan Sesi berjalan dan Video call mendatang dengan foto profesional; kegagalan satu scope tidak menghilangkan scope lain, dan respons akun lama tidak boleh mengganti data akun baru.

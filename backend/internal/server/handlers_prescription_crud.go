@@ -123,6 +123,11 @@ func (s *Server) updateEPrescription(w http.ResponseWriter, r *http.Request, cla
 		return
 	}
 	s.publishClinicalChange(old.PatientID, "medications")
+	if old.Status == "draft" && full.Status == "issued" {
+		s.notifyPatient(r, old.PatientID, "prescription_created", "", "", map[string]string{
+			"prescription_id": old.ID, "professional_id": claims.Subject,
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"prescription": prescriptionForResponse(full)})
 }
 func (s *Server) deleteEPrescription(w http.ResponseWriter, r *http.Request, claims auth.Claims) {

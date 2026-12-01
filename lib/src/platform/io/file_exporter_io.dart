@@ -9,7 +9,7 @@ import '../contracts/ports.dart';
 
 Future<bool> savePdfWithPicker(String filename, Uint8List bytes) async {
   final saved = await FilePicker.platform.saveFile(
-    dialogTitle: 'Simpan Lembar Kerja',
+    dialogTitle: 'Simpan PDF',
     fileName: filename,
     type: FileType.custom,
     allowedExtensions: const ['pdf'],

@@ -805,7 +805,7 @@ class _ScreeningTabState extends _PatientDataTabStateBase<
           BuildContext context, List<AssessmentHistoryEntry> data) =>
       Column(children: [
         for (final entry in data) ...[
-          AssessmentHistoryCard(
+          ProfessionalAssessmentHistoryCard(
               entry: entry,
               onTap: () => showAssessmentHistoryDetail(context, entry)),
           const SizedBox(height: 8),

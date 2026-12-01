@@ -111,7 +111,7 @@ Tambah dan Edit Target memakai pilihan metode, preset satuan, jadwal, frekuensi
 
 | FEAT-ID | Fitur | Role | Endpoint utama | Status |
 |---|---|---|---|---|
-| FEAT-060 | Daftar & tandai baca notifikasi | Semua | `GET /v1/notifications`, `PATCH /v1/notifications/read-all`, `PATCH /v1/notifications/{notification_id}/read` | Aktif |
+| FEAT-060 | Daftar & tandai baca notifikasi dengan nama lawan sesi dan waktu lengkap WIB | Semua | `GET /v1/notifications`, `PATCH /v1/notifications/read-all`, `PATCH /v1/notifications/{notification_id}/read` | Aktif |
 | FEAT-061 | Tes notifikasi | Semua | `POST /v1/notifications/test` | Aktif |
 
 ## 8. Safety / SOS

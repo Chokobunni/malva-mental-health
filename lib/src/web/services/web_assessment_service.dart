@@ -1,8 +1,8 @@
 import '../../ai/assessment_interpretation.dart';
 import '../../assessment_engine.dart';
 import '../../models.dart';
+import '../../screens/assessment_history_screen.dart';
 import '../../services/malva_api_client.dart';
-import '../../time/wib.dart';
 import '../../widgets/therapy_library.dart';
 
 // ============================================================
@@ -450,32 +450,21 @@ WebAssessmentInstrument? webInstrumentForModuleId(String moduleId) {
 /// Satu baris riwayat asesmen (gabungan screening + therapy submission).
 class WebAssessmentHistoryEntry {
   const WebAssessmentHistoryEntry({
-    required this.id,
+    required this.record,
     required this.instrument,
-    required this.createdAt,
     required this.scoreText,
     required this.level,
     required this.certaintyPercent,
-    this.sharedWithProfessionalId,
-    this.reasons = const <String>[],
-    this.isScreening = false,
   });
 
-  final String id;
+  final AssessmentHistoryEntry record;
   final WebAssessmentInstrument instrument;
-  final DateTime? createdAt;
   final String scoreText;
   final String level;
   final int certaintyPercent;
 
-  /// Terisi bila hasil sudah dibagikan ke profesional.
-  final String? sharedWithProfessionalId;
-  final List<String> reasons;
-
-  /// True bila baris berasal dari `POST /v1/screenings` (PHQ-9 + GAD-7).
-  final bool isScreening;
-
-  bool get shared => (sharedWithProfessionalId ?? '').isNotEmpty;
+  String get id => record.sourceId;
+  DateTime? get createdAt => record.date;
 }
 
 /// Label Indonesia dari kode level server (`minimal`, `mild`, ...).
@@ -501,18 +490,12 @@ WebAssessmentHistoryEntry webHistoryFromScreening(
           ? '$label Belum tersedia'
           : '$label ${result.score}/${result.maxScore}';
   return WebAssessmentHistoryEntry(
-    id: session.id,
+    record: assessmentEntryFromScreening(session),
     instrument: WebAssessmentInstrument.screening,
-    createdAt: session.createdAt,
     scoreText:
         '${score('PHQ-9', session.phq9)} · ${score('GAD-7', session.gad7)}',
     level: webRiskLevelLabel(session.overallLevel),
     certaintyPercent: (cf.clamp(0.0, 1.0) * 100).round(),
-    reasons: <String>[
-      if (session.phq9.ruleTrace.isNotEmpty) 'PHQ-9: ${session.phq9.ruleTrace}',
-      if (session.gad7.ruleTrace.isNotEmpty) 'GAD-7: ${session.gad7.ruleTrace}',
-    ],
-    isScreening: true,
   );
 }
 
@@ -525,36 +508,31 @@ WebAssessmentHistoryEntry? webHistoryFromTherapy(
   BackendTherapySubmission submission,
 ) {
   final instrument = webInstrumentForModuleId(submission.moduleId);
-  if (instrument == null) return null;
+  if (instrument == null ||
+      !isCompleteAssessmentAnswers(submission.moduleId, submission.answers))
+    return null;
   final answers = submission.answers;
-  final DateTime? createdAt = parseWibStored(submission.createdAt);
   if (instrument == WebAssessmentInstrument.dass21) {
     final score = scoreDass21(answers);
     final interpretation =
         interpretDassWho5(answers: answers, moduleId: 'dass21');
     return WebAssessmentHistoryEntry(
-      id: submission.id,
+      record: assessmentEntryFromSubmission(submission),
       instrument: instrument,
-      createdAt: createdAt,
       scoreText: 'Depresi ${score.depression} · Kecemasan ${score.anxiety} · '
           'Stres ${score.stress} (dari 42)',
       level: _highestDassLevel(score),
       certaintyPercent: interpretation.certaintyPercent,
-      sharedWithProfessionalId: submission.sharedWithProfessionalId,
-      reasons: interpretation.reasons,
     );
   }
   final score = scoreWho5(answers);
   final interpretation = interpretDassWho5(answers: answers, moduleId: 'who5');
   return WebAssessmentHistoryEntry(
-    id: submission.id,
+    record: assessmentEntryFromSubmission(submission),
     instrument: instrument,
-    createdAt: createdAt,
     scoreText: '${score.raw}/25 (${score.percent}%)',
     level: score.level,
     certaintyPercent: interpretation.certaintyPercent,
-    sharedWithProfessionalId: submission.sharedWithProfessionalId,
-    reasons: interpretation.reasons,
   );
 }
 
