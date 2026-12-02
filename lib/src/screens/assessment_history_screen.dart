@@ -306,8 +306,9 @@ Future<List<AssessmentHistoryEntry>> loadAssessmentHistory({
 /// dan Health Record supaya satu entri selalu terbuka dengan tampilan sama.
 Future<void> showAssessmentHistoryDetail(
   BuildContext context,
-  AssessmentHistoryEntry entry,
-) {
+  AssessmentHistoryEntry entry, {
+  bool usePatientPresentation = false,
+}) {
   final owner = ProviderScope.containerOf(context, listen: false)
       .read(currentSessionProvider);
   return showModalBottomSheet<void>(
@@ -329,7 +330,7 @@ Future<void> showAssessmentHistoryDetail(
           ),
         );
       }
-      if (owner?.role == UserRole.professional) {
+      if (owner?.role == UserRole.professional && !usePatientPresentation) {
         return SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -512,9 +513,6 @@ class _AssessmentHistoryScreenState
   List<AssessmentHistoryEntry> _entries = const [];
   bool _isLoading = true;
   String? _error;
-  Set<String> _instruments = {'who5', 'gad7', 'phq9', 'dass21'};
-  bool _oldestFirst = false;
-  int _visibleCount = 5;
 
   @override
   void initState() {
@@ -561,11 +559,8 @@ class _AssessmentHistoryScreenState
     ref.listen(currentSessionProvider, (previous, next) {
       if (previous == next) return;
       _entries = const [];
-      _visibleCount = 5;
       _load();
     });
-    final visible = filterAssessmentHistory(_entries,
-        instruments: _instruments, oldestFirst: _oldestFirst);
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: _load,
@@ -587,65 +582,101 @@ class _AssessmentHistoryScreenState
             ),
             Padding(
               padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AssessmentHistoryFilters(
-                    selected: _instruments,
-                    oldestFirst: _oldestFirst,
-                    onChanged: (instruments, oldest) => setState(() {
-                      _instruments = instruments;
-                      _oldestFirst = oldest;
-                      _visibleCount = 5;
-                    }),
-                  ),
-                  if (_isLoading)
-                    const SoftCard(
+              child: AssessmentHistoryResults(
+                entries: _entries,
+                placeholder: switch ((_isLoading, _error, _entries.isEmpty)) {
+                  (true, _, _) => const SoftCard(
                       child: Center(
                         child: Padding(
                           padding: EdgeInsets.all(8),
                           child: CircularProgressIndicator(),
                         ),
                       ),
-                    )
-                  else if (_error != null)
-                    FriendlyErrorCard(error: _error!, onRetry: _load)
-                  else if (_entries.isEmpty)
-                    const EmptyState(
+                    ),
+                  (_, final String error, _) =>
+                    FriendlyErrorCard(error: error, onRetry: _load),
+                  (_, _, true) => const EmptyState(
                       icon: Icons.fact_check_rounded,
                       title: 'Belum ada riwayat Asesmen',
                       subtitle:
                           'Isi DASS-21 atau WHO-5 dari menu Asesmen, atau '
                           'selesaikan skrining PHQ-9 + GAD-7. Hasilnya '
                           'tersimpan di sini.',
-                    )
-                  else if (visible.isEmpty)
-                    const Text('Tidak ada hasil untuk filter ini.')
-                  else ...[
-                    for (final entry in visible.take(_visibleCount)) ...[
-                      AssessmentHistoryCard(
-                        entry: entry,
-                        onTap: () => showAssessmentHistoryDetail(
-                          context,
-                          entry,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    if (visible.length > _visibleCount)
-                      TextButton(
-                        onPressed: () => setState(() => _visibleCount += 5),
-                        child: Text(
-                            'Tampilkan lebih banyak (${visible.length - _visibleCount})'),
-                      ),
-                  ],
-                ],
+                    ),
+                  _ => null,
+                },
               ),
             ),
           ],
         ),
       ),
     );
+  }
+}
+
+class AssessmentHistoryResults extends StatefulWidget {
+  const AssessmentHistoryResults({
+    super.key,
+    required this.entries,
+    this.placeholder,
+    this.usePatientPresentation = false,
+  });
+
+  final List<AssessmentHistoryEntry> entries;
+  final Widget? placeholder;
+  final bool usePatientPresentation;
+
+  @override
+  State<AssessmentHistoryResults> createState() =>
+      _AssessmentHistoryResultsState();
+}
+
+class _AssessmentHistoryResultsState extends State<AssessmentHistoryResults> {
+  Set<String> _instruments = {'who5', 'gad7', 'phq9', 'dass21'};
+  bool _oldestFirst = false;
+  int _visibleCount = 5;
+
+  @override
+  void didUpdateWidget(covariant AssessmentHistoryResults oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.entries.isEmpty) _visibleCount = 5;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = filterAssessmentHistory(widget.entries,
+        instruments: _instruments, oldestFirst: _oldestFirst);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AssessmentHistoryFilters(
+        selected: _instruments,
+        oldestFirst: _oldestFirst,
+        onChanged: (instruments, oldest) => setState(() {
+          _instruments = instruments;
+          _oldestFirst = oldest;
+          _visibleCount = 5;
+        }),
+      ),
+      if (widget.placeholder case final placeholder?)
+        placeholder
+      else if (visible.isEmpty)
+        const Text('Tidak ada hasil untuk filter ini.')
+      else ...[
+        for (final entry in visible.take(_visibleCount)) ...[
+          AssessmentHistoryCard(
+            entry: entry,
+            onTap: () => showAssessmentHistoryDetail(context, entry,
+                usePatientPresentation: widget.usePatientPresentation),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (visible.length > _visibleCount)
+          TextButton(
+            onPressed: () => setState(() => _visibleCount += 5),
+            child: Text(
+                'Tampilkan lebih banyak (${visible.length - _visibleCount})'),
+          ),
+      ],
+    ]);
   }
 }
 

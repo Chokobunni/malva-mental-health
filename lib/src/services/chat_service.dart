@@ -245,6 +245,23 @@ class ChatService {
     }
   }
 
+  void acknowledgeDisplayed(ChatMessage message) {
+    final channel = _channel;
+    if (_state != ChatState.connected ||
+        channel == null ||
+        message.isMine ||
+        message.senderId != recipientId ||
+        message.id.isEmpty) return;
+    try {
+      channel.sink.add(jsonEncode({
+        'type': 'chat_displayed',
+        'data': {'id': message.id, 'sender_id': message.senderId},
+      }));
+    } on Object {
+      // The server can still deliver the push if the socket closed.
+    }
+  }
+
   void startTyping() {
     _typingDebounceTimer?.cancel();
     _sendTyping(true);

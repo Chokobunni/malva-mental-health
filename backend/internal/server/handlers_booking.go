@@ -316,6 +316,9 @@ func (s *Server) activatePaidBooking(r *http.Request, p store.Payment) (string, 
 		if _, err := s.store.LinkPatientToProfessional(ctx, booking.PatientID, booking.ProfessionalID); err != nil {
 			s.logger.Warn("link patient failed", "error", err)
 		}
+		s.notifyUser(ctx, booking.ProfessionalID, "package_activated", "", "", map[string]string{
+			"package_id": pkg.ID, "patient_id": booking.PatientID, "event_key": booking.ID,
+		})
 		start, perr := parseWIBDateTime(booking.BookingDate + "T" + booking.SlotTime)
 		if perr != nil || booking.SlotTime == "" {
 			// Data legacy: bookings.slot_time NULLABLE, jadi baris paket tanpa

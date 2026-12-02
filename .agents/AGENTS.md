@@ -345,7 +345,7 @@ Repo ini memakai tiga alat bantu. **Semuanya aktif default**, dan semuanya berad
 - Daftar Notifikasi memakai waktu WIB dengan nama hari dan bulan lengkap, nama lawan sesi, serta istilah Profil Klinis. URL video tetap tersedia di detail sesi. Berbagi worksheet memublikasikan kartu chat dan tidak menambah entri Notifikasi Profesional.
 
 - Notifikasi konsultasi menggunakan transaksi yang baru terjadi. H-1 kedua peran dikirim pukul 09.00 WIB pada hari sebelum jadwal. Peringatan paket dikirim saat tersedia satu kredit atau 24 jam sebelum berakhir ketika masih ada kredit, satu kali per paket. Batas bayar hanya tersedia bila status Midtrans terautentikasi memberikan waktu untuk transaksi pending.
-- Ulasan mengikuti hak sesi/paket dan honorarium mengikuti saldo tersimpan saat sesi diselesaikan. Pesan konsultasi memakai ID pesan dan jeda dua menit per pengirim untuk membatasi pemberitahuan profesional dengan isi generik yang sama. Peristiwa yang tampil pada daftar dikirim langsung ke halaman Notifikasi.
+- Ulasan mengikuti hak sesi/paket dan honorarium mengikuti saldo tersimpan saat sesi diselesaikan. Push chat dideduplikasi menurut ID pesan. Ruang chat yang tampil di aplikasi aktif mengonfirmasi pesan melalui WebSocket untuk menghentikan push pesan itu sebelum dikirim. Peristiwa yang tampil pada daftar dikirim langsung ke halaman Notifikasi.
 
 ## Kontrak koreksi rilis mobile (2026-11-05)
 

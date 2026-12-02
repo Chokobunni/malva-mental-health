@@ -2139,21 +2139,13 @@ func (s *Store) CreateNotification(ctx context.Context, input Notification) (Not
 	}
 	defer func() { _ = tx.Rollback() }()
 	if key := input.Data["event_key"]; key != "" {
-		// Serialize per event, or per sender for the generic consultation alert.
-		sender := input.Data["sender_id"]
-		burst := input.Type == "patient_consultation_message" && sender != ""
-		lock := key
-		if burst {
-			lock = sender
-		}
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.UserID+":"+input.Type+":"+lock); err != nil {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.UserID+":"+input.Type+":"+key); err != nil {
 			return Notification{}, err
 		}
 		var exists bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-   SELECT 1 FROM notifications WHERE user_id=$1 AND type=$2
-    AND (data->>'event_key'=$3 OR ($4 AND data->>'sender_id'=$5 AND created_at>$6))
-  )`, input.UserID, input.Type, key, burst, sender, clock.Now().Add(-2*time.Minute)).Scan(&exists); err != nil {
+   SELECT 1 FROM notifications WHERE user_id=$1 AND type=$2 AND data->>'event_key'=$3
+  )`, input.UserID, input.Type, key).Scan(&exists); err != nil {
 			return Notification{}, err
 		}
 		if exists {
@@ -2178,10 +2170,15 @@ func (s *Store) CreateNotification(ctx context.Context, input Notification) (Not
 	// SuppressPush agar pasien tidak menerima ledakan push duplikat; notifikasi
 	// tetap ada in-app.
 	if !input.SuppressPush {
+		// Give the receiving chat a short window to acknowledge the live message.
+		waitSeconds := 0
+		if input.Data["event_key"] != "" && (input.Type == "chat_message" || input.Type == "patient_consultation_message") {
+			waitSeconds = 1
+		}
 		_, err = tx.ExecContext(ctx, `
-			INSERT INTO notification_outbox (notification_id, provider)
-			VALUES ($1, 'fcm')
-		`, notification.ID)
+			INSERT INTO notification_outbox (notification_id, provider, next_attempt_at)
+			VALUES ($1, 'fcm', now() + make_interval(secs => $2))
+		`, notification.ID, waitSeconds)
 		if err != nil {
 			return Notification{}, err
 		}
@@ -2531,6 +2528,21 @@ func (s *Store) OutboxPushAllowed(ctx context.Context, jobID string) (bool, erro
 		)
 	`, jobID).Scan(&allowed)
 	return allowed, err
+}
+
+// SuppressDisplayedChat retires only the push addressed to the authenticated
+// receiver for the exact message displayed in their foreground conversation.
+func (s *Store) SuppressDisplayedChat(ctx context.Context, receiverID, senderID, messageID string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE notification_outbox o
+		SET delivered_at=now(), locked_at=NULL, last_error=NULL
+		FROM notifications n
+		WHERE o.notification_id=n.id AND o.delivered_at IS NULL
+		  AND n.user_id=$1 AND n.type IN ('chat_message','patient_consultation_message')
+		  AND n.data->>'sender_id'=$2 AND n.data->>'event_key'=$3
+		  AND n.created_at > now() - interval '2 minutes'
+	`, receiverID, senderID, messageID)
+	return err
 }
 
 // Retire transport work while retaining the in-app notification unchanged.

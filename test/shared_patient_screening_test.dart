@@ -12,7 +12,6 @@ import 'package:malva_mental_health/src/screens/portal/shared_patient_data_scree
 import 'package:malva_mental_health/src/screens/assessment_history_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 import 'package:malva_mental_health/src/theme.dart';
-import 'package:malva_mental_health/src/widgets/therapy_library.dart';
 
 const _session = AuthSession(
     role: UserRole.professional,
@@ -168,16 +167,17 @@ void main() {
     expect(find.text('WHO-5 (Well-Being Index)'), findsOneWidget);
     expect(find.text('Dibagikan'), findsNothing);
     expect(find.text('Skrining PHQ-9 + GAD-7'), findsOneWidget);
+    expect(find.byType(AssessmentHistoryFilters), findsOneWidget);
     await tester.tap(find.text('Skrining PHQ-9 + GAD-7'));
     await tester.pumpAndSettle();
-    expect(find.text('Skor Total PHQ-9'), findsOneWidget);
-    expect(find.text('Skor Total GAD-7'), findsOneWidget);
-    expect(find.text('PHQ-9 · Dukungan aturan internal (CF)'), findsOneWidget);
-    expect(find.text('GAD-7 · Dukungan aturan internal (CF)'), findsOneWidget);
+    expect(find.text('Ringkasan Hasil'), findsOneWidget);
+    expect(find.text('Skrining Komprehensif'), findsOneWidget);
+    expect(find.text('Kirim ke Ahli'), findsNothing);
+    expect(find.text('Dibagikan'), findsNothing);
     expect(find.text('Bagikan ke Profesional'), findsNothing);
     owner.read(authStateProvider.notifier).clearSession();
     await tester.pumpAndSettle();
-    expect(find.text('Skor Total PHQ-9'), findsNothing);
+    expect(find.text('Ringkasan Hasil'), findsNothing);
   });
 
   for (final deniedSource in ['/v1/screenings', '/v1/therapy-submissions']) {
@@ -191,7 +191,8 @@ void main() {
         expect(_assessment('p1-who5'), findsOneWidget);
         await tester.tap(_assessment('p1-who5'));
         await tester.pumpAndSettle();
-        expect(find.byType(AssessmentResultCard), findsOneWidget);
+        expect(find.text('Ringkasan Hasil'), findsOneWidget);
+        expect(find.text('Indeks Kesejahteraan'), findsOneWidget);
       } else {
         expect(find.text('Skrining PHQ-9 + GAD-7'), findsOneWidget);
         expect(_assessment('p1-who5'), findsNothing);

@@ -398,6 +398,17 @@ func TestActivatePackageNotifiesActualSessionCount(t *testing.T) {
 	}
 
 	patientNote := findNotification(t, st, f.patient.ID, "package_activated")
+	pkgNote := findNotification(t, st, f.prof.ID, "package_activated")
+	wantBody := f.patient.DisplayName + " membeli sesi."
+	if pkgNote.Title != "Paket baru aktif" || pkgNote.Body != wantBody {
+		t.Errorf("package notification = %q / %q, want Paket baru aktif / %q", pkgNote.Title, pkgNote.Body, wantBody)
+	}
+	pkgNote.Body = "Pasien membeli paket 8 sesi."
+	pkgNote.Data["copy_version"] = "1"
+	history := f.srv.presentCareNotification(t.Context(), "professional", pkgNote)
+	if history.Body != wantBody {
+		t.Errorf("historical package notification = %q, want %q", history.Body, wantBody)
+	}
 	if !strings.Contains(patientNote.Body, "Paket 8 sesi") {
 		t.Errorf("pesan pasien = %q, mau menyebut \"Paket 8 sesi\"", patientNote.Body)
 	}
