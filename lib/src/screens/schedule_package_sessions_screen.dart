@@ -234,6 +234,7 @@ class _SchedulePackageSessionsScreenState
                     ProfessionalAvatar(
                       displayName: name,
                       photoUrl: _package.photoIntroUrl,
+                      profileId: _package.professionalId,
                       radius: 25,
                       borderRadius: BorderRadius.circular(18),
                     ),

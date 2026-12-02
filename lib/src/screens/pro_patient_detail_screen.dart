@@ -18,6 +18,7 @@ import '../time/wib.dart';
 import '../widgets/clinical_allergy_section.dart';
 import '../widgets/clinical_profile_cards.dart';
 import '../widgets/account_avatar.dart';
+import '../widgets/profile_gender.dart';
 import '../theme.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/malva_components.dart';
@@ -399,6 +400,7 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
         ),
       );
 
+  ({String? avatar, String name, int? age, String? gender})? _identity;
   List<BackendCarePackage> _packages = const [];
   List<BackendCareSession> _sessions = const [];
   List<BackendScreeningSession> _screenings = const [];
@@ -738,6 +740,11 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
               accessToken: token, patientId: widget.patientId, limit: 0),
           'Kepatuhan Obat',
         ),
+        _api
+            .fetchPatientIdentity(accessToken: token, patientId: patientId)
+            .then<({String? avatar, String name, int? age, String? gender})?>(
+                (value) => value)
+            .onError((_, __) => null),
       ]);
       final record = await safely(
           () => _api.getHealthRecord(
@@ -757,6 +764,12 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
       }
       if (!current()) return;
       setState(() {
+        _identity = results[8] as ({
+          String? avatar,
+          String name,
+          int? age,
+          String? gender
+        })?;
         _packages = results[0] as List<BackendCarePackage>;
         _sessions = results[1] as List<BackendCareSession>;
         _screenings =
@@ -858,24 +871,18 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
               fontWeight: FontWeight.w800,
               color: Colors.white,
             ),
-            title: Row(children: [
-              LinkedPatientAvatar(
-                  patientId: widget.patientId,
-                  displayName: widget.patientName,
-                  radius: 17),
-              const SizedBox(width: 9),
-              Expanded(
-                  child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(widget.patientName,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  const Text('PROFIL KLINIS',
-                      style:
-                          TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                ],
-              )),
-            ]),
+            toolbarHeight: 76,
+            title: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Profil Klinis', style: TextStyle(fontSize: 24)),
+                SizedBox(height: 3),
+                Text('Ringkasan kesehatan & catatan siap dibagikan',
+                    style: TextStyle(fontSize: 12),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+              ],
+            ),
             flexibleSpace: const DecoratedBox(
               decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -910,6 +917,10 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
             child: ListView(
               padding: const EdgeInsets.all(18),
               children: [
+                if (_identity != null || !_isLoading) ...[
+                  _identityCard(),
+                  const SizedBox(height: 14),
+                ],
                 if (_isLoading)
                   const Center(child: CircularProgressIndicator())
                 else if (_error != null)
@@ -1040,6 +1051,53 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
             ),
           ),
         ));
+  }
+
+  Widget _identityCard() {
+    final identity = _identity;
+    final name = identity?.name.trim().isNotEmpty == true
+        ? identity!.name
+        : widget.patientName;
+    return SoftCard(
+      radius: 22,
+      color: Colors.white,
+      outline: const BorderSide(color: Color(0xffede8f2)),
+      child: Column(children: [
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: const BoxDecoration(
+              color: Color(0xffd9b9ee), shape: BoxShape.circle),
+          child: identity == null
+              ? LinkedPatientAvatar(
+                  patientId: widget.patientId,
+                  displayName: name,
+                  radius: 50,
+                  openProfile: false)
+              : PatientAvatar(
+                  displayName: name, avatar: identity.avatar, radius: 50),
+        ),
+        const SizedBox(height: 14),
+        Text(name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 22)),
+        if (identity?.age != null || identity?.gender?.isNotEmpty == true) ...[
+          const SizedBox(height: 12),
+          Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (identity?.age case final int age)
+                  StatusPill(
+                      label: '$age tahun',
+                      icon: Icons.person_outline,
+                      color: MalvaColors.plum),
+                ProfileGenderPill(identity?.gender),
+              ]),
+        ],
+      ]),
+    );
   }
 
   Future<void> _openPrescribeMedication(BuildContext context,

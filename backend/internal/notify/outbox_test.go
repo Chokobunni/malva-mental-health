@@ -15,18 +15,18 @@ func TestCollapseKeyFor(t *testing.T) {
 	}{
 		{
 			name: "kind dan session_id",
-			data: map[string]string{"kind": "session_reminder", "session_id": "abc-123"},
-			want: "session_reminder:abc-123",
+			data: map[string]string{"kind": "chat_message", "session_id": "abc-123"},
+			want: "chat_message:abc-123",
 		},
 		{
 			name: "kind saja tanpa session_id",
 			data: map[string]string{"kind": "medication_reminder"},
-			want: "medication_reminder",
+			want: "",
 		},
 		{
 			name: "session_id kosong jatuh ke kind",
 			data: map[string]string{"kind": "session_scheduled", "session_id": "  "},
-			want: "session_scheduled",
+			want: "",
 		},
 		{
 			name: "tanpa kind -> kosong (tidak collapse)",

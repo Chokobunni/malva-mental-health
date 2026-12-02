@@ -383,7 +383,7 @@ func TestClinicalWebsocketCardPolicyAndRetry(t *testing.T) {
 	}
 }
 
-func TestClinicalMutationsPublishInAppRefreshWithoutPush(t *testing.T) {
+func TestClinicalMutationsPublishRefreshAndRequestedPush(t *testing.T) {
 	f := newClinicalFixture(t)
 	conn := clinicalSocket(t, f, f.patient.ID, "patient")
 	checkEvent := func(resource string) {
@@ -448,9 +448,11 @@ func TestClinicalMutationsPublishInAppRefreshWithoutPush(t *testing.T) {
 		t.Fatalf("diagnosis %d %s", diagnosis.Code, diagnosis.Body)
 	}
 	checkEvent("health_record")
-	var count int
-	if err := f.db.QueryRow(`SELECT count(*) FROM notification_outbox o JOIN notifications n ON n.id=o.notification_id WHERE n.user_id=$1`, f.patient.ID).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("clinical changes created push outbox %d err %v", count, err)
+	var count, medication, profile int
+	if err := f.db.QueryRow(`SELECT count(*), count(*) FILTER (WHERE n.type='medication_added'),
+		count(*) FILTER (WHERE n.type='health_record_updated')
+		FROM notification_outbox o JOIN notifications n ON n.id=o.notification_id WHERE n.user_id=$1`, f.patient.ID).Scan(&count, &medication, &profile); err != nil || count != 2 || medication != 1 || profile != 1 {
+		t.Fatalf("clinical outbox total=%d medication=%d profile=%d err=%v", count, medication, profile, err)
 	}
 }
 

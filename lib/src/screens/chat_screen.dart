@@ -1973,6 +1973,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               ProfessionalAvatar(
                 displayName: widget.otherUserName,
                 photoUrl: _photoUrl,
+                profileId: widget.otherUserId,
                 radius: 18,
                 borderRadius: BorderRadius.circular(11),
               )
@@ -1980,6 +1981,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               PatientAvatar(
                 displayName: widget.otherUserName,
                 avatar: _patientAvatar,
+                profileId: widget.otherUserId,
                 radius: 18,
                 borderRadius: BorderRadius.circular(11),
               ),
@@ -2269,6 +2271,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                         ? _photoUrl
                                         : _professionalPhotoUrl,
                                 senderPatientAvatar: _patientAvatar,
+                                senderProfileId: widget.otherUserId,
                                 senderRole: _isPatient != msg.isMine
                                     ? _professionalRole
                                     : 'Pasien',
@@ -2604,6 +2607,7 @@ class _ChatBubble extends StatelessWidget {
       this.isProfessional = false,
       this.senderPhotoUrl = '',
       this.senderPatientAvatar,
+      this.senderProfileId,
       this.senderRole = 'Profesional'});
 
   final ChatMessage message;
@@ -2612,6 +2616,7 @@ class _ChatBubble extends StatelessWidget {
   final bool isProfessional;
   final String senderPhotoUrl;
   final String? senderPatientAvatar;
+  final String? senderProfileId;
   final String senderRole;
 
   @override
@@ -2685,12 +2690,14 @@ class _ChatBubble extends StatelessWidget {
                         ProfessionalAvatar(
                             displayName: message.senderName,
                             photoUrl: senderPhotoUrl,
+                            profileId: senderProfileId,
                             radius: 14,
                             borderRadius: BorderRadius.circular(14))
                       else
                         PatientAvatar(
                             displayName: message.senderName,
                             avatar: senderPatientAvatar,
+                            profileId: senderProfileId,
                             radius: 14,
                             borderRadius: BorderRadius.circular(8)),
                       const SizedBox(width: 8),

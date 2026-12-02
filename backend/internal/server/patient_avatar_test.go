@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"malva/backend/internal/clock"
 )
 
 func TestPatientAvatarPrivatePersistenceAndValidation(t *testing.T) {
@@ -82,11 +85,21 @@ func TestPatientAvatarReadPermitsHistoricalPairOnly(t *testing.T) {
 	if out := doAuthed(t, f.srv.Routes(), "PUT", "/v1/patient-avatar", patient, `{"avatar":"assets/reference/avatar-2.png"}`); out.Code != 200 {
 		t.Fatalf("save %d: %s", out.Code, out.Body)
 	}
+	path := "/v1/patient-avatar?patient_id=" + f.patient.ID
+	birth := clock.Now().AddDate(-25, 0, 0).Format(time.DateOnly)
+	if _, err := f.db.Exec(`UPDATE users SET date_of_birth=$2, gender='female' WHERE id=$1`, f.patient.ID, birth); err != nil {
+		t.Fatal(err)
+	}
+	if out := doAuthed(t, f.srv.Routes(), "GET", path+"&include_identity=true", professional, ""); out.Code != 200 ||
+		!strings.Contains(out.Body.String(), `"age_years":25`) || !strings.Contains(out.Body.String(), `"gender":"female"`) ||
+		strings.Contains(out.Body.String(), "date_of_birth") {
+		t.Fatalf("clinical identity %d: %s", out.Code, out.Body)
+	}
 	if _, err := f.db.Exec(`UPDATE patient_professional_links SET status='inactive' WHERE patient_id=$1 AND professional_id=$2`, f.patient.ID, f.prof.ID); err != nil {
 		t.Fatal(err)
 	}
-	path := "/v1/patient-avatar?patient_id=" + f.patient.ID
-	if out := doAuthed(t, f.srv.Routes(), "GET", path, professional, ""); out.Code != 200 || !strings.Contains(out.Body.String(), "avatar-2.png") {
+	if out := doAuthed(t, f.srv.Routes(), "GET", path+"&include_identity=true", professional, ""); out.Code != 200 ||
+		!strings.Contains(out.Body.String(), "avatar-2.png") || strings.Contains(out.Body.String(), "age_years") {
 		t.Fatalf("historical peer read %d: %s", out.Code, out.Body)
 	}
 	if out := doAuthed(t, f.srv.Routes(), "GET", path, other, ""); out.Code != 404 {

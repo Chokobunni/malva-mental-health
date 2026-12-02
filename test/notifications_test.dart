@@ -111,14 +111,34 @@ void main() {
       'type': 'session_reminder_day_before',
       'title': 'Kartu akun lain',
     }));
+    live.controller
+        .add(const RealtimeEvent(type: 'notification.created', data: {
+      'user_id': 'user_pasien_1',
+      'created_at': '2026-12-02T09:00:00+07:00',
+      'id': 'chat-live',
+      'type': 'chat_message',
+      'title': 'Pesan live',
+    }));
     await tester.pump();
     expect(find.text('Pengingat Jadwal H-1 (Besok)'), findsOneWidget);
     expect(find.text('Kartu akun lain'), findsNothing);
     pendingHistory.complete(http.Response(
-        jsonEncode({'notifications': []}), 200,
+        jsonEncode({
+          'notifications': [
+            {
+              ...notice,
+              'id': 'chat-history',
+              'type': 'patient_consultation_message',
+              'title': 'Pesan lama'
+            },
+          ]
+        }),
+        200,
         headers: {'content-type': 'application/json'}));
     await tester.pumpAndSettle();
     expect(find.text('Notifikasi (1)'), findsOneWidget);
+    expect(find.text('Pesan live'), findsNothing);
+    expect(find.text('Pesan lama'), findsNothing);
     expect(find.text('Pengingat Jadwal H-1 (Besok)'), findsOneWidget);
   });
 

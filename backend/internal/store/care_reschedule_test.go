@@ -149,3 +149,24 @@ func TestRescheduleResetsReminder(t *testing.T) {
 		t.Fatalf("scheduled_at tidak boleh tetap di jadwal lama %s", oldTime)
 	}
 }
+
+func TestProfessionalOfferTimingBoundaries(t *testing.T) {
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, clock.Location())
+	for _, tc := range []struct {
+		name           string
+		original, next time.Duration
+		want           bool
+	}{
+		{"more than a day and patient quota used", 48 * time.Hour, 2 * time.Hour, true},
+		{"exact cutoff", time.Hour, 2 * time.Hour, true},
+		{"past cutoff", time.Hour - time.Second, 2 * time.Hour, false},
+		{"replacement too soon", 48 * time.Hour, 2*time.Hour - time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := CareSession{Status: "scheduled", ScheduledAt: now.Add(tc.original)}
+			if got := professionalOfferTiming(now, cs, now.Add(tc.next)) == nil; got != tc.want {
+				t.Fatalf("eligible=%t, want %t", got, tc.want)
+			}
+		})
+	}
+}

@@ -334,7 +334,7 @@ Repo ini memakai tiga alat bantu. **Semuanya aktif default**, dan semuanya berad
 
 - Retry pembelian pending memakai paket/booking/payment yang sama untuk intent yang sama. Relasi yang tepat adalah `care_packages.booking_id`; `bookings.package_id` merujuk service package legacy. Aktivasi/cancel wajib menargetkan relasi tepat dan menjaga idempotensi.
 - Status bayar bersumber dari Midtrans yang diverifikasi server, termasuk nominal; deep link/browser return hanya memicu rekonsiliasi, bukan bukti lunas.
-- Push pasien hanya chat pada sesi aktif; reminder goals harian dan obat dijadwalkan lokal hanya untuk akun pasien saat ini. Profesional hanya push chat sesi aktif. Periksa eligibility lagi saat dispatch, hentikan retry terminal, dan pertahankan riwayat in-app. Jenis push tambahan memerlukan instruksi baru.
+- Push konsultasi dikirim sesuai jenis dan peran. Chat sesi aktif dan pesan konsultasi baru dari pasien adalah push perangkat dan disaring dari daftar Notifikasi. Pengingat target terjadwal dan obat berjalan lokal untuk akun pasien saat ini. Dispatch memeriksa kembali peran, konteks pesan, dan kebaruan peristiwa.
 - CF adalah dukungan rule internal, bukan probabilitas diagnosis atau tingkat keparahan. Mild: `0.72 × 0.95 = 0.684` → `CF 68%`; hindari label “Pasti”. Cutoff instrumen dan crisis flag tetap terpisah.
 - Therapy Record di chat dipilih pasien melalui endpoint share yang memeriksa pemilik dan paket aktif. Jangan membuat pesan kedua setelah endpoint share. Detail dibaca melalui endpoint berotorisasi; jawaban privat tidak masuk payload push.
 - Rujukan: [rencana](../docs/superpowers/plans/2026-11-05-patient-flow-repairs.md), [screening](skills/screening_module.md), [therapy/chat](skills/therapy_chat_module.md).
@@ -345,7 +345,7 @@ Repo ini memakai tiga alat bantu. **Semuanya aktif default**, dan semuanya berad
 - Daftar Notifikasi memakai waktu WIB dengan nama hari dan bulan lengkap, nama lawan sesi, serta istilah Profil Klinis. URL video tetap tersedia di detail sesi. Berbagi worksheet memublikasikan kartu chat dan tidak menambah entri Notifikasi Profesional.
 
 - Notifikasi konsultasi menggunakan transaksi yang baru terjadi. H-1 kedua peran dikirim pukul 09.00 WIB pada hari sebelum jadwal. Peringatan paket dikirim saat tersedia satu kredit atau 24 jam sebelum berakhir ketika masih ada kredit, satu kali per paket. Batas bayar hanya tersedia bila status Midtrans terautentikasi memberikan waktu untuk transaksi pending.
-- Ulasan mengikuti hak sesi/paket dan honorarium mengikuti saldo tersimpan saat sesi diselesaikan. Percakapan konsultasi membatasi kartu notifikasi ke satu per pasangan dalam dua menit. Peristiwa tersimpan dikirim langsung ke halaman Notifikasi.
+- Ulasan mengikuti hak sesi/paket dan honorarium mengikuti saldo tersimpan saat sesi diselesaikan. Pesan konsultasi memakai ID pesan dan jeda dua menit per pengirim untuk membatasi pemberitahuan profesional dengan isi generik yang sama. Peristiwa yang tampil pada daftar dikirim langsung ke halaman Notifikasi.
 
 ## Kontrak koreksi rilis mobile (2026-11-05)
 

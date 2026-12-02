@@ -1186,6 +1186,7 @@ class _ProAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     return ProfessionalAvatar(
       displayName: displayName,
+      profileId: professionalId,
       radius: 22,
       borderRadius: BorderRadius.circular(22),
       photoUrl: photoUrl,

@@ -546,7 +546,7 @@ class _ProfessionalSessionNotesScreenState
     final canEdit = goal.createdByRole == 'professional' &&
         _editingSession.canManageNoteResources &&
         !_busy;
-    return _SessionGoalCard(
+    return SessionGoalCard(
       goal,
       onEdit: canEdit ? () => _addGoal(goal) : null,
       onDelete: canEdit ? () => _deleteGoal(goal) : null,
@@ -1172,6 +1172,7 @@ Widget sessionNoteIdentity(BackendCareSession session, String name,
             ProfessionalAvatar(
                 displayName: name,
                 photoUrl: session.photoIntroUrl,
+                profileId: session.professionalId,
                 radius: 21.5,
                 borderRadius: BorderRadius.circular(13)),
           const SizedBox(width: 12),
@@ -1238,9 +1239,11 @@ Widget sessionNoteId(BuildContext context, String id) => Container(
       ]),
     );
 
-class _SessionGoalCard extends StatelessWidget {
-  const _SessionGoalCard(this.goal, {this.onEdit, this.onDelete});
+class SessionGoalCard extends StatelessWidget {
+  const SessionGoalCard(this.goal,
+      {super.key, this.onEdit, this.onDelete, this.sharedView = false});
   final BackendGoal goal;
+  final bool sharedView;
   final VoidCallback? onEdit, onDelete;
 
   @override
@@ -1257,7 +1260,8 @@ class _SessionGoalCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: GoalSurface(
-          radius: 22,
+          radius: sharedView ? 26 : 22,
+          padding: EdgeInsets.all(sharedView ? 19 : 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1268,7 +1272,8 @@ class _SessionGoalCard extends StatelessWidget {
                       icon: goalMethodIcon(method),
                       color: ink,
                       background: tint),
-                  if (goal.createdByRole != null)
+                  if (goal.createdByRole != null &&
+                      (!sharedView || goal.createdByRole == 'professional'))
                     GoalSourcePill(goal.createdByRole),
                 ])),
                 if (onEdit != null)
@@ -1287,8 +1292,9 @@ class _SessionGoalCard extends StatelessWidget {
               GoalTimingPills(details, archived: !goal.isActive),
               const SizedBox(height: 6),
               Text(goal.title,
-                  style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.w800)),
+                  style: TextStyle(
+                      fontSize: sharedView ? 18 : 17,
+                      fontWeight: FontWeight.w800)),
               if (details != null && details.note.isNotEmpty) ...[
                 const SizedBox(height: 5),
                 Text(details.note,
@@ -1543,7 +1549,7 @@ Widget _snapshotRow(String text, {bool prescription = false}) {
     final weekly =
         RegExp(r'^(\d+)/(\d+)').firstMatch(value('Progres minggu ini:'));
     final snapshotBody = noteStart < 0 ? text : text.substring(0, noteStart);
-    return _SessionGoalCard(BackendGoal(
+    return SessionGoalCard(BackendGoal(
       id: '',
       title: parts.first,
       category: 'general',

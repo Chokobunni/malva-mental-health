@@ -31,6 +31,7 @@ class Scheduler implements GoalReminderScheduler {
   final daily = <int>{};
   final dailyAt = <int, DateTime>{};
   final payloads = <String>[];
+  final copy = <(String, String)>[];
   Completer<void>? block;
   Completer<void>? initialization;
   @override
@@ -68,6 +69,7 @@ class Scheduler implements GoalReminderScheduler {
     if (gate != null) await gate.future;
     pending[id] = scheduledAt;
     payloads.add(payload);
+    copy.add((title, body));
   }
 }
 
@@ -186,7 +188,7 @@ void main() {
         now: wibFromParts(2026, 11, 12, 10),
         limit: 2);
     expect(times.map(wibApiDateTime).toList(),
-        ['2026-11-15T22:00', '2026-11-18T22:00']);
+        ['2026-11-15T22:00', '2026-11-15T22:30']);
     expect(
         GoalReminderService.upcomingReminders(
             goal(details: details, active: false),
@@ -213,6 +215,16 @@ void main() {
     expect(scheduler.pending.length, lessThanOrEqualTo(48));
     expect(scheduler.pending.values.map(wibApiDateTime),
         containsAll(['2026-11-12T22:00', '2026-11-12T22:30']));
+    expect(scheduler.copy.take(2), [
+      (
+        'Pengingat target 30 menit lagi',
+        'Target Private title akan dimulai dalam 30 menit pada pukul 22:30.'
+      ),
+      (
+        'Waktunya mengerjakan target',
+        'Saatnya mengerjakan target Private title pada pukul 22:30.'
+      ),
+    ]);
     expect(scheduler.payloads.toSet(), {'goal_reminder'});
     expect(store.values.values.any((value) => value.contains('Private title')),
         isFalse);

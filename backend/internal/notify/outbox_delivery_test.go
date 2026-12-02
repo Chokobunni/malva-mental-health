@@ -78,6 +78,9 @@ func TestOutboxRechecksDeliveryPolicy(t *testing.T) {
 		{"at session end", "chat_message", "scheduled", "-30 minutes", "patient", patient, professional, session, 0},
 		{"legacy screening queue", "screening_reviewed", "scheduled", "0 minutes", "patient", patient, professional, session, 0},
 		{"legacy health queue", "health_record_updated", "scheduled", "0 minutes", "patient", patient, professional, session, 0},
+		{"new patient summary", "session_summary", "scheduled", "0 minutes", "patient", patient, professional, session, 1},
+		{"summary to wrong role", "session_summary", "scheduled", "0 minutes", "patient", professional, patient, session, 0},
+		{"stale patient summary", "session_summary", "scheduled", "0 minutes", "patient", patient, professional, session, 0},
 		{"expired session", "chat_message", "scheduled", "-60 minutes", "patient", patient, professional, session, 0},
 		{"cancelled session", "chat_message", "cancelled_by_patient", "0 minutes", "patient", patient, professional, session, 0},
 		{"no-show session", "chat_message", "no_show", "0 minutes", "patient", patient, professional, session, 0},
@@ -93,11 +96,20 @@ func TestOutboxRechecksDeliveryPolicy(t *testing.T) {
 			if _, err := db.ExecContext(ctx, `UPDATE users SET role=$2 WHERE id=$1`, patient, tc.role); err != nil {
 				t.Fatal(err)
 			}
-			n, err := st.CreateNotification(ctx, store.Notification{UserID: tc.recipient, Type: tc.kind, Title: "Synthetic", Body: "Synthetic", Data: map[string]string{
+			data := map[string]string{
 				"kind": tc.kind, "sender_id": tc.sender, "session_id": tc.sessionID, "patient_id": patient, "professional_id": professional,
-			}})
+			}
+			if tc.kind == "session_summary" {
+				data["device_event"] = "1"
+			}
+			n, err := st.CreateNotification(ctx, store.Notification{UserID: tc.recipient, Type: tc.kind, Title: "Synthetic", Body: "Synthetic", Data: data})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "stale patient summary" {
+				if _, err := db.ExecContext(ctx, `UPDATE notifications SET created_at=now()-interval '10 minutes' WHERE id=$1`, n.ID); err != nil {
+					t.Fatal(err)
+				}
 			}
 			jobs, err := st.AcquireOutboxJobs(ctx, 1000)
 			if err != nil {

@@ -182,6 +182,14 @@ void main() {
     expect(find.byTooltip('Profil Profesional'), findsOneWidget);
     await tester.tap(find.byTooltip('Profil Profesional'));
     await tester.pumpAndSettle();
+    expect(find.text('Edit Profil Profesional'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final more = find.byWidgetPredicate(
+        (w) => w is NavigationDestination && w.label == 'Lainnya');
+    expect(more, findsOneWidget);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
     expect(find.text('Akun Profesional'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Keluar'), 180,
         scrollable: find.byType(Scrollable).first);

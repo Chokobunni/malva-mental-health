@@ -125,10 +125,18 @@ func TestProfessionalConsultationNoticeBeforeSessionAndRetry(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	f.srv.notifyChatMessage(ctx, message, f.prof.ID, store.ChatAccess{})
-	if len(noticeRowsByType(t, st, f.prof.ID)["chat_message"]) != 0 {
-		t.Fatal("no consultation context")
+	check := func(want int) {
+		t.Helper()
+		var count int
+		var copyMatches bool
+		if err := db.QueryRow(`SELECT COUNT(*), COALESCE(bool_and(n.title='Pesan Baru dari Pasien' AND n.body NOT LIKE '%meet.google.com%'), true)
+			FROM notifications n JOIN notification_outbox o ON o.notification_id=n.id
+			WHERE n.user_id=$1 AND n.type='patient_consultation_message'`, f.prof.ID).Scan(&count, &copyMatches); err != nil || count != want || !copyMatches {
+			t.Fatalf("chat outbox count=%d want=%d copyMatches=%v err=%v", count, want, copyMatches, err)
+		}
 	}
+	f.srv.notifyChatMessage(ctx, message, f.prof.ID, store.ChatAccess{})
+	check(0)
 	tomorrow := notificationTomorrow(clock.Now())
 	for range 2 {
 		f.srv.notifyChatMessage(ctx, message, f.prof.ID, store.ChatAccess{NextSession: &tomorrow})
@@ -136,16 +144,8 @@ func TestProfessionalConsultationNoticeBeforeSessionAndRetry(t *testing.T) {
 	burst := message
 	burst.ID = generateChatMessageID()
 	f.srv.notifyChatMessage(ctx, burst, f.prof.ID, store.ChatAccess{NextSession: &tomorrow})
-	notices := noticeRowsByType(t, st, f.prof.ID)["chat_message"]
-	if len(notices) != 1 {
-		t.Fatalf("chat notices = %d", len(notices))
-	}
-	if notices[0].Title != "Pesan Baru dari "+f.patient.DisplayName ||
-		strings.Contains(notices[0].Body, "meet.google.com") {
-		t.Fatalf("unexpected notification: %q %q", notices[0].Title, notices[0].Body)
-	}
-	var pushed bool
-	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM notification_outbox WHERE notification_id=$1)`, notices[0].ID).Scan(&pushed); err != nil || pushed {
-		t.Fatalf("scheduled chat without an active session must stay in-app: queued=%v err=%v", pushed, err)
+	check(1)
+	if len(noticeRowsByType(t, st, f.prof.ID)["patient_consultation_message"]) != 0 {
+		t.Fatal("chat push appeared in history")
 	}
 }

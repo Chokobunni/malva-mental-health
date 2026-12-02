@@ -96,7 +96,7 @@ func careNotificationCopy(kind, role, name string, at, expires time.Time, count 
 			return "Pembayaran Sesi", "Honorarium untuk sesi bersama " + name + " pada " + notificationDate(at) + " telah diproses ke saldo akunmu."
 		}
 	case "patient_consultation_message":
-		return "Pesan Baru dari " + name, name + " mengirimkan pesan baru terkait jadwal konsultasi."
+		return "Pesan Baru dari Pasien", name + " mengirimkan pesan baru terkait jadwal konsultasi."
 	case "session_reschedule_offer":
 		if when != "" {
 			return "Tawaran Jadwal Khusus dari Profesional", name + " mengirimkan tawaran jadwal sesi khusus pada " + when + " WIB."
@@ -163,7 +163,14 @@ func sessionNotificationData(cs store.CareSession) map[string]string {
 }
 
 func (s *Server) notifyCareSession(ctx context.Context, recipient, kind string, cs store.CareSession) {
-	s.notifyUser(ctx, recipient, kind, "", "", sessionNotificationData(cs))
+	data := sessionNotificationData(cs)
+	switch kind {
+	case "session_rescheduled", "session_rescheduled_by_patient":
+		data["event_key"] = cs.ID + ":" + data["scheduled_at"]
+	case "session_cancelled_professional", "session_cancelled_patient", "session_reschedule_offer_cancelled":
+		data["event_key"] = cs.ID
+	}
+	s.notifyUser(ctx, recipient, kind, "", "", data)
 }
 
 func hasCareNotificationCopy(kind string) bool {

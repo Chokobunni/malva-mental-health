@@ -205,6 +205,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
               children: [
                 ProfessionalAvatar(
                   displayName: widget.doctorName,
+                  profileId: widget.doctorUserId,
                   radius: 28,
                   photoUrl: widget.doctorPhotoUrl,
                 ),

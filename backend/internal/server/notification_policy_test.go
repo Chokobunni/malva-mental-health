@@ -4,105 +4,30 @@ import (
 	"testing"
 )
 
-// ============================================================
-// QA — unit test MURNI untuk kebijakan notifikasi (notification_policy.go).
-// Tidak butuh database: menguji langsung fungsi policy yang dipakai
-// notifyUser untuk memutuskan push FCM.
-//
-// Kebijakan final: pasien & profesional HANYA push untuk CHAT (`chat_message`).
-// Pengingat obat & goals = notifikasi lokal perangkat (Flutter) → TIDAK pernah
-// lewat FCM. Jenis sesi/pembayaran/krisis = in-app saja.
-// ============================================================
-
-// TestPushAllowedPatientChatOnly — pasien HANYA di-push untuk chat. Jenis sesi,
-// pembayaran, obat, dan krisis TIDAK boleh memicu push lagi.
-func TestPushAllowedPatientChatOnly(t *testing.T) {
-	if !pushAllowed("patient", "chat_message") {
-		t.Fatal("pasien kind chat_message seharusnya push")
+func TestPushAllowedConsultationNotices(t *testing.T) {
+	cases := map[string][]string{
+		"patient": {"chat_message", "session_summary", "session_cancelled_professional",
+			"session_reminder", "session_rescheduled", "session_scheduled", "medication_added",
+			"prescription_created", "health_record_updated", "package_activated", "payment_confirmed",
+			"payment_deadline", "session_reschedule_offer", "session_reminder_day_before",
+			"package_expiring", "session_review_available", "package_review_available"},
+		"professional": {"chat_message", "session_rescheduled", "session_reschedule_offer_updated",
+			"session_cancelled_patient", "session_reschedule_offer_cancelled", "session_reminder",
+			"session_scheduled", "session_rescheduled_by_patient", "session_earning_credited",
+			"session_reminder_day_before", "patient_consultation_message"},
 	}
-	notPush := []string{
-		"session_scheduled",
-		"session_reminder",
-		"session_meet_ready",
-		"session_meet_missing",
-		"session_meet_update_failed",
-		"session_cancelled_professional",
-		"package_activated",
-		"payment_needs_reconciliation",
-		"medication_prescribed",
-		"prescription_created",
-		// Pengingat obat = notifikasi LOKAL perangkat, bukan FCM.
-		"medication_reminder",
-		"crisis_alert",
-		"screening_reviewed",
-	}
-	for _, kind := range notPush {
-		if pushAllowed("patient", kind) {
-			t.Errorf("pasien kind %q TIDAK boleh push (in-app saja / lokal perangkat)", kind)
+	for role, kinds := range cases {
+		for _, kind := range kinds {
+			if !pushAllowed(role, kind) {
+				t.Errorf("%s must receive %s", role, kind)
+			}
 		}
 	}
-}
-
-// TestPushAllowedProfessionalChatOnly — profesional HANYA di-push untuk chat;
-// peristiwa sesi pun tidak lagi memicu push.
-func TestPushAllowedProfessionalChatOnly(t *testing.T) {
-	if !pushAllowed("professional", "chat_message") {
-		t.Fatal("profesional kind chat_message seharusnya push")
-	}
-	notPush := []string{
-		"session_scheduled",
-		"session_rescheduled",
-		"session_cancelled_patient",
-		"session_cancelled_professional",
-		"session_reminder",
-		"session_meet_ready",
-		"session_meet_missing",
-		"session_meet_update_failed",
-		"session_needs_reschedule",
-		"crisis_alert",
-		"screening_reviewed",
-		"payment_needs_reconciliation",
-		"package_activated",
-		"credential_pending",
-		"medication_prescribed",
-	}
-	for _, kind := range notPush {
-		if pushAllowed("professional", kind) {
-			t.Errorf("profesional kind %q TIDAK boleh push (hanya chat)", kind)
-		}
-	}
-}
-
-// TestPushKindsHanyaChat memeriksa isi map secara langsung: masing-masing hanya
-// berisi satu entri `chat_message`.
-func TestPushKindsHanyaChat(t *testing.T) {
-	for name, m := range map[string]map[string]bool{
-		"patientPushKinds":      patientPushKinds,
-		"professionalPushKinds": professionalPushKinds,
-	} {
-		if len(m) != 1 || !m["chat_message"] {
-			t.Errorf("%s harus hanya berisi chat_message, dapat %v", name, m)
-		}
-	}
-}
-
-// TestPushAllowedPatientLowPriorityTidakPush menegaskan jenis low-priority
-// (review screening, health record, catatan, terapi, kredensial) TIDAK push dan
-// digabung menjadi digest harian.
-func TestPushAllowedPatientLowPriorityTidakPush(t *testing.T) {
-	lowPriority := []string{
-		"screening_reviewed",
-		"health_record_updated",
-		"professional_note_shared",
-		"therapy_shared",
-		"credential_pending",
-	}
-	for _, kind := range lowPriority {
-		if pushAllowed("patient", kind) {
-			t.Errorf("pasien kind %q seharusnya TIDAK push (harus digest in-app)", kind)
-		}
-		if !isDigestKind(kind) {
-			t.Errorf("kind %q seharusnya terdaftar sebagai digest", kind)
+	for _, kind := range []string{"therapy_shared", "medication_reminder", "screening_reviewed", "session_meet_ready", "goal_reminder"} {
+		for role := range cases {
+			if pushAllowed(role, kind) {
+				t.Errorf("%s must not receive %s via FCM", role, kind)
+			}
 		}
 	}
 }

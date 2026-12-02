@@ -98,7 +98,7 @@ func detectProjectID(cfg config.Config) string {
 }
 
 func (p noopProvider) Send(ctx context.Context, message Message) error {
-	p.logger.Info("notification skipped by no-op provider", "token", redactToken(message.Token), "title", message.Title)
+	p.logger.Info("notification skipped by no-op provider", "token", redactToken(message.Token), "kind", message.Data["kind"])
 	return nil
 }
 
@@ -120,6 +120,7 @@ func fcmMessage(message Message) *messaging.Message {
 		data[key] = value
 	}
 	data["text"] = message.Body
+	data["title"] = message.Title
 	// Session chat has no value when the device reconnects after the session.
 	ttl := time.Duration(0)
 	android := &messaging.AndroidConfig{

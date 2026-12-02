@@ -87,7 +87,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       if (event.type != 'notification.created' ||
           event.stringValue('user_id') != session?.backendUserId) return;
       final item = BackendNotification.fromJson(event.data);
-      if (item.id.isEmpty || item.type == 'therapy_shared') return;
+      if (item.id.isEmpty || !_visible(item)) return;
       final items = {for (final existing in _items) existing.id: existing};
       final prior = items[item.id];
       if (prior != null &&
@@ -110,6 +110,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     _realtime?.dispose();
     super.dispose();
   }
+
+  bool _visible(BackendNotification item) => !const {
+        'therapy_shared',
+        'chat_message',
+        'patient_consultation_message',
+      }.contains(item.type);
 
   List<BackendNotification> _ordered(Iterable<BackendNotification> items) =>
       items.toList()
@@ -147,7 +153,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       if (!mounted || request != _loadRequest) return;
       final items = {
         for (final item in fetched)
-          if (item.type != 'therapy_shared') item.id: item,
+          if (_visible(item)) item.id: item,
       };
       for (final item in live.values) {
         final current = items[item.id];

@@ -140,6 +140,25 @@ class MalvaApiClient {
     return payload['avatar'] as String?;
   }
 
+  Future<({String? avatar, String name, int? age, String? gender})>
+      fetchPatientIdentity(
+          {required String accessToken, required String patientId}) async {
+    final payload = await _sendUri(
+      'GET',
+      baseUri.replace(path: '/v1/patient-avatar', queryParameters: {
+        'patient_id': patientId,
+        'include_identity': 'true',
+      }),
+      accessToken: accessToken,
+    );
+    return (
+      avatar: payload['avatar'] as String?,
+      name: payload['display_name']?.toString() ?? '',
+      age: (payload['age_years'] as num?)?.toInt(),
+      gender: payload['gender'] as String?,
+    );
+  }
+
   Future<String> savePatientAvatar({
     required String accessToken,
     required String avatar,

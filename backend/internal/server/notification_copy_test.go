@@ -35,7 +35,7 @@ func TestCareNotificationCopy(t *testing.T) {
 		{"patient", "package_review_available", "Paket Sesi Selesai & Tambah Ulasan", "Seluruh rangkaian paket sesimu bersama dr. Sinta telah selesai. Yuk, tambahkan ulasan mengenai pengalaman konsultasimu!"},
 		{"professional", "session_rescheduled_by_patient", "Pasien Mengubah Jadwal Sesi", "Amirah D mengubah jadwal sesi menjadi Selasa, 1 Desember 2026 12:55 WIB."},
 		{"professional", "session_earning_credited", "Pembayaran Sesi", "Honorarium untuk sesi bersama Amirah D pada Selasa, 1 Desember 2026 telah diproses ke saldo akunmu."},
-		{"professional", "patient_consultation_message", "Pesan Baru dari Amirah D", "Amirah D mengirimkan pesan baru terkait jadwal konsultasi."},
+		{"professional", "patient_consultation_message", "Pesan Baru dari Pasien", "Amirah D mengirimkan pesan baru terkait jadwal konsultasi."},
 	} {
 		t.Run(tc.role+"/"+tc.kind, func(t *testing.T) {
 			name := "dr. Sinta"

@@ -1,44 +1,15 @@
 package server
 
-import "fmt"
-
-// notification_policy.go menentukan kelayakan enqueue FCM untuk handler.
-// Semua handler memakai notifyPatient/notifyUser. Dispatcher memeriksa ulang
-// role, pasangan, dan sesi tersimpan melalui store.OutboxPushAllowed agar
-// outbox dari versi lama tetap mengikuti kebijakan saat dikirim.
-//
-// Kebijakan push yang ditetapkan pemilik produk (final):
-//   * PASIEN  — HANYA push untuk CHAT saat sesi aktif (`chat_message`).
-//     Pengingat minum obat dan pengingat goals harian adalah notifikasi LOKAL
-//     di perangkat (dijadwalkan Flutter), jadi backend TIDAK BOLEH mengirimnya
-//     lewat FCM. Jenis sesi/pembayaran/krisis kini in-app saja (tanpa push).
-//   * PROFESIONAL — HANYA push untuk CHAT (`chat_message`). Sisanya in-app.
-//
-// Default (kind tak dikenal) = TIDAK push (in-app saja). Ini konsisten dengan
-// prinsip "kurangi kebisingan": jenis baru harus didaftarkan eksplisit bila
-// memang layak push.
-
-// patientPushKinds adalah jenis notifikasi yang boleh memicu push untuk pasien.
-//
-// HANYA chat. Pengingat obat & goals = notifikasi lokal perangkat (Flutter),
-// TIDAK BOLEH pernah dikirim lewat FCM dari backend. Jenis sesi/pembayaran/
-// krisis sengaja tidak didaftarkan (in-app saja).
-var patientPushKinds = map[string]bool{
-	"chat_message": true,
-}
-
-// professionalPushKinds adalah jenis notifikasi yang boleh memicu push untuk
-// profesional: HANYA chat.
-var professionalPushKinds = map[string]bool{
-	"chat_message": true,
-}
+import (
+	"fmt"
+	"malva/backend/internal/store"
+)
 
 // patientDigestKinds adalah jenis yang DIGABUNG menjadi digest harian per
 // (user, profesional, hari WIB) alih-alih membuat baris baru tiap kejadian.
 // Jenis ini selalu in-app (tidak pernah push).
 var patientDigestKinds = map[string]bool{
 	"screening_reviewed":       true,
-	"health_record_updated":    true,
 	"professional_note_shared": true,
 	// Berikut umumnya ditujukan ke profesional, tetapi didaftarkan agar perilaku
 	// konsisten bila suatu saat dikirim ke pasien.
@@ -49,14 +20,7 @@ var patientDigestKinds = map[string]bool{
 // pushAllowed menentukan apakah notifikasi `kind` untuk penerima ber-`role`
 // boleh memicu push FCM. Role tak dikenal → tidak push (aman).
 func pushAllowed(role, kind string) bool {
-	switch role {
-	case "patient":
-		return patientPushKinds[kind]
-	case "professional":
-		return professionalPushKinds[kind]
-	default:
-		return false
-	}
+	return store.DevicePushAllowed(role, kind)
 }
 
 // isDigestKind menandai jenis notifikasi yang digabung menjadi digest harian.

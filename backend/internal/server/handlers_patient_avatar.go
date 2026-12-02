@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"malva/backend/internal/auth"
+	"malva/backend/internal/clock"
 	"malva/backend/internal/store"
 )
 
@@ -85,7 +86,10 @@ func validPatientAvatar(avatar string) bool {
 }
 
 type patientAvatarPayload struct {
-	Avatar *string `json:"avatar"`
+	Avatar      *string `json:"avatar"`
+	DisplayName string  `json:"display_name,omitempty"`
+	AgeYears    *int    `json:"age_years,omitempty"`
+	Gender      *string `json:"gender,omitempty"`
 }
 
 func (s *Server) readPatientAvatar(userID string) (patientAvatarPayload, error) {
@@ -133,6 +137,22 @@ func (s *Server) getPatientAvatar(w http.ResponseWriter, r *http.Request, claims
 	if err != nil {
 		writeError(w, 500, errors.New("gagal membaca avatar"))
 		return
+	}
+	if claims.Role == "professional" && r.URL.Query().Get("include_identity") == "true" {
+		if _, err := s.authorizePatientAccess(r, claims, patientID); err == nil {
+			user, err := s.store.GetUserByID(r.Context(), patientID)
+			if err != nil {
+				writeUserError(w, http.StatusInternalServerError, "Gagal memuat identitas pasien.")
+				return
+			}
+			payload.DisplayName, payload.Gender = user.DisplayName, user.Gender
+			if user.DateOfBirth != nil {
+				birth, _, _ := strings.Cut(*user.DateOfBirth, "T")
+				if age, ok := professionalAge(birth, clock.Now()); ok {
+					payload.AgeYears = &age
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, payload)
 }

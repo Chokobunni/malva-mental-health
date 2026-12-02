@@ -56,6 +56,42 @@ void main() {
         isFalse);
   });
 
+  test('care pushes require the intended account and current format', () {
+    const data = {
+      'kind': 'session_summary',
+      'recipient_id': 'patient',
+      'device_event': '1',
+    };
+    final patient = _session(UserRole.patient, 'patient');
+    expect(PushNotificationService.isRemoteForSession(data, patient), isTrue);
+    expect(
+        PushNotificationService.isRemoteForSession(
+            data, _session(UserRole.patient, 'another-patient')),
+        isFalse);
+    expect(
+        PushNotificationService.isRemoteForSession(
+            {...data, 'device_event': 'old'}, patient),
+        isFalse);
+    expect(PushNotificationService.routeForType('session_summary', data),
+        '/notifications');
+    const chat = {
+      'kind': 'patient_consultation_message',
+      'recipient_id': 'professional',
+      'professional_id': 'professional',
+      'patient_id': 'patient',
+      'sender_id': 'patient',
+      'device_event': '1',
+    };
+    expect(
+        PushNotificationService.isRemoteForSession(
+            chat, _session(UserRole.professional, 'professional')),
+        isTrue);
+    expect(
+        PushNotificationService.routeForType(
+            'patient_consultation_message', chat),
+        '/chat');
+  });
+
   test(
       'screening, health record, session and reminder FCM payloads stay silent',
       () {

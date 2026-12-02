@@ -298,7 +298,8 @@ class PushNotificationService {
           if (!_registrationIsCurrent(session, generation)) return;
           unawaited(_queueDeviceTokenWork(() async {
             if (_registrationIsCurrent(session, generation)) {
-              await _sendTokenToBackend(accessToken, newToken);
+              await _sendTokenToBackend(
+                  currentSession?.call()?.accessToken ?? accessToken, newToken);
             }
           }));
         },
@@ -408,58 +409,87 @@ class PushNotificationService {
 
   Future<void> _onForegroundMessage(RemoteMessage message) async {
     final data = message.data;
-    final kind = eventKindOf(data);
-
     final session = currentSession?.call();
-    if (!isRemoteChatForSession(data, session)) return;
-    try {
-      if (!await BackgroundChatDelivery.isActiveSession(
-          apiClient, data, session!)) return;
-    } on Object {
-      return;
+    if (!isRemoteForSession(data, session)) return;
+    if (eventKindOf(data) == 'chat_message') {
+      try {
+        if (!await BackgroundChatDelivery.isActiveSession(
+            apiClient, data, session!)) return;
+      } on Object {
+        return;
+      }
     }
-    if (!isRemoteChatForSession(data, currentSession?.call())) return;
-    // Chat untuk percakapan yang sedang dibuka tidak perlu notifikasi.
-    if (!shouldShowChatNotification(data, activeChatPeer?.call())) return;
+    if (!isRemoteForSession(data, currentSession?.call())) return;
+    if (isChatKind(eventKindOf(data)) &&
+        data['sender_id'] == activeChatPeer?.call()) return;
+    await displayRemote(_localNotifications, data);
+  }
 
-    final notification = message.notification;
-    String title;
-    String body;
-    if (notification != null) {
-      title = notification.title ?? 'Malva';
-      body = notification.body ?? '';
-    } else if (kind == 'chat_message') {
-      // Push data-only dari backend: bangun isi notifikasi dari payload.
-      title = (data['sender_name'] ?? '').toString().trim();
-      if (title.isEmpty) title = 'Pesan baru';
-      final text = (data['text'] ?? '').toString().trim();
-      body = text.length > 120 ? '${text.substring(0, 120)}…' : text;
-      if (body.isEmpty) body = 'Anda menerima pesan baru.';
-    } else {
-      // Data-only di luar chat tidak ditampilkan: tidak ada jenis notifikasi
-      // lain yang diizinkan selain chat, pengingat goals, dan pengingat obat.
-      return;
+  static bool isChatKind(String kind) =>
+      kind == 'chat_message' || kind == 'patient_consultation_message';
+
+  static bool isRemoteForSession(
+      Map<String, dynamic> data, AuthSession? session) {
+    final kind = eventKindOf(data);
+    if (kind == 'chat_message') return isRemoteChatForSession(data, session);
+    if (session == null ||
+        session.accessToken?.isNotEmpty != true ||
+        session.backendUserId?.isNotEmpty != true ||
+        data['recipient_id'] != session.backendUserId ||
+        data['device_event'] != '1') return false;
+    if (kind == 'patient_consultation_message') {
+      return session.role == UserRole.professional &&
+          data['professional_id'] == session.backendUserId &&
+          data['patient_id'] != null &&
+          data['patient_id'] == data['sender_id'];
     }
+    return _carePushKinds.contains(kind);
+  }
 
-    final channel = _channelForType(kind);
-    final androidDetails = AndroidNotificationDetails(
-      channel,
-      MalvaNotificationChannels.name(channel),
-      importance: channel == MalvaNotificationChannels.crisis
-          ? Importance.max
-          : Importance.defaultImportance,
-      priority: channel == MalvaNotificationChannels.crisis
-          ? Priority.high
-          : Priority.defaultPriority,
-    );
-    const iosDetails = DarwinNotificationDetails();
+  static const _carePushKinds = {
+    'session_summary',
+    'session_cancelled_professional',
+    'session_reminder',
+    'session_rescheduled',
+    'session_scheduled',
+    'medication_added',
+    'prescription_created',
+    'health_record_updated',
+    'package_activated',
+    'session_reschedule_offer_updated',
+    'session_cancelled_patient',
+    'session_reschedule_offer_cancelled',
+    'session_reschedule_offer',
+    'payment_confirmed',
+    'payment_deadline',
+    'session_reminder_day_before',
+    'package_expiring',
+    'session_review_available',
+    'package_review_available',
+    'session_rescheduled_by_patient',
+    'session_earning_credited',
+  };
 
-    _localNotifications.show(
+  static Future<void> displayRemote(
+      FlutterLocalNotificationsPlugin plugin, Map<String, dynamic> data) async {
+    final kind = eventKindOf(data);
+    final title =
+        (data['title'] ?? data['sender_name'] ?? '').toString().trim();
+    final text = (data['text'] ?? '').toString().trim();
+    if (text.isEmpty && !isChatKind(kind)) return;
+    await plugin.show(
       id: notificationIdFor(data),
-      title: title,
-      body: body,
-      notificationDetails:
-          NotificationDetails(android: androidDetails, iOS: iosDetails),
+      title: title.isEmpty ? 'Pesan baru' : title,
+      body: text.isEmpty ? 'Anda menerima pesan baru.' : text,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          MalvaNotificationChannels.updates,
+          'Pembaruan Malva',
+          importance: Importance.defaultImportance,
+          onlyAlertOnce: true,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
       payload: jsonEncode(data),
     );
   }
@@ -552,7 +582,8 @@ class PushNotificationService {
   }
 
   void _queueInitialNavigation(Map<String, dynamic> data) {
-    if (eventKindOf(data) != 'chat_message') return;
+    if (!isChatKind(eventKindOf(data)) &&
+        !_carePushKinds.contains(eventKindOf(data))) return;
     _pendingInitialNavigation = data;
     _flushInitialNavigation();
   }
@@ -577,7 +608,7 @@ class PushNotificationService {
   }
 
   void _handleRemoteNotificationNavigation(Map<String, dynamic> data) {
-    if (!isRemoteChatForSession(data, currentSession?.call())) return;
+    if (!isRemoteForSession(data, currentSession?.call())) return;
     _handleNotificationNavigation(data);
   }
 
@@ -625,7 +656,8 @@ class PushNotificationService {
       'medication_reminder' => '/medication',
       'screening_result' => '/assessment/result',
       // Chat: buka layar percakapan dengan pengirim sebagai lawan bicara.
-      'chat_message' => '/chat',
+      'chat_message' || 'patient_consultation_message' => '/chat',
+      _ when _carePushKinds.contains(type) => '/notifications',
       // Notifikasi sesi video (link Meet belum ada / sudah siap): satu-satunya
       // aksi yang diminta adalah membuka detail sesi, dan aplikasi belum punya
       // rute detail sesi. Rute paling aman yang sudah ada adalah beranda
@@ -641,15 +673,6 @@ class PushNotificationService {
   // ──────────────────────────────────────────────────────────────
   // Helpers
   // ──────────────────────────────────────────────────────────────
-
-  static String _channelForType(String? type) {
-    return switch (type) {
-      'crisis_alert' => MalvaNotificationChannels.crisis,
-      'medication_reminder' => MalvaNotificationChannels.medication,
-      'chat_message' => MalvaNotificationChannels.updates,
-      _ => MalvaNotificationChannels.followUps,
-    };
-  }
 
   /// Programmatically show a local notification (e.g. for scheduled reminders).
   Future<void> showLocalNotification({

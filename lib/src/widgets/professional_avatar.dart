@@ -18,6 +18,7 @@ class ProfessionalAvatar extends StatelessWidget {
     required this.displayName,
     this.radius = 30,
     this.photoUrl,
+    this.profileId,
     this.borderRadius,
   });
 
@@ -26,6 +27,7 @@ class ProfessionalAvatar extends StatelessWidget {
 
   /// URL foto profil profesional. Bila kosong/null, pakai gradien + inisial.
   final String? photoUrl;
+  final String? profileId;
   final BorderRadius? borderRadius;
 
   static const _gradients = [
@@ -51,6 +53,18 @@ class ProfessionalAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final picture = _picture();
+    final id = profileId;
+    if (id == null || id.isEmpty) return picture;
+    return InkWell(
+      borderRadius: borderRadius ?? BorderRadius.circular(radius),
+      onTap: () => Navigator.of(context)
+          .pushNamed('/profile/professional', arguments: (id, displayName)),
+      child: Tooltip(message: 'Info Profesional', child: picture),
+    );
+  }
+
+  Widget _picture() {
     if (borderRadius != null) {
       return ClipRRect(
         borderRadius: borderRadius!,
@@ -59,7 +73,6 @@ class ProfessionalAvatar extends StatelessWidget {
           height: radius * 2,
           child: photoUrl != null && photoUrl!.isNotEmpty
               ? ProfessionalPhoto(
-                  key: ValueKey(photoUrl),
                   photoUrl: photoUrl!,
                   fit: BoxFit.cover,
                   fallback: _gradientTile(),
@@ -75,7 +88,6 @@ class ProfessionalAvatar extends StatelessWidget {
         backgroundColor: Colors.transparent,
         child: ClipOval(
           child: ProfessionalPhoto(
-            key: ValueKey(photoUrl),
             photoUrl: photoUrl!,
             width: radius * 2,
             height: radius * 2,
@@ -170,58 +182,64 @@ class ProfessionalPhoto extends StatefulWidget {
 }
 
 class _ProfessionalPhotoState extends State<ProfessionalPhoto> {
-  Uint8List? _bytes;
-  bool _failed = false;
+  static final _svgCache = <String, Uint8List>{};
+  Uint8List? _svg;
 
   @override
   void initState() {
     super.initState();
-    if (isSvgPhotoUrl(widget.photoUrl)) {
-      _fetchSvg();
-    }
+    _loadSvg();
   }
 
-  Future<void> _fetchSvg() async {
+  @override
+  void didUpdateWidget(ProfessionalPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.photoUrl != widget.photoUrl) _loadSvg();
+  }
+
+  Future<void> _loadSvg() async {
+    final url = widget.photoUrl;
+    _svg = _svgCache[url];
+    if (_svg != null || !isSvgPhotoUrl(url)) return;
     try {
-      final res = await http
-          .get(Uri.parse(widget.photoUrl))
-          .timeout(const Duration(seconds: 12));
-      if (!mounted) return;
-      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-        setState(() => _bytes = res.bodyBytes);
-      } else {
-        setState(() => _failed = true);
-      }
-    } on Object catch (_) {
-      if (mounted) setState(() => _failed = true);
+      final response =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return;
+      final bytes = response.bodyBytes;
+      if (_svgCache.length >= 48) _svgCache.remove(_svgCache.keys.first);
+      _svgCache[url] = bytes;
+      if (mounted && widget.photoUrl == url) setState(() => _svg = bytes);
+    } on Object {
+      // Unavailable profile photos use the existing avatar fallback.
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.photoUrl.isEmpty || _failed) return widget.fallback;
-
-    if (isSvgPhotoUrl(widget.photoUrl)) {
-      final bytes = _bytes;
-      if (bytes == null) return widget.fallback;
-      return SvgPicture.memory(
-        bytes,
-        width: widget.width,
-        height: widget.height,
-        fit: widget.fit,
-      );
+    final url = widget.photoUrl;
+    if (url.isEmpty) return widget.fallback;
+    if (isSvgPhotoUrl(url)) {
+      final bytes = _svg;
+      return bytes == null
+          ? widget.fallback
+          : SvgPicture.memory(
+              bytes,
+              width: widget.width,
+              height: widget.height,
+              fit: widget.fit,
+              placeholderBuilder: (_) => widget.fallback,
+              errorBuilder: (_, __, ___) => widget.fallback,
+            );
     }
-
     return Image.network(
-      widget.photoUrl,
+      url,
       width: widget.width,
       height: widget.height,
       fit: widget.fit,
+      gaplessPlayback: true,
       errorBuilder: (_, __, ___) => widget.fallback,
-      loadingBuilder: (_, child, progress) {
-        if (progress == null) return child;
-        return widget.fallback;
-      },
+      frameBuilder: (_, image, frame, synchronous) =>
+          synchronous || frame != null ? image : widget.fallback,
     );
   }
 }
