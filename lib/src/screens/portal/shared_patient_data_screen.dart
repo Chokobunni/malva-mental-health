@@ -906,14 +906,7 @@ class _ScreeningTabState extends _PatientDataTabStateBase<
   @override
   Widget buildContent(
           BuildContext context, List<AssessmentHistoryEntry> data) =>
-      Column(children: [
-        for (final entry in data) ...[
-          AssessmentHistoryCard(
-              entry: entry,
-              onTap: () => showAssessmentHistoryDetail(context, entry)),
-          const SizedBox(height: 12),
-        ],
-      ]);
+      AssessmentHistoryResults(entries: data, usePatientPresentation: true);
 }
 
 // ---------------- TERAPI ----------------

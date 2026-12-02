@@ -110,7 +110,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   StreamSubscription<bool>? _typingSub;
   StreamSubscription<ChatPresence>? _presenceSub;
   final Map<String, bool> _onlineUsers = {};
-  late final StateController<String?> _activePeer;
+  ModalRoute<dynamic>? _route;
+  late final Set<bool Function(String, String)> _foregroundChatDisplays;
+  late final bool Function(String, String) _displayCheck;
 
   /// Foto lawan bicara; diisi dari parameter atau diambil dari server.
   String _photoUrl = '';
@@ -125,13 +127,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_updateLatestButton);
     _owner = _ownerKey(ref.read(currentSessionProvider));
+    _foregroundChatDisplays = ref.read(foregroundChatDisplaysProvider);
+    _displayCheck = (senderId, messageId) =>
+        mounted &&
+        _ownerMatches &&
+        _isForegroundChat &&
+        widget.otherUserId == senderId &&
+        _hasMessage(messageId);
+    _foregroundChatDisplays.add(_displayCheck);
     _startAccessPoll();
-    // Tandai percakapan ini sebagai aktif agar notifikasi chat untuk peer yang
-    // sama ditekan (pesannya sudah tampil di layar).
-    _activePeer = ref.read(activeChatPeerProvider.notifier);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _activePeer.state = widget.otherUserId;
-    });
     _photoUrl = widget.otherUserPhotoUrl;
     _patientAvatar = widget.otherUserAvatar;
     _initChat();
@@ -141,6 +145,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     unawaited(_loadProfessionalPhoto());
     unawaited(_loadPatientAvatar());
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  bool get _isForegroundChat =>
+      _route?.isCurrent == true &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   Future<void> _loadPatientAvatar() async {
     final request = ++_avatarRequest;
@@ -595,6 +609,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
     _messageSub = _chatService!.messageStream.listen((msg) {
       if (!mounted || !_ownerMatches) return;
+      if (!msg.isMine && msg.kind == 'text' && _isForegroundChat) {
+        final service = _chatService;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _ownerMatches &&
+              _isForegroundChat &&
+              _hasMessage(msg.id) &&
+              identical(service, _chatService)) {
+            service?.acknowledgeDisplayed(msg);
+          }
+        });
+      }
       if (_hasMessage(msg.id) && !_isPublishedNote(msg)) return;
       final follow = msg.isMine || _atLatest;
       var noteChanged = false;
@@ -638,16 +664,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _foregroundChatDisplays.remove(_displayCheck);
     _accessRequest++;
     _accessPoll?.cancel();
     _accessExpiry?.cancel();
-    // Lepas penanda hanya bila masih menunjuk peer ini (bisa saja layar lain
-    // sudah membuka percakapan berbeda).
-    Future.microtask(() {
-      if (_activePeer.mounted && _activePeer.state == widget.otherUserId) {
-        _activePeer.state = null;
-      }
-    });
     _inputController.dispose();
     _scrollController.dispose();
     _chatRevision.dispose();

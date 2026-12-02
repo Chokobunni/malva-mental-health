@@ -151,4 +151,75 @@ func TestOutboxRechecksDeliveryPolicy(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		kind, receiver, sender string
+	}{
+		{"chat_message", patient, professional},
+		{"patient_consultation_message", professional, patient},
+	} {
+		t.Run(tc.kind+" foreground acknowledgement", func(t *testing.T) {
+			if _, err := db.ExecContext(ctx, `UPDATE care_sessions SET status='scheduled', scheduled_at=now() WHERE id=$1`, session); err != nil {
+				t.Fatal(err)
+			}
+			data := map[string]string{
+				"kind": tc.kind, "event_key": "displayed", "device_event": "1",
+				"sender_id": tc.sender, "session_id": session, "patient_id": patient, "professional_id": professional,
+			}
+			n, err := st.CreateNotification(ctx, store.Notification{
+				UserID: tc.receiver, Type: tc.kind, Title: "Synthetic", Body: "Synthetic", Data: data,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertAvailable := func(want bool) {
+				t.Helper()
+				var waiting bool
+				if err := db.QueryRowContext(ctx, `SELECT delivered_at IS NULL FROM notification_outbox WHERE notification_id=$1`,
+					n.ID).Scan(&waiting); err != nil || waiting != want {
+					t.Fatalf("waiting=%v want=%v err=%v", waiting, want, err)
+				}
+			}
+			for _, args := range [][3]string{
+				{tc.sender, tc.receiver, "displayed"},
+				{tc.receiver, tc.receiver, "displayed"},
+				{tc.receiver, tc.sender, "other-message"},
+			} {
+				if err := st.SuppressDisplayedChat(ctx, args[0], args[1], args[2]); err != nil {
+					t.Fatal(err)
+				}
+				assertAvailable(true)
+			}
+			if err := st.SuppressDisplayedChat(ctx, tc.receiver, tc.sender, "displayed"); err != nil {
+				t.Fatal(err)
+			}
+			assertAvailable(false)
+
+			data["event_key"] = "received-after-leaving"
+			n, err = st.CreateNotification(ctx, store.Notification{
+				UserID: tc.receiver, Type: tc.kind, Title: "Synthetic", Body: "Synthetic", Data: data,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Advance the queued job deterministically past the acknowledgement window.
+			if _, err := db.ExecContext(ctx, `UPDATE notification_outbox SET next_attempt_at=now() WHERE notification_id=$1`, n.ID); err != nil {
+				t.Fatal(err)
+			}
+			jobs, err := st.AcquireOutboxJobs(ctx, 1000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := len(provider.messages)
+			for _, job := range jobs {
+				if job.NotificationID == n.ID {
+					if err := worker.sendJob(ctx, job); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if len(provider.messages) != before+1 {
+				t.Fatal("the next message must send without a matching acknowledgement")
+			}
+		})
+	}
 }

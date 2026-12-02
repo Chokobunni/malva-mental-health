@@ -1928,13 +1928,11 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, claims auth
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.publishChatMessage(saved, recipientID)
-	// Push FCM ke penerima — hanya pesan teks percakapan (kartu share tidak
-	// memicu push). notifyChatPush menahan bila sesi tidak aktif, penerima
-	// online, atau dalam cooldown.
+	// Stage the push before broadcasting so the receiver can acknowledge it.
 	if !isShare {
 		s.notifyChatMessage(r.Context(), saved, recipientID, access)
 	}
+	s.publishChatMessage(saved, recipientID)
 	writeJSON(w, http.StatusCreated, map[string]any{"message": saved})
 }
 
@@ -1958,8 +1956,8 @@ func (s *Server) publishChatMessage(saved store.ChatMessage, recipientID string)
 	}
 }
 
-// notifyChatMessage keeps the consultation notice independent of whether an OS
-// push is eligible. The outbox still checks both participants and active care.
+// notifyChatMessage stages eligible text pushes. The outbox rechecks access
+// and a foreground room can acknowledge the message before dispatch.
 func (s *Server) notifyChatMessage(ctx context.Context, message store.ChatMessage, recipientID string, access store.ChatAccess) {
 	body := strings.TrimSpace(message.Text)
 	if body == "" || message.Kind != "text" {

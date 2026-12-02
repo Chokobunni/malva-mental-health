@@ -63,6 +63,9 @@ void main() {
       final connected = Completer<WebSocket>();
       final sockets = <WebSocket>[];
       final tokens = <String?>[];
+      final displayed = <String>[];
+      final navigator = GlobalKey<NavigatorState>();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final server = await tester
           .runAsync(() => HttpServer.bind(InternetAddress.loopbackIPv4, 0));
       await tester.runAsync(() async {
@@ -94,6 +97,7 @@ void main() {
           () => tester.pumpWidget(UncontrolledProviderScope(
               container: container,
               child: MaterialApp(
+                  navigatorKey: navigator,
                   theme: buildMalvaTheme(),
                   home: const RepaintBoundary(
                       key: ValueKey('chat-capture'),
@@ -108,7 +112,12 @@ void main() {
       expect(connected.isCompleted, isTrue,
           reason: 'The real local WebSocket handshake must complete.');
       var socket = await connected.future;
-      socket.listen((_) {});
+      socket.listen((frame) {
+        final event = jsonDecode(frame as String) as Map<String, dynamic>;
+        if (event['type'] == 'chat_displayed') {
+          displayed.add(event['data']['id'] as String);
+        }
+      });
       await tester.pump();
 
       Future<void> waitFor(Finder finder) async {
@@ -123,6 +132,21 @@ void main() {
       }
 
       var event = 0;
+      void sendMessage(String id, String text, {String sender = 'peer'}) {
+        socket.add(jsonEncode({
+          'type': 'chat_message',
+          'data': {
+            'id': id,
+            'sender_id': sender,
+            'recipient_id': 'me',
+            'sender_name': 'Pasien',
+            'kind': 'text',
+            'text': text,
+            'timestamp': wibIso(wibNow()),
+          }
+        }));
+      }
+
       Future<void> presence(String id, bool online) async {
         socket.add(jsonEncode({
           'type': 'presence',
@@ -131,22 +155,36 @@ void main() {
         // A visible message on the same ordered socket proves preceding presence
         // was consumed, without depending on machine speed or private state.
         final marker = 'Pesan uji kehadiran ${++event}';
-        socket.add(jsonEncode({
-          'type': 'chat_message',
-          'data': {
-            'id': 'presence-$event',
-            'sender_id': 'peer',
-            'recipient_id': 'me',
-            'sender_name': 'Pasien',
-            'kind': 'text',
-            'text': marker,
-            'timestamp': wibIso(wibNow()),
-          }
-        }));
+        sendMessage('presence-$event', marker);
         await waitFor(find.text(marker));
       }
 
       try {
+        unawaited(navigator.currentState!.push<void>(MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Halaman lain')))));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          sendMessage('covered', 'Masuk saat membuka halaman lain');
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pump();
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        await waitFor(find.text('Masuk saat membuka halaman lain'));
+        sendMessage('different-room', 'Masuk ke ruang lain', sender: 'other');
+        sendMessage('visible', 'Masuk saat ruang terlihat');
+        await waitFor(find.text('Masuk saat ruang terlihat'));
+        for (var attempt = 0;
+            attempt < 50 && !displayed.contains('visible');
+            attempt++) {
+          await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+        expect(displayed, contains('visible'));
+        expect(displayed, isNot(contains('covered')));
+        expect(displayed, isNot(contains('different-room')));
+
         // A connected transport is not evidence that the selected peer is online.
         expect(find.text('Online'), findsNothing);
         await presence('me', true);
@@ -192,7 +230,9 @@ void main() {
         socket.listen((_) {});
         await presence('peer', true);
         expect(find.text('Online'), findsOneWidget);
-        unawaited(socket.close());
+        await tester.runAsync(() async {
+          unawaited(socket.close());
+        });
         await waitFor(find.text('Menghubungkan ulang...'));
         expect(find.text('Online'), findsNothing);
         expect(find.text('Menghubungkan ulang...'), findsOneWidget);
@@ -239,7 +279,9 @@ void main() {
         socket.listen((_) {});
         await presence('peer', false);
         expect(find.text('Offline'), findsOneWidget);
-        unawaited(socket.close());
+        await tester.runAsync(() async {
+          unawaited(socket.close());
+        });
         await waitFor(find.text('Menghubungkan ulang...'));
       } finally {
         await tester.pumpWidget(const SizedBox());

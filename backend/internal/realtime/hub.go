@@ -80,8 +80,6 @@ func (h *Hub) SetChatNotification(fn func(context.Context, store.ChatMessage, st
 }
 
 // IsOnline melaporkan apakah user punya minimal satu koneksi WebSocket aktif.
-// Dipakai untuk menahan push FCM ke pengguna yang sedang online (real-time
-// sudah cukup).
 func (h *Hub) IsOnline(userID string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -246,11 +244,29 @@ func (c *client) readPump() {
 		switch env.Type {
 		case "chat_message":
 			c.handleChatMessage(env.Data)
+		case "chat_displayed":
+			c.handleChatDisplayed(env.Data)
 		case "typing_indicator":
 			c.handleTypingIndicator(env.Data)
 		default:
 			c.hub.logger.Warn("ws: unknown type", "user", c.userID, "type", env.Type)
 		}
+	}
+}
+
+func (c *client) handleChatDisplayed(raw json.RawMessage) {
+	var displayed struct {
+		ID       string `json:"id"`
+		SenderID string `json:"sender_id"`
+	}
+	if json.Unmarshal(raw, &displayed) != nil || displayed.ID == "" ||
+		displayed.SenderID == "" || displayed.SenderID == c.userID {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := c.hub.store.SuppressDisplayedChat(ctx, c.userID, displayed.SenderID, displayed.ID); err != nil {
+		c.hub.logger.Warn("ws: chat acknowledgement failed")
 	}
 }
 
@@ -369,12 +385,11 @@ func (c *client) handleChatMessage(raw json.RawMessage) {
 			Timestamp:   saved.CreatedAt.Format(time.RFC3339),
 		},
 	}
-	c.hub.Publish(c.userID, outEvent)
-	c.hub.Publish(msg.RecipientID, outEvent)
-
 	if !isShare && c.hub.chatNotification != nil {
 		c.hub.chatNotification(ctx, saved, msg.RecipientID, access)
 	}
+	c.hub.Publish(c.userID, outEvent)
+	c.hub.Publish(msg.RecipientID, outEvent)
 }
 
 func (c *client) handleTypingIndicator(raw json.RawMessage) {

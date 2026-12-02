@@ -24,6 +24,7 @@ func TestCareNotificationCopy(t *testing.T) {
 		{"patient", "session_cancelled_professional", "Sesi Dibatalkan Profesional", "dr. Sinta membatalkan sesi. Buka detail sesi untuk melihat pengembalian dana atau kredit."},
 		{"patient", "medication_added", "Obat Baru Ditambahkan", "dr. Sinta menambahkan obat baru ke rencana pengobatanmu."},
 		{"patient", "prescription_created", "Resep Baru dari dr. Sinta", "Resep elektronik barumu sudah tersedia. Buka Malva untuk melihat detail."},
+		{"professional", "package_activated", "Paket baru aktif", "Amirah D membeli sesi."},
 		{"patient", "package_activated", "Paket Aktif!", "Paket 4 sesi dengan dr. Sinta aktif (sampai Selasa, 1 Desember 2026). Sesi pertama: Selasa, 1 Desember 2026 12:55."},
 		{"patient", "session_reschedule_offer", "Tawaran Jadwal Khusus dari Profesional", "dr. Sinta mengirimkan tawaran jadwal sesi khusus pada Selasa, 1 Desember 2026 12:55 WIB."},
 		{"patient", "payment_confirmed", "Pembayaran Berhasil", "Pembayaran untuk sesi bersama dr. Sinta pada Selasa, 1 Desember 2026 12:55 telah dikonfirmasi."},

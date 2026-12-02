@@ -112,8 +112,9 @@ class _MalvaAppState extends ConsumerState<MalvaApp>
     _pushNotifications = PushNotificationService(
       apiClient: apiClient,
       navigatorKey: navigatorKey,
-      // Dipakai menekan notifikasi chat untuk percakapan yang sedang dibuka.
-      activeChatPeer: () => ref.read(activeChatPeerProvider),
+      isChatMessageDisplayed: (senderId, messageId) => ref
+          .read(foregroundChatDisplaysProvider)
+          .any((showsMessage) => showsMessage(senderId, messageId)),
       currentSession: () => ref.read(authStateProvider).session,
     );
     _dashboardSyncService = DashboardSyncService();

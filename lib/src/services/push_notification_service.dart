@@ -56,17 +56,16 @@ class PushNotificationService {
   PushNotificationService({
     required this.apiClient,
     required this.navigatorKey,
-    this.activeChatPeer,
+    this.isChatMessageDisplayed,
     this.currentSession,
     Future<String?> Function()? fcmTokenProvider,
   }) : _fcmTokenProvider = fcmTokenProvider;
 
   final MalvaApiClient apiClient;
   final GlobalKey<NavigatorState> navigatorKey;
+  final bool Function(String senderId, String messageId)?
+      isChatMessageDisplayed;
 
-  /// Peer chat yang SEDANG dibuka (null bila tidak ada). Dipakai menekan
-  /// notifikasi chat untuk percakapan yang sedang dilihat pengguna.
-  final String? Function()? activeChatPeer;
   final AuthSession? Function()? currentSession;
 
   /// Sumber token FCM perangkat. Bisa diganti di test agar alur
@@ -420,8 +419,13 @@ class PushNotificationService {
       }
     }
     if (!isRemoteForSession(data, currentSession?.call())) return;
+    final sender = data['sender_id'];
+    final messageId = data['event_key'];
     if (isChatKind(eventKindOf(data)) &&
-        data['sender_id'] == activeChatPeer?.call()) return;
+        sender is String &&
+        messageId is String &&
+        messageId.isNotEmpty &&
+        isChatMessageDisplayed?.call(sender, messageId) == true) return;
     await displayRemote(_localNotifications, data);
   }
 

@@ -58,6 +58,9 @@ func careNotificationCopy(kind, role, name string, at, expires time.Time, count 
 	case "health_record_updated":
 		return "Profil Klinis Diperbarui", digestBody(kind, max(count, 1), name)
 	case "package_activated":
+		if role == "professional" {
+			return "Paket baru aktif", name + " membeli sesi."
+		}
 		if role == "patient" && when != "" && count > 0 && !expires.IsZero() {
 			return "Paket Aktif!", fmt.Sprintf("Paket %d sesi dengan %s aktif (sampai %s). Sesi pertama: %s.", count, name, notificationDate(expires), when)
 		}
@@ -191,7 +194,8 @@ func (s *Server) presentCareNotification(ctx context.Context, role string, n sto
 	originalBody := n.Body
 	n.Title, n.Body = cleanNotificationText(n.Title, n.CreatedAt), cleanNotificationText(n.Body, n.CreatedAt)
 	delete(n.Data, "meeting_url")
-	if !hasCareNotificationCopy(n.Type) || n.Data["copy_version"] == "1" {
+	professionalPackage := role == "professional" && n.Type == "package_activated"
+	if !hasCareNotificationCopy(n.Type) || (n.Data["copy_version"] == "1" && !professionalPackage) {
 		return n
 	}
 	otherID := n.Data["professional_id"]
@@ -207,11 +211,23 @@ func (s *Server) presentCareNotification(ctx context.Context, role string, n sto
 			}
 		}
 	}
+	if otherID == "" && professionalPackage && n.Data["package_id"] != "" {
+		if pkg, err := s.store.GetCarePackage(ctx, n.Data["package_id"]); err == nil && pkg.ProfessionalID == n.UserID {
+			otherID = pkg.PatientID
+		}
+	}
 	name := ""
 	if otherID != "" {
 		if user, err := s.store.GetUserByID(ctx, otherID); err == nil {
 			name = strings.TrimSpace(user.DisplayName)
 		}
+	}
+	if professionalPackage {
+		if name == "" {
+			name = "Pasien"
+		}
+		n.Title, n.Body = careNotificationCopy(n.Type, role, name, time.Time{}, time.Time{}, 0)
+		return n
 	}
 	at, _ := time.Parse(time.RFC3339, n.Data["scheduled_at"])
 	expires, _ := time.Parse(time.RFC3339, n.Data["expires_at"])

@@ -141,10 +141,11 @@ func TestProfessionalConsultationNoticeBeforeSessionAndRetry(t *testing.T) {
 	for range 2 {
 		f.srv.notifyChatMessage(ctx, message, f.prof.ID, store.ChatAccess{NextSession: &tomorrow})
 	}
-	burst := message
-	burst.ID = generateChatMessageID()
-	f.srv.notifyChatMessage(ctx, burst, f.prof.ID, store.ChatAccess{NextSession: &tomorrow})
 	check(1)
+	next := message
+	next.ID = generateChatMessageID()
+	f.srv.notifyChatMessage(ctx, next, f.prof.ID, store.ChatAccess{NextSession: &tomorrow})
+	check(2)
 	if len(noticeRowsByType(t, st, f.prof.ID)["patient_consultation_message"]) != 0 {
 		t.Fatal("chat push appeared in history")
 	}
