@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models.dart';
 import '../../widgets/diary_body.dart';
+import '../../widgets/diary_design.dart';
+import '../../models/diary_content.dart';
 import '../../services/malva_api_client.dart';
 import '../../services/mood_insights.dart';
 import '../../widgets/mood_insights.dart';
@@ -15,6 +17,8 @@ import '../../widgets/friendly_error.dart';
 import '../../widgets/malva_components.dart';
 import '../../widgets/therapy_library.dart';
 import '../assessment_history_screen.dart';
+import '../medication_screen.dart';
+import '../professional_session_notes_screen.dart';
 
 // ============================================================
 // DATA PASIEN DIBAGIKAN (professional) — SATU PINTU dari dashboard.
@@ -61,7 +65,7 @@ class _SharedPatientDataScreenState
     _TabSpec('Jurnal', Icons.menu_book_rounded),
     _TabSpec('Obat', Icons.medication_rounded),
     _TabSpec('Target', Icons.flag_rounded),
-    _TabSpec('Skrining', Icons.fact_check_rounded),
+    _TabSpec('Asesmen', Icons.fact_check_rounded),
     _TabSpec('Terapi', Icons.psychology_rounded),
   ];
 
@@ -136,7 +140,9 @@ class _SharedPatientDataScreenState
           body: Center(child: Text('Sesi akun telah berubah.')));
     }
     return Scaffold(
+      backgroundColor: const Color(0xfff8f7fa),
       appBar: AppBar(
+        centerTitle: true,
         title: Text(widget.initialAssessmentPatientId == null
             ? 'Data Pasien Dibagikan'
             : 'Riwayat Asesmen'),
@@ -199,11 +205,12 @@ class _SharedPatientDataScreenState
           onChanged: (value) => setState(() => _selectedPatientId = value),
         ),
         Material(
-          color: Colors.transparent,
+          color: Colors.white,
           child: TabBar(
             controller: _tabController,
             isScrollable: true,
-            labelColor: MalvaColors.seed,
+            tabAlignment: TabAlignment.start,
+            labelColor: const Color(0xff232127),
             unselectedLabelColor: Colors.black54,
             indicatorColor: MalvaColors.seed,
             tabs: [
@@ -276,30 +283,46 @@ class _PatientSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-      child: DropdownButtonFormField<String>(
-        initialValue: selectedPatientId,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          labelText: 'Pilih pasien',
-          prefixIcon: Icon(Icons.person_rounded),
-        ),
-        items: [
-          for (final link in links)
-            DropdownMenuItem<String>(
-              value: link.patientId,
-              child: Text(
-                link.patientDisplayName.trim().isEmpty
-                    ? 'Pasien Malva'
-                    : link.patientDisplayName,
-                overflow: TextOverflow.ellipsis,
-              ),
+    return ColoredBox(
+      color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 7),
+            child: Text('Pilih pasien',
+                style: TextStyle(
+                    color: MalvaColors.seed, fontWeight: FontWeight.w800)),
+          ),
+          DropdownButtonFormField<String>(
+            key: ValueKey(selectedPatientId),
+            initialValue: selectedPatientId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              filled: true,
+              fillColor: Color(0xfff3f0f5),
+              prefixIcon: Icon(Icons.person_rounded),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(17)),
+                  borderSide: BorderSide.none),
             ),
-        ],
-        onChanged: (value) {
-          if (value != null) onChanged(value);
-        },
+            items: [
+              for (final link in links)
+                DropdownMenuItem<String>(
+                  value: link.patientId,
+                  child: Text(
+                      link.patientDisplayName.trim().isEmpty
+                          ? 'Pasien Malva'
+                          : link.patientDisplayName,
+                      overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (value) {
+              if (value != null) onChanged(value);
+            },
+          ),
+        ]),
       ),
     );
   }
@@ -561,50 +584,177 @@ class _DiaryTabState
 
   @override
   Widget buildContent(BuildContext context, List<BackendDiaryEntry> data) {
-    return Column(
-      children: [
-        for (final entry in data) ...[
-          SoftCard(
-            bordered: true,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        entry.title.isEmpty ? 'Catatan jurnal' : entry.title,
-                        style: const TextStyle(fontWeight: FontWeight.w900),
-                      ),
-                    ),
-                    Text(
-                      _wibDate(entry.occurredAt),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-                if (entry.note.trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  DiaryBody(
-                      compactMedia: true,
-                      note: entry.note,
-                      api: widget.apiClient ?? ref.read(apiClientProvider),
-                      token: widget.session?.accessToken),
-                ],
-              ],
+    final api =
+        widget.apiClient ?? ref.read(apiClientProvider) ?? MalvaApiClient();
+    final token =
+        (ref.read(currentSessionProvider) ?? widget.session)?.accessToken;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 522),
+        child: Column(children: [
+          for (final entry in data)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _SharedDiaryCard(entry: entry, api: api, token: token),
             ),
-          ),
-          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+  }
+}
+
+class _SharedDiaryCard extends StatelessWidget {
+  const _SharedDiaryCard({required this.entry, required this.api, this.token});
+  final BackendDiaryEntry entry;
+  final MalvaApiClient api;
+  final String? token;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = DiaryContent.parse(entry.note);
+    final palette = diaryPalettes[content.palette];
+    final date = entry.occurredAt == null ? null : toWib(entry.occurredAt!);
+    final title = entry.title.isEmpty ? 'Catatan jurnal' : entry.title;
+    final media = [
+      for (final kind in const ['photo', 'drawing'])
+        if (content.media.where((item) => item.kind == kind).firstOrNull
+            case final DiaryMedia item)
+          item,
+    ];
+    return SoftCard(
+      radius: 26,
+      color: Colors.white,
+      outline: const BorderSide(color: Color(0xffe6ddec)),
+      padding: const EdgeInsets.all(18),
+      onTap: () => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => FractionallySizedBox(
+          heightFactor: .90,
+          child: ListView(padding: const EdgeInsets.all(20), children: [
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            if (date != null)
+              Text('${wibWeekdayName(date)}, ${diaryDate(date)}'),
+            const SizedBox(height: 12),
+            DiaryBody(
+                note: entry.note, api: api, token: token, mediaGrid: true),
+          ]),
+        ),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (date != null) ...[
+            Container(
+              width: 48,
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              decoration: BoxDecoration(
+                color: palette?.$2 ?? const Color(0xfff3e9f8),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(children: [
+                Text('${date.day}',
+                    style: TextStyle(
+                        fontSize: 20,
+                        color: palette?.$3 ?? diaryPlum,
+                        fontWeight: FontWeight.w900)),
+                Text(diaryMonths[date.month - 1].substring(0, 3).toUpperCase(),
+                    style: TextStyle(
+                        fontSize: 10,
+                        color: palette?.$3 ?? diaryPlum,
+                        fontWeight: FontWeight.w800)),
+              ]),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                if (date != null)
+                  Text('${wibWeekdayName(date)}, ${diaryDate(date)}',
+                      style: const TextStyle(
+                          color: Color(0xff7f7b87), fontSize: 12)),
+                if (content.inVault) ...[
+                  const SizedBox(height: 4),
+                  const StatusPill(
+                      label: 'Ruang Positif',
+                      color: MalvaColors.seed,
+                      icon: Icons.bookmark_rounded),
+                ],
+                const SizedBox(height: 5),
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w900)),
+              ])),
+          if (palette != null) ...[
+            const SizedBox(width: 5),
+            DiaryPalettePill(palette: content.palette),
+          ],
+        ]),
+        if (content.text.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(content.text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 14, height: 1.5, color: Color(0xff47434d))),
         ],
-      ],
+        if (media.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Row(children: [
+            for (final (index, item) in media.indexed) ...[
+              if (index > 0) const SizedBox(width: 10),
+              Expanded(
+                  child: SizedBox(
+                height: 116,
+                child: Stack(fit: StackFit.expand, children: [
+                  DiaryImage(
+                      media: item,
+                      api: api,
+                      token: token,
+                      preview: true,
+                      showLabel: false),
+                  Positioned(
+                      left: 7,
+                      bottom: 7,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8)),
+                        child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            child:
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(
+                                  item.kind == 'drawing'
+                                      ? Icons.draw_outlined
+                                      : Icons.image_outlined,
+                                  size: 13,
+                                  color: MalvaColors.seed),
+                              const SizedBox(width: 5),
+                              Text(item.kind == 'drawing' ? 'Gambar' : 'Foto'),
+                            ])),
+                      )),
+                ]),
+              )),
+            ],
+          ]),
+        ],
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: DiaryTags(tags: content.tags)),
+          const Icon(Icons.chevron_right_rounded, color: Color(0xff9a969f)),
+        ]),
+      ]),
     );
   }
 }
 
 // ---------------- OBAT ----------------
 
-class _MedicationTab extends _PatientDataTabState<List<BackendMedication>> {
+class _MedicationTab extends _PatientDataTabState<List<Medication>> {
   const _MedicationTab({
     super.key,
     required super.session,
@@ -617,7 +767,7 @@ class _MedicationTab extends _PatientDataTabState<List<BackendMedication>> {
 }
 
 class _MedicationTabState
-    extends _PatientDataTabStateBase<List<BackendMedication>, _MedicationTab> {
+    extends _PatientDataTabStateBase<List<Medication>, _MedicationTab> {
   @override
   String get categoryLabel => 'obat';
 
@@ -628,61 +778,51 @@ class _MedicationTabState
   String get emptyMessage => 'Belum ada data obat yang dibagikan.';
 
   @override
-  bool isEmpty(List<BackendMedication> data) => data.isEmpty;
+  bool isEmpty(List<Medication> data) => data.isEmpty;
 
   @override
-  Future<List<BackendMedication>> loadData(
-      MalvaApiClient apiClient, String accessToken) {
-    return apiClient.listMedications(
-        accessToken: accessToken, patientId: widget.patientId);
+  Future<List<Medication>> loadData(
+      MalvaApiClient apiClient, String accessToken) async {
+    final results = await Future.wait([
+      apiClient.listMedications(
+          accessToken: accessToken, patientId: widget.patientId),
+      apiClient.listMedicationLogs(
+          accessToken: accessToken, patientId: widget.patientId, limit: 0),
+    ]);
+    final items = results[0] as List<BackendMedication>;
+    final logs = results[1] as List<BackendMedicationLog>;
+    final byId = <String, DateTime>{};
+    final byName = <String, DateTime>{};
+    for (final log in logs) {
+      if (log.status != 'taken' && log.status != 'partial') continue;
+      final time = log.takenAt ?? log.createdAt;
+      if (time == null) continue;
+      final legacy = isTemporaryMedicationId(log.medicationId);
+      final index = legacy ? byName : byId;
+      final key =
+          legacy ? log.medicationName.trim().toLowerCase() : log.medicationId;
+      final previous = index[key];
+      if (previous == null || time.isAfter(previous)) index[key] = time;
+    }
+    return items.map((item) {
+      final current = byId[item.id];
+      final legacy = byName[item.name.trim().toLowerCase()];
+      final lastTaken = current == null || (legacy?.isAfter(current) ?? false)
+          ? legacy
+          : current;
+      return item.toMedication().copyWith(lastTakenAt: lastTaken);
+    }).toList(growable: false);
   }
 
   @override
-  Widget buildContent(BuildContext context, List<BackendMedication> data) {
-    return Column(
-      children: [
-        for (final med in data) ...[
-          SoftCard(
-            bordered: true,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  backgroundColor: Color(0x1F36C7A6),
-                  child:
-                      Icon(Icons.medication_rounded, color: MalvaColors.mint),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        med.name.isEmpty ? 'Obat' : med.name,
-                        style: const TextStyle(fontWeight: FontWeight.w900),
-                      ),
-                      Text(
-                        [
-                          if (med.dosage.isNotEmpty) med.dosage,
-                          if (med.form.isNotEmpty) med.form,
-                          'stok ${med.currentStock}',
-                        ].join(' • '),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                if (med.needsRefill)
-                  const StatusPill(
-                      label: 'Perlu isi ulang', color: MalvaColors.amber),
-              ],
-            ),
+  Widget buildContent(BuildContext context, List<Medication> data) =>
+      Column(children: [
+        for (final item in data)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: MedicationCard(medication: item, readOnly: true),
           ),
-          const SizedBox(height: 8),
-        ],
-      ],
-    );
-  }
+      ]);
 }
 
 // ---------------- GOALS ----------------
@@ -721,47 +861,10 @@ class _GoalTabState
   }
 
   @override
-  Widget buildContent(BuildContext context, List<BackendGoal> data) {
-    return Column(
-      children: [
-        for (final goal in data) ...[
-          SoftCard(
-            bordered: true,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  backgroundColor: Color(0x1F8E44AD),
-                  child: Icon(Icons.flag_rounded, color: MalvaColors.seed),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        goal.title,
-                        style: const TextStyle(fontWeight: FontWeight.w900),
-                      ),
-                      Text(
-                        '${goal.doneThisWeek}/${goal.targetPerWeek} kali minggu ini',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                StatusPill(
-                  label: goal.isActive ? 'Aktif' : 'Nonaktif',
-                  color: goal.isActive ? MalvaColors.mint : Colors.grey,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ],
-    );
-  }
+  Widget buildContent(BuildContext context, List<BackendGoal> data) =>
+      Column(children: [
+        for (final goal in data) SessionGoalCard(goal, sharedView: true),
+      ]);
 }
 
 // ---------------- SCREENING ----------------
@@ -805,10 +908,10 @@ class _ScreeningTabState extends _PatientDataTabStateBase<
           BuildContext context, List<AssessmentHistoryEntry> data) =>
       Column(children: [
         for (final entry in data) ...[
-          ProfessionalAssessmentHistoryCard(
+          AssessmentHistoryCard(
               entry: entry,
               onTap: () => showAssessmentHistoryDetail(context, entry)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
         ],
       ]);
 }
@@ -852,56 +955,80 @@ class _TherapyTabState extends _PatientDataTabStateBase<
   @override
   Widget buildContent(
       BuildContext context, List<BackendTherapySubmission> data) {
-    return Column(
-      children: [
-        for (final submission in data) ...[
-          SoftCard(
-            onTap: () => showTherapyRecordDetail(context, submission),
-            bordered: true,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        submission.title.isEmpty
-                            ? 'Lembar Kerja terapi'
-                            : submission.title,
-                        style: const TextStyle(fontWeight: FontWeight.w900),
-                      ),
-                    ),
-                    if (submission.isShared)
-                      const StatusPill(
-                          label: 'Dibagikan', color: MalvaColors.mint),
-                  ],
-                ),
-                if (submission.summary.trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(submission.summary,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: Colors.black54)),
-                ],
-                if (submission.createdDateTime != null) ...[
-                  const SizedBox(height: 4),
-                  Text(_wibDate(submission.createdDateTime),
-                      style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ],
+    return Column(children: [
+      for (final submission in data)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _therapyCard(context, submission),
+        ),
+    ]);
+  }
+
+  Widget _therapyCard(
+      BuildContext context, BackendTherapySubmission submission) {
+    final (icon, color, tint) = switch (submission.moduleId) {
+      'tipp' => (
+          Icons.monitor_heart_outlined,
+          MalvaColors.seed,
+          const Color(0xfff4edf9)
+        ),
+      'abcde' => (
+          Icons.self_improvement_rounded,
+          MalvaColors.seed,
+          const Color(0xfff4edf9)
+        ),
+      'breathing' || 'paced_breathing' => (
+          Icons.air_rounded,
+          const Color(0xff138b83),
+          const Color(0xffe3f5f1)
+        ),
+      'pmr' => (
+          Icons.accessibility_new_rounded,
+          MalvaColors.seed,
+          const Color(0xfff4edf9)
+        ),
+      _ => (
+          Icons.psychology_outlined,
+          MalvaColors.seed,
+          const Color(0xfff4edf9)
+        ),
+    };
+    final date = submission.createdDateTime;
+    return SoftCard(
+      onTap: () => showTherapyRecordDetail(context, submission),
+      radius: 24,
+      color: Colors.white,
+      outline: const BorderSide(color: Color(0xffeae7ee)),
+      padding: const EdgeInsets.all(18),
+      child: Row(children: [
+        CircleAvatar(
+            radius: 22, backgroundColor: tint, child: Icon(icon, color: color)),
+        const SizedBox(width: 14),
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+              submission.title.isEmpty
+                  ? 'Lembar Kerja Terapi'
+                  : submission.title,
+              style:
+                  const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          if (date != null) ...[
+            const SizedBox(height: 7),
+            Row(children: [
+              const Icon(Icons.schedule, size: 14, color: Color(0xff85808d)),
+              const SizedBox(width: 6),
+              Flexible(
+                  child: Text(
+                      '${formatWibDate(date)} • ${formatWibBubbleTime(date)}',
+                      style: const TextStyle(
+                          color: Color(0xff797482), fontSize: 13))),
+            ]),
+          ],
+        ])),
+        const SizedBox(width: 6),
+        const Icon(Icons.chevron_right_rounded, color: Color(0xff9a969f)),
+      ]),
     );
   }
-}
-
-/// Tanggal ringkas WIB `dd/MM/yyyy HH:mm` untuk kartu data pasien.
-String _wibDate(DateTime? value) {
-  if (value == null) return '';
-  return formatWibDateTimeShort(value);
 }

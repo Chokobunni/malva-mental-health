@@ -220,6 +220,7 @@ class _CarePackageScreenState extends ConsumerState<CarePackageScreen> {
                         children: [
                           ProfessionalAvatar(
                               displayName: _package.professionalName,
+                              profileId: _package.professionalId,
                               radius: 22,
                               photoUrl: _package.photoIntroUrl.isEmpty
                                   ? _professional?.credential.photoIntroUrl

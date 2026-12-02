@@ -2139,21 +2139,21 @@ func (s *Store) CreateNotification(ctx context.Context, input Notification) (Not
 	}
 	defer func() { _ = tx.Rollback() }()
 	if key := input.Data["event_key"]; key != "" {
-		// Serialize checks before writing the notice and its optional push together.
-		senderID := input.Data["sender_id"]
-		isChat := input.Type == "chat_message" && senderID != ""
-		lockKey := key
-		if isChat {
-			lockKey = senderID
+		// Serialize per event, or per sender for the generic consultation alert.
+		sender := input.Data["sender_id"]
+		burst := input.Type == "patient_consultation_message" && sender != ""
+		lock := key
+		if burst {
+			lock = sender
 		}
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.UserID+":"+input.Type+":"+lockKey); err != nil {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.UserID+":"+input.Type+":"+lock); err != nil {
 			return Notification{}, err
 		}
 		var exists bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
    SELECT 1 FROM notifications WHERE user_id=$1 AND type=$2
     AND (data->>'event_key'=$3 OR ($4 AND data->>'sender_id'=$5 AND created_at>$6))
-  )`, input.UserID, input.Type, key, isChat, senderID, clock.Now().Add(-2*time.Minute)).Scan(&exists); err != nil {
+  )`, input.UserID, input.Type, key, burst, sender, clock.Now().Add(-2*time.Minute)).Scan(&exists); err != nil {
 			return Notification{}, err
 		}
 		if exists {
@@ -2301,7 +2301,7 @@ func (s *Store) ListNotifications(ctx context.Context, userID string, limit int)
 		SELECT id, user_id, type, title, body, data::text, status,
 		       created_at, sent_at, read_at
 		FROM notifications
-		WHERE user_id = $1 AND type <> 'therapy_shared'
+		WHERE user_id = $1 AND type NOT IN ('therapy_shared', 'chat_message', 'patient_consultation_message')
 		ORDER BY created_at DESC
 		LIMIT $2
 	`, userID, limit)
@@ -2372,6 +2372,7 @@ func (s *Store) MarkAllNotificationsRead(ctx context.Context, userID string) (in
 		UPDATE notifications
 		SET read_at = now()
 		WHERE user_id = $1 AND read_at IS NULL
+		  AND type NOT IN ('therapy_shared', 'chat_message', 'patient_consultation_message')
 	`, userID)
 	if err != nil {
 		return 0, err
@@ -2481,8 +2482,35 @@ func (s *Store) AcquireOutboxJobs(ctx context.Context, limit int) ([]OutboxJob, 
 // Recheck persisted policy at dispatch: queued jobs can outlive sessions and
 // older releases may have enqueued kinds that are now in-app only.
 func (s *Store) OutboxPushAllowed(ctx context.Context, jobID string) (bool, error) {
-	var allowed bool
+	var kind, role, patientID, professionalID, recipientID, senderID string
 	err := s.db.QueryRowContext(ctx, `
+		SELECT n.type, u.role::text, COALESCE(n.data->>'patient_id',''),
+		       COALESCE(n.data->>'professional_id',''), n.user_id::text, COALESCE(n.data->>'sender_id','')
+		FROM notification_outbox o
+		JOIN notifications n ON n.id=o.notification_id
+		JOIN users u ON u.id=n.user_id
+		WHERE o.id=$1 AND o.delivered_at IS NULL AND n.status='pending'
+		  AND n.type <> 'chat_message' AND n.data->>'kind'=n.type
+		  AND n.data->>'device_event'='1' AND n.created_at > now() - interval '2 minutes'
+	`, jobID).Scan(&kind, &role, &patientID, &professionalID, &recipientID, &senderID)
+	if err == nil {
+		if !DevicePushAllowed(role, kind) {
+			return false, nil
+		}
+		if kind == "patient_consultation_message" {
+			if patientID == "" || patientID != senderID || professionalID != recipientID {
+				return false, nil
+			}
+			access, accessErr := s.ChatAccessFor(ctx, patientID, professionalID, "patient")
+			return accessErr == nil && (access.InSession || access.NextSession != nil || access.ActivePackage), accessErr
+		}
+		return true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	var allowed bool
+	err = s.db.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM notification_outbox o
 			JOIN notifications n ON n.id = o.notification_id
@@ -2490,6 +2518,7 @@ func (s *Store) OutboxPushAllowed(ctx context.Context, jobID string) (bool, erro
 			JOIN care_sessions cs ON cs.id::text = n.data->>'session_id'
 			WHERE o.id = $1 AND o.delivered_at IS NULL AND n.status = 'pending'
 			  AND n.type = 'chat_message' AND n.data->>'kind' = 'chat_message'
+			  AND n.created_at > now() - interval '2 minutes'
 			  AND cs.status = 'scheduled'
 			  AND now() >= cs.scheduled_at - interval '10 minutes'
 			  AND now() < cs.scheduled_at + make_interval(mins => cs.duration_minutes)

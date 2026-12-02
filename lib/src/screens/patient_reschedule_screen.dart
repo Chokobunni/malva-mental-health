@@ -675,6 +675,7 @@ class _SlotScreenState extends State<_SlotScreen> {
           ProfessionalAvatar(
             displayName: name.isEmpty ? 'Profesional' : name,
             photoUrl: session.photoIntroUrl,
+            profileId: session.professionalId,
             radius: 20,
           ),
           const SizedBox(width: 10),

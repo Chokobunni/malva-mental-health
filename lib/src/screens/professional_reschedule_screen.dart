@@ -26,8 +26,10 @@ String rescheduleTimeLeft(DateTime expiry) {
 
 bool canOfferProfessionalReschedule(BackendCareSession session) =>
     session.isScheduled &&
-    session.scheduledDateTime?.isAfter(ServerClock.now()) == true &&
-    session.patientRescheduleRemaining > 0 &&
+    session.scheduledDateTime
+            ?.subtract(const Duration(hours: 1))
+            .isBefore(ServerClock.now()) ==
+        false &&
     !session.hasPendingRescheduleOffer;
 
 Future<bool> showProfessionalRescheduleForm(
@@ -42,6 +44,39 @@ Future<bool> showProfessionalRescheduleForm(
             session: session, apiClient: apiClient, accessToken: accessToken),
       )) ??
       false;
+}
+
+class _OfferRule extends StatelessWidget {
+  const _OfferRule(this.label, this.copy);
+  final String label, copy;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 3, right: 7),
+            child: Text('•',
+                style: TextStyle(color: MalvaColors.plum, height: 1.5)),
+          ),
+          Expanded(
+            child: Text.rich(TextSpan(
+              style: const TextStyle(color: MalvaColors.plum, height: 1.5),
+              children: [
+                TextSpan(
+                    text: label,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                for (final (index, text) in copy.split('|').indexed)
+                  TextSpan(
+                      text: text,
+                      style: index.isOdd
+                          ? const TextStyle(fontWeight: FontWeight.w800)
+                          : null),
+              ],
+            )),
+          ),
+        ],
+      );
 }
 
 class _ProfessionalRescheduleForm extends ConsumerStatefulWidget {
@@ -72,7 +107,7 @@ class _ProfessionalRescheduleFormState
   DateTime get _anchor => _session.originalScheduledAt ?? _scheduled;
   Duration get _duration => Duration(minutes: _session.durationMinutes);
   DateTime get _first {
-    final now = ServerClock.now();
+    final now = ServerClock.now().add(const Duration(hours: 2));
     final start = _session.packageStartsAt;
     return start != null && start.isAfter(now) ? start : now;
   }
@@ -145,13 +180,12 @@ class _ProfessionalRescheduleFormState
     if (_busy || date == null || time == null) return;
     final start =
         wibFromParts(date.year, date.month, date.day, time.hour, time.minute);
-    if (!_scheduled.isAfter(ServerClock.now()) ||
-        !start.isAfter(ServerClock.now()) ||
+    if (!canOfferProfessionalReschedule(_session) ||
         start.isBefore(_first) ||
         start.isAfter(_last) ||
         start.isAtSameMomentAs(_scheduled)) {
       setState(() => _error =
-          'Pilih waktu pengganti yang berbeda, masih akan datang, dan berada dalam batas penjadwalan ulang.');
+          'Pilih waktu berbeda, minimal 2 jam dari pengajuan dan dalam rentang tanggal pengganti.');
       return;
     }
     final token =
@@ -212,18 +246,20 @@ class _ProfessionalRescheduleFormState
                             excludeFromSemantics: true),
                         SizedBox(width: 8),
                         Expanded(
-                            child: Text('Aturan Penawaran Waktu Khusus',
+                            child: Text('Aturan Penawaran Waktu Khusus:',
                                 style: TextStyle(
                                     fontWeight: FontWeight.w800,
                                     color: MalvaColors.plum))),
                       ]),
                       SizedBox(height: 8),
-                      Text(
-                          '• Anda dapat memilih jam di luar jadwal reguler, termasuk di hari yang sama.'),
-                      Text(
-                          '• Pola jadwal reguler mingguan Anda tetap berlaku.'),
-                      Text(
-                          '• Tawaran aktif maksimal 24 jam dan ditutup lebih awal saat jadwal lama atau usulan dimulai.'),
+                      _OfferRule('Batas Waktu Pengajuan: ',
+                          'Dapat diajukan kapan saja maksimal |1 jam sebelum jadwal sesi semula dimulai| (sebelum ruang check-in dibuka).'),
+                      SizedBox(height: 8),
+                      _OfferRule('Syarat Waktu Pengganti (Lead Time): ',
+                          'Waktu khusus yang diusulkan minimal |+2 jam dari waktu pengajuan|, serta berada dalam batas masa aktif |paket (6 minggu)| atau maksimal |14 hari| dari jadwal awal untuk |sekali sesi|.'),
+                      SizedBox(height: 8),
+                      _OfferRule('Masa Berlaku Tawaran: ',
+                          'Maksimal |24 jam|, atau berakhir otomatis saat |jadwal semula| maupun |jadwal usulan| dimulai (mana yang lebih dulu).'),
                     ],
                   ),
                 ),
@@ -275,7 +311,7 @@ class _ProfessionalRescheduleFormState
                           'Durasi sesi tetap ${_session.durationMinutes} menit.',
                           style: Theme.of(context).textTheme.bodySmall),
                       const SizedBox(height: 16),
-                      const Text('Alasan / Catatan untuk Pasien',
+                      const Text('Alasan / Catatan untuk Pasien (opsional)',
                           style: TextStyle(fontWeight: FontWeight.w800)),
                       const SizedBox(height: 6),
                       TextField(
@@ -283,7 +319,7 @@ class _ProfessionalRescheduleFormState
                         enabled: !_busy,
                         minLines: 3,
                         maxLines: 5,
-                        maxLength: 500,
+                        maxLength: 1000,
                         decoration: const InputDecoration(
                           filled: false,
                           border: OutlineInputBorder(
@@ -301,19 +337,11 @@ class _ProfessionalRescheduleFormState
                         style: const TextStyle(color: MalvaColors.danger)),
                   ),
                 const SizedBox(height: 16),
-                ListenableBuilder(
-                  listenable: _note,
-                  builder: (context, _) => FilledButton(
-                    onPressed: _busy ||
-                            date == null ||
-                            time == null ||
-                            _note.text.trim().isEmpty
-                        ? null
-                        : _send,
-                    style: _actionStyle,
-                    child:
-                        Text(_busy ? 'Mengirim…' : 'Kirim Tawaran ke Pasien'),
-                  ),
+                FilledButton(
+                  onPressed:
+                      _busy || date == null || time == null ? null : _send,
+                  style: _actionStyle,
+                  child: Text(_busy ? 'Mengirim…' : 'Kirim Tawaran ke Pasien'),
                 ),
               ],
             ),

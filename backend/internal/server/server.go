@@ -1967,8 +1967,7 @@ func (s *Server) notifyChatMessage(ctx context.Context, message store.ChatMessag
 	}
 	patientNotice := message.SenderID == message.PatientID && recipientID == message.ProfessionalID &&
 		(access.InSession || access.NextSession != nil || access.ActivePackage)
-	deliverPush := access.InSession && (s.hub == nil || !s.hub.IsOnline(recipientID))
-	if !deliverPush && !patientNotice {
+	if !access.InSession && !patientNotice {
 		return
 	}
 
@@ -1976,17 +1975,18 @@ func (s *Server) notifyChatMessage(ctx context.Context, message store.ChatMessag
 	if name == "" {
 		name = "akun terhubung"
 	}
-	title := name
+	kind, title := "chat_message", name
 	if patientNotice {
-		title, body = careNotificationCopy("patient_consultation_message", "professional", name, time.Time{}, time.Time{}, 0)
+		kind = "patient_consultation_message"
+		title, body = careNotificationCopy(kind, "professional", name, time.Time{}, time.Time{}, 0)
 	} else if r := []rune(body); len(r) > 120 {
 		body = string(r[:120])
 	}
 	s.persistNotification(ctx, store.Notification{
-		UserID: recipientID, Type: "chat_message", SuppressPush: !deliverPush,
+		UserID: recipientID, Type: kind,
 		Title: title, Body: body,
 		Data: map[string]string{
-			"kind":            "chat_message",
+			"kind":            kind,
 			"event_key":       message.ID,
 			"sender_id":       message.SenderID,
 			"sender_name":     name,
@@ -2201,6 +2201,14 @@ func (s *Server) notifyUser(ctx context.Context, userID, kind, title, body strin
 	// Penjaga entity-level: notifikasi sesi (jadwal/pengingat/link siap) hanya
 	// dibuat sekali per sesi per pengguna. Retry atau jalur ganda tidak boleh
 	// membuat baris/push kedua untuk peristiwa yang sama.
+	if data["event_key"] == "" {
+		switch kind {
+		case "medication_added":
+			data["event_key"] = data["medication_id"]
+		case "prescription_created":
+			data["event_key"] = data["prescription_id"]
+		}
+	}
 	if sessionNotificationDeduped(kind) {
 		if sessionID := strings.TrimSpace(data["session_id"]); sessionID != "" {
 			data["event_key"] = sessionID
@@ -2276,6 +2284,9 @@ func (s *Server) notifyUser(ctx context.Context, userID, kind, title, body strin
 
 func (s *Server) persistNotification(ctx context.Context, input store.Notification) {
 	now := clock.Now()
+	if !input.SuppressPush {
+		input.Data["device_event"] = "1"
+	}
 	input.Title = cleanNotificationText(input.Title, now)
 	input.Body = cleanNotificationText(input.Body, now)
 	if input.Body == "" && input.Type == "chat_message" {
@@ -2289,7 +2300,7 @@ func (s *Server) persistNotification(ctx context.Context, input store.Notificati
 	if notification.ID == "" {
 		return
 	}
-	if s.hub != nil {
+	if s.hub != nil && input.Type != "chat_message" && input.Type != "patient_consultation_message" {
 		s.hub.Publish(input.UserID, realtime.Event{
 			Type: "notification.created",
 			Data: notification,

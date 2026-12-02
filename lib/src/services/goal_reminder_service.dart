@@ -75,7 +75,13 @@ class GoalReminderService {
   /// Earliest future alarms, bounded to one year of upcoming occurrences.
   /// Offsets may cross midnight; completion applies to the occurrence's day.
   static List<DateTime> upcomingReminders(BackendGoal goal,
-      {DateTime? now, int limit = maxScheduledReminders}) {
+          {DateTime? now, int limit = maxScheduledReminders}) =>
+      _goalAlarms(goal, toWib(now ?? wibNow()), limit)
+          .map((alarm) => alarm.at)
+          .toList(growable: false);
+
+  static List<({DateTime at, int offset, BackendGoal goal})> _goalAlarms(
+      BackendGoal goal, DateTime base, int limit) {
     final details = goal.details;
     if (!goal.isActive || details == null || limit < 1) return [];
     final time = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(details.time);
@@ -83,10 +89,8 @@ class GoalReminderService {
     final hour = int.parse(time[1]!);
     final minute = int.parse(time[2]!);
     if (hour > 23 || minute > 59) return [];
-    final base = toWib(now ?? wibNow());
-    final offsets =
-        details.reminders.where((n) => n >= 0 && n <= 10080).toSet();
-    final alarms = <int, DateTime>{};
+    final offsets = {0, ...details.reminders.where((n) => n > 0 && n <= 10080)};
+    final alarms = <int, ({DateTime at, int offset, BackendGoal goal})>{};
     for (var day = 0; day <= 370; day++) {
       final date = wibFromParts(base.year, base.month, base.day + day);
       if (!details.isDueOn(date) || (day == 0 && goal.doneToday == true)) {
@@ -96,11 +100,17 @@ class GoalReminderService {
           wibFromParts(date.year, date.month, date.day, hour, minute);
       for (final offset in offsets) {
         final alarm = occurrence.subtract(Duration(minutes: offset));
-        if (alarm.isAfter(base)) alarms[alarm.millisecondsSinceEpoch] = alarm;
+        if (!alarm.isAfter(base)) continue;
+        final key = alarm.millisecondsSinceEpoch;
+        final existing = alarms[key];
+        if (existing == null || offset < existing.offset) {
+          alarms[key] = (at: alarm, offset: offset, goal: goal);
+        }
       }
     }
-    final sorted = alarms.values.toList()..sort();
-    return sorted.take(limit).toList(growable: false);
+    final ordered = alarms.values.toList()
+      ..sort((left, right) => left.at.compareTo(right.at));
+    return ordered.take(limit).toList(growable: false);
   }
 
   /// Replace the local snapshot. Generation checks surround asynchronous OS
@@ -121,9 +131,10 @@ class GoalReminderService {
       await _cancelConfigured();
       if (!current()) return;
       final alarms = goals
-          .expand((goal) => upcomingReminders(goal, now: base))
+          .expand(
+              (goal) => _goalAlarms(goal, toWib(base), maxScheduledReminders))
           .toList()
-        ..sort();
+        ..sort((left, right) => left.at.compareTo(right.at));
       final bounded = alarms.take(maxScheduledReminders).toList();
       // Persist before OS writes: process death must not orphan an alarm.
       await _store.write(
@@ -132,11 +143,25 @@ class GoalReminderService {
               List.generate(bounded.length, (i) => firstConfiguredId + i)));
       for (var i = 0; i < bounded.length; i++) {
         if (!current()) break;
+        final alarm = bounded[i];
+        if (!alarm.at.isAfter(wibNow()) && now == null) continue;
+        final start = alarm.goal.details!.time;
+        final name = alarm.goal.title;
+        final hours = alarm.offset ~/ 60;
+        final minutes = alarm.offset % 60;
+        final lead = [
+          if (hours > 0) '$hours jam',
+          if (minutes > 0) '$minutes menit',
+        ].join(' ');
         await _scheduler.scheduleOnce(
             id: firstConfiguredId + i,
-            title: title,
-            body: body,
-            scheduledAt: bounded[i],
+            title: alarm.offset == 0
+                ? 'Waktunya mengerjakan target'
+                : 'Pengingat target $lead lagi',
+            body: alarm.offset == 0
+                ? 'Saatnya mengerjakan target $name pada pukul $start.'
+                : 'Target $name akan dimulai dalam $lead pada pukul $start.',
+            scheduledAt: alarm.at,
             payload: payload);
       }
       if (!current()) {

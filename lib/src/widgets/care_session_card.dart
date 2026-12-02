@@ -231,14 +231,6 @@ class _SessionPresentationState extends State<_SessionPresentation> {
     final date = at == null
         ? 'Jadwal belum tersedia'
         : '${wibWeekdayDate(at)} • ${formatWibBubbleTime(at)}${live ? ' – ${formatWibBubbleTime(at.add(Duration(minutes: s.durationMinutes)))}' : ''} WIB';
-    final initials = name
-        .replaceFirst(RegExp(r'^(dr\.?|prof\.?)\s+', caseSensitive: false), '')
-        .split(RegExp(r'\s+'))
-        .where((v) => v.isNotEmpty)
-        .take(2)
-        .map((v) => v.characters.first)
-        .join()
-        .toUpperCase();
     Widget strip(String text, IconData icon, {Color? tint}) => Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
@@ -312,21 +304,12 @@ class _SessionPresentationState extends State<_SessionPresentation> {
                   displayName: name,
                   radius: 24,
                   borderRadius: 24)
-            else if (s.photoIntroUrl.isNotEmpty)
-              ProfessionalAvatar(
-                  displayName: name, photoUrl: s.photoIntroUrl, radius: 24)
             else
-              Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: const Color(0xfff4eaf9),
-                      borderRadius: BorderRadius.circular(16)),
-                  child: Text(initials,
-                      style: const TextStyle(
-                          color: MalvaColors.seed,
-                          fontWeight: FontWeight.w800))),
+              ProfessionalAvatar(
+                  displayName: name,
+                  photoUrl: s.photoIntroUrl,
+                  profileId: s.professionalId,
+                  radius: 24),
             const SizedBox(width: 12),
             Expanded(
                 child: Column(
@@ -914,25 +897,55 @@ class _CareSessionDetailScreenState
             onPressed: () => _professionalAction(offer,
                 () => showProfessionalRescheduleConfirmation(context, offer)),
           ),
-          Wrap(spacing: 8, runSpacing: 6, children: [
-            if (canOfferProfessionalReschedule(_session))
-              OutlinedButton.icon(
-                onPressed: _offerReplacement,
-                icon: const Icon(Icons.event_repeat, size: 16),
-                label: const Text('Tawarkan Ulang'),
-              ),
-            OutlinedButton.icon(
-              onPressed: () => _professionalAction(offer, () async => 'cancel'),
-              icon: const Icon(Icons.cancel_outlined, size: 16),
-              label: const Text('Berhalangan'),
-              style:
-                  OutlinedButton.styleFrom(foregroundColor: MalvaColors.danger),
-            ),
-          ]),
+          LayoutBuilder(builder: (context, constraints) {
+            final canReoffer = canOfferProfessionalReschedule(_session);
+            final width = constraints.maxWidth;
+            final buttonWidth = width >= 264 &&
+                    MediaQuery.textScalerOf(context).scale(12) <= 15 &&
+                    canReoffer
+                ? (width - 8) / 2
+                : width;
+            return Wrap(spacing: 8, runSpacing: 8, children: [
+              if (canReoffer)
+                _offerFollowUpButton(buttonWidth, 'Tawarkan Ulang',
+                    Icons.event_available_outlined, _purple, _offerReplacement),
+              _offerFollowUpButton(
+                  buttonWidth,
+                  'Berhalangan',
+                  Icons.cancel_outlined,
+                  MalvaColors.danger,
+                  () => _professionalAction(offer, () async => 'cancel')),
+            ]);
+          }),
         ],
       ],
     );
   }
+
+  Widget _offerFollowUpButton(double width, String label, IconData icon,
+          Color ink, VoidCallback onPressed) =>
+      SizedBox(
+        width: width,
+        child: OutlinedButton.icon(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: ink,
+            side: BorderSide(color: ink.withValues(alpha: .18)),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            minimumSize: const Size(0, 46),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          ),
+          icon: CircleAvatar(
+              radius: 13,
+              backgroundColor: ink.withValues(alpha: .09),
+              child: Icon(icon, size: 14, color: ink)),
+          label: Text(label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+      );
 
   Widget _reschedulePackageInfo(BackendCarePackage package) {
     final expires = package.expiresDateTime;
@@ -1254,18 +1267,12 @@ class _CareSessionDetailScreenState
                   radius: 24,
                   borderRadius: 15)
             else
-              Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: white ? _purple : Colors.white,
-                      borderRadius: BorderRadius.circular(15)),
-                  child: Text(initials,
-                      style: TextStyle(
-                          color: white ? Colors.white : _purple,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 18))),
+              ProfessionalAvatar(
+                  displayName: name,
+                  photoUrl: _session.photoIntroUrl,
+                  profileId: _session.professionalId,
+                  borderRadius: BorderRadius.circular(15),
+                  radius: 24),
             const SizedBox(width: 12),
             Expanded(
                 child: Column(

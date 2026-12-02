@@ -262,9 +262,12 @@ func (s *Server) publishCareRescheduleChange(ctx context.Context, change store.C
 			if session.RescheduleOffer != nil {
 				payload["scheduled_at"] = session.RescheduleOffer.ProposedScheduledAt.In(wibLoc).Format(time.RFC3339)
 			}
+			payload["event_key"] = message.ID
 			s.notifyUser(ctx, session.PatientID, "session_reschedule_offer", "", "", payload)
 		} else {
-			s.notifyCareSession(ctx, session.ProfessionalID, "session_reschedule_offer_updated", session)
+			statusPayload := sessionNotificationData(session)
+			statusPayload["event_key"] = message.ID
+			s.notifyUser(ctx, session.ProfessionalID, "session_reschedule_offer_updated", "", "", statusPayload)
 		}
 	}
 	if change.Cancelled {

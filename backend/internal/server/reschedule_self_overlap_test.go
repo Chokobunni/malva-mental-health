@@ -180,7 +180,7 @@ func testProfessionalOfferResponse(t *testing.T, status string) {
 func TestExpiredRescheduleWithKnownUnavailabilityProtectsPatientCredit(t *testing.T) {
 	f := newClinicalFixture(t)
 	ctx := context.Background()
-	start := clock.Now().Add(3 * time.Hour).Truncate(time.Minute)
+	start := clock.Now().Add(4 * time.Hour).Truncate(time.Minute)
 	var packageID string
 	if err := f.db.QueryRow(`INSERT INTO care_packages(patient_id,professional_id,price,status,expires_at)
 		VALUES($1,$2,600000,'active',$3) RETURNING id`, f.patient.ID, f.prof.ID,
@@ -236,7 +236,7 @@ func TestReschedulePackageReplacementMustEndWithinActiveWindow(t *testing.T) {
 	if _, err := f.st.CreateCareRescheduleOffer(ctx, f.sessionID, expires.Add(-59*time.Minute), "Usulan jadwal.", false); err == nil {
 		t.Fatal("replacement duration exceeded package expiration")
 	}
-	if _, err := f.st.CreateCareRescheduleOffer(ctx, f.sessionID, expires.Add(-time.Hour), "Usulan jadwal.", false); err != nil {
+	if _, err := f.st.CreateCareRescheduleOffer(ctx, f.sessionID, expires.Add(-time.Hour), "", false); err != nil {
 		t.Fatalf("replacement may end exactly at expiration: %v", err)
 	}
 }

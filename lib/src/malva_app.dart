@@ -10,6 +10,9 @@ import 'platform/platform_providers.dart';
 import 'providers/providers.dart';
 import 'screens/initial_symptoms_screen.dart';
 import 'screens/chat_screen.dart';
+import 'screens/booking/doctor_profile_screen.dart';
+import 'screens/notifications_screen.dart';
+import 'screens/pro_patient_detail_screen.dart';
 import 'screens/booking/payment_screen.dart';
 import 'screens/initial_screening_consent_screen.dart';
 import 'screens/login_screen.dart';
@@ -416,7 +419,9 @@ class _MalvaAppState extends ConsumerState<MalvaApp>
           before?.identifier != after?.identifier ||
           before?.role != after?.role;
       if (accountChanged) {
-        unawaited(BackgroundChatDelivery.clearPostedNotifications());
+        if (before != null) {
+          unawaited(BackgroundChatDelivery.clearPostedNotifications());
+        }
         _reminderGeneration++;
         _cancelPatientReminders();
       }
@@ -556,6 +561,34 @@ class _MalvaAppState extends ConsumerState<MalvaApp>
               ? LoginScreen(onAuthenticated: _handleAuthenticated)
               : const GuidedGroundingScreen(),
           settings: settings,
+        ),
+      '/notifications' => MaterialPageRoute(
+          settings: settings,
+          builder: (_) => NotificationsScreen(
+              session: authState.session,
+              apiClient: ref.read(apiClientProvider)),
+        ),
+      '/profile/clinical' => MaterialPageRoute(
+          settings: settings,
+          builder: (_) {
+            final (id, name) = settings.arguments! as (String, String);
+            return ProPatientDetailScreen(
+                patientId: id,
+                patientName: name,
+                session: authState.session,
+                apiClient: ref.read(apiClientProvider));
+          },
+        ),
+      '/profile/professional' => MaterialPageRoute(
+          settings: settings,
+          builder: (_) {
+            final (id, name) = settings.arguments! as (String, String);
+            return DoctorProfileScreen(
+                doctorUserId: id,
+                doctorName: name,
+                session: authState.session,
+                apiClient: ref.read(apiClientProvider));
+          },
         ),
       '/chat' => MaterialPageRoute(
           builder: (_) {

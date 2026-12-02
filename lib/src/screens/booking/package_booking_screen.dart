@@ -100,6 +100,7 @@ class _PackageBookingScreenState extends ConsumerState<PackageBookingScreen> {
                       child: Row(children: [
                         ProfessionalAvatar(
                             displayName: widget.doctorName,
+                            profileId: widget.doctorUserId,
                             radius: 27,
                             borderRadius: BorderRadius.circular(16),
                             photoUrl: widget.doctorPhotoUrl),

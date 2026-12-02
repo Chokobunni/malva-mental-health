@@ -623,9 +623,7 @@ class ProfessionalSessionActions extends ConsumerWidget {
                   Tooltip(
                     message: canOffer
                         ? ''
-                        : session.patientRescheduleRemaining == 0
-                            ? 'Kuota reschedule pasien sudah habis.'
-                            : 'Tawaran waktu khusus tidak tersedia.',
+                        : 'Tawaran dapat dikirim paling lambat 1 jam sebelum jadwal semula.',
                     child: action(
                         Icons.event_repeat,
                         'Reschedule (Tawarkan Waktu Khusus)',

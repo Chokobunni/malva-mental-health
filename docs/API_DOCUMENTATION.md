@@ -9,7 +9,9 @@ dihitung dari tanggal kalender WIB. Tanggal lahir tetap tersimpan pada akun.
 
 **GET /v1/patient-avatar?patient_id=UUID** mengembalikan pilihan avatar pasien
 bagi pemilik atau profesional yang memiliki pasangan konsultasi, termasuk
-riwayat. **PUT /v1/patient-avatar** menerima pilihan **avatar** untuk pasien
+riwayat. Parameter opsional `include_identity=true` memberi profesional dengan tautan aktif
+nama tampilan, umur kalender WIB dan jenis kelamin jika tersedia. Tanggal lahir
+dan informasi kontak tetap privat. **PUT /v1/patient-avatar** menerima pilihan **avatar** untuk pasien
 pemilik akun. **If-None-Match: *** hanya mengisi pilihan server yang belum ada
 saat sinkronisasi pilihan lama dari perangkat. Respons privat tidak disimpan
 di cache. Indikator online berasal dari koneksi realtime, terpisah dari status

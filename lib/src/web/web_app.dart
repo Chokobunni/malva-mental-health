@@ -1,3 +1,5 @@
+import '../screens/booking/doctor_profile_screen.dart';
+import '../screens/pro_patient_detail_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -172,6 +174,23 @@ class _MalvaWebAppState extends ConsumerState<MalvaWebApp> {
       title: 'Malva',
       debugShowCheckedModeBanner: false,
       theme: buildMalvaWebTheme(),
+      onGenerateRoute: (settings) {
+        final session = ref.read(authStateProvider).session;
+        final args = settings.arguments;
+        if (session == null || args is! (String, String)) return null;
+        final (id, name) = args;
+        final page = switch ((settings.name, session.role)) {
+          ('/profile/clinical', UserRole.professional) =>
+            ProPatientDetailScreen(
+                patientId: id, patientName: name, session: session),
+          ('/profile/professional', UserRole.patient) => DoctorProfileScreen(
+              doctorUserId: id, doctorName: name, session: session),
+          _ => null,
+        };
+        return page == null
+            ? null
+            : MaterialPageRoute<void>(settings: settings, builder: (_) => page);
+      },
       home: ValueListenableBuilder<String>(
         valueListenable: _routes,
         builder: (BuildContext context, String requestedPath, Widget? _) {

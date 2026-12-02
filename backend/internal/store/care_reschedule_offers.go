@@ -32,10 +32,20 @@ type CareRescheduleChange struct {
 	Cancelled       bool
 }
 
+func professionalOfferTiming(now time.Time, cs CareSession, proposed time.Time) error {
+	if cs.Status != "scheduled" || now.After(cs.ScheduledAt.Add(-time.Hour)) {
+		return rescheduleRule("Tawaran dapat dikirim paling lambat 1 jam sebelum jadwal semula.")
+	}
+	if proposed.Before(now.Add(2 * time.Hour)) {
+		return rescheduleRule("Waktu pengganti minimal 2 jam dari waktu pengajuan.")
+	}
+	return nil
+}
+
 func (s *Store) CreateCareRescheduleOffer(ctx context.Context, sessionID string, at time.Time, note string, unavailable bool) (CareRescheduleChange, error) {
 	note = strings.TrimSpace(note)
-	if note == "" || utf8.RuneCountInString(note) > 1000 {
-		return CareRescheduleChange{}, rescheduleRule("Isi alasan tawaran dengan maksimal 1.000 karakter.")
+	if utf8.RuneCountInString(note) > 1000 {
+		return CareRescheduleChange{}, rescheduleRule("Catatan tawaran maksimal 1.000 karakter.")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -47,11 +57,8 @@ func (s *Store) CreateCareRescheduleOffer(ctx context.Context, sessionID string,
 		return CareRescheduleChange{}, err
 	}
 	now := clock.Now()
-	if cs.Status != "scheduled" || !now.Before(cs.ScheduledAt) {
-		return CareRescheduleChange{}, rescheduleRule("Tawaran hanya dapat dikirim sebelum jadwal lama dimulai.")
-	}
-	if cs.PatientRescheduleRemaining == 0 {
-		return CareRescheduleChange{}, rescheduleRule("Kuota reschedule sesi habis. Gunakan pembatalan profesional jika berhalangan.")
+	if err := professionalOfferTiming(now, cs, at); err != nil {
+		return CareRescheduleChange{}, err
 	}
 	if cs.RescheduleOffer != nil && cs.RescheduleOffer.Status == "pending" {
 		return CareRescheduleChange{}, rescheduleRule("Selesaikan tawaran sebelumnya terlebih dahulu.")
@@ -67,6 +74,9 @@ func (s *Store) CreateCareRescheduleOffer(ctx context.Context, sessionID string,
 		return CareRescheduleChange{}, ErrCareSlotTaken
 	}
 	now = clock.Now()
+	if err := professionalOfferTiming(now, cs, at); err != nil {
+		return CareRescheduleChange{}, err
+	}
 	end, reason := offerDeadline(now, cs.ScheduledAt, at)
 	if !now.Before(end) {
 		return CareRescheduleChange{}, rescheduleRule("Jadwal lama atau waktu usulan sudah dimulai.")

@@ -30,7 +30,6 @@ class BackgroundChatDelivery {
   }
 
   Future<void> deliver(Map<String, dynamic> data) async {
-    if (PushNotificationService.eventKindOf(data) != 'chat_message') return;
     try {
       initializeWib();
       final saved = await secureStore.read('malva_active_session');
@@ -49,9 +48,9 @@ class BackgroundChatDelivery {
         backendUserId: map['backendUserId']?.toString(),
         accessToken: map['accessToken']?.toString(),
       );
-      if (!PushNotificationService.isRemoteChatForSession(data, session))
-        return;
-      if (!await isActiveSession(apiClient, data, session)) return;
+      if (!PushNotificationService.isRemoteForSession(data, session)) return;
+      if (PushNotificationService.eventKindOf(data) == 'chat_message' &&
+          !await isActiveSession(apiClient, data, session)) return;
       final plugin = FlutterLocalNotificationsPlugin();
       await plugin.initialize(
         settings: const InitializationSettings(
@@ -64,34 +63,9 @@ class BackgroundChatDelivery {
         onDidReceiveNotificationResponse: (response) =>
             LocalNotificationRouter.handlePayload(response.payload),
       );
-      await plugin
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.createNotificationChannel(const AndroidNotificationChannel(
-            MalvaNotificationChannels.updates,
-            'Pesan Chat Malva',
-            importance: Importance.defaultImportance,
-          ));
       // Logout/account switches may happen while the server or plugin awaits.
       if (await secureStore.read('malva_active_session') != saved) return;
-      final text = (data['text'] ?? '').toString().trim();
-      final sender = (data['sender_name'] ?? '').toString().trim();
-      await plugin.show(
-        id: PushNotificationService.notificationIdFor(data),
-        title: sender.isEmpty ? 'Pesan baru' : sender,
-        body: text.isEmpty
-            ? 'Anda menerima pesan baru.'
-            : text.length > 120
-                ? '${text.substring(0, 120)}…'
-                : text,
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-              MalvaNotificationChannels.updates, 'Pesan Chat Malva',
-              importance: Importance.defaultImportance),
-          iOS: DarwinNotificationDetails(),
-        ),
-        payload: jsonEncode(data),
-      );
+      await PushNotificationService.displayRemote(plugin, data);
     } on Object {
       // Offline, expired credentials or malformed legacy payload: stay silent.
     }
@@ -107,7 +81,7 @@ class BackgroundChatDelivery {
       return item.id == data['session_id'] &&
           item.patientId == data['patient_id'] &&
           item.professionalId == data['professional_id'] &&
-          (item.status == 'scheduled' || item.status == 'completed') &&
+          item.status == 'scheduled' &&
           start != null &&
           !now.isBefore(start.subtract(const Duration(minutes: 10))) &&
           now.isBefore(start.add(Duration(minutes: item.durationMinutes)));

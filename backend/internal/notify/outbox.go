@@ -83,6 +83,7 @@ func (w *OutboxWorker) sendJob(ctx context.Context, job store.OutboxJob) error {
 
 	collapseKey := collapseKeyFor(job.Data)
 	job.Data["notification_id"] = job.NotificationID
+	job.Data["recipient_id"] = job.UserID
 	var sendErr error
 	delivered := false
 	for _, token := range tokens {
@@ -139,7 +140,7 @@ func (w *OutboxWorker) sendJob(ctx context.Context, job store.OutboxJob) error {
 func collapseKeyFor(data map[string]string) string {
 	kind := strings.TrimSpace(data["kind"])
 	sessionID := strings.TrimSpace(data["session_id"])
-	if kind == "" {
+	if kind != "chat_message" {
 		return ""
 	}
 	if sessionID == "" {

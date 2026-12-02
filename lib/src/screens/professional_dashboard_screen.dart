@@ -329,7 +329,15 @@ class _ProfessionalDashboardScreenState
       online: _lastSyncTime != null && _onlineError == null,
       syncing: _syncStatus == SyncStatus.syncing,
       onRefresh: _manualRefresh,
-      onProfile: () => _selectTab(4),
+      onProfile: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ProfessionalProfileEditorScreen(
+              session: widget.session ?? ref.read(currentSessionProvider),
+              apiClient: widget.apiClient,
+              onSaved: _loadOnlineProfessionalData,
+            ),
+          )),
       onNotifications: () => Navigator.push(
           context,
           MaterialPageRoute(

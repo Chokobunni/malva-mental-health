@@ -13,6 +13,7 @@ import '../services/medication_reminder_service.dart';
 import '../theme.dart';
 import '../widgets/care_reference_widgets.dart';
 import 'notifications_screen.dart';
+import 'settings_screens.dart';
 import '../widgets/crisis_hotline.dart';
 import '../widgets/daily_checkin_flow.dart';
 import '../widgets/care_session_card.dart';
@@ -246,7 +247,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             if (_isInitialLoading) const LinearProgressIndicator(),
             DailyCheckInFlow(
               onSaved: () => setState(() {}),
-              onProfile: widget.onOpenMore,
+              onProfile: () => _push(const ProfileScreen()),
               trailing: CareHeaderNotification(
                   onPressed: () => _push(NotificationsScreen(
                       session: auth, apiClient: widget.apiClient))),

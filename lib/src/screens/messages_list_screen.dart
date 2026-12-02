@@ -346,6 +346,9 @@ class _MessagesListScreenState extends ConsumerState<MessagesListScreen>
                                       ? 'Profesional'
                                       : link.professionalDisplayName),
                               photoUrl: isPro ? '' : link.professionalPhotoUrl,
+                              profileId: isPro
+                                  ? link.patientId
+                                  : link.professionalUserId,
                               patientAvatar: _patientAvatars[link.patientId],
                               isPatient: isPro,
                               online: _onlinePeers[isPro
@@ -394,6 +397,7 @@ class _ConversationCard extends StatelessWidget {
     required this.status,
     required this.onTap,
     this.photoUrl = '',
+    required this.profileId,
     this.patientAvatar,
     this.isPatient = false,
     this.online = false,
@@ -405,6 +409,7 @@ class _ConversationCard extends StatelessWidget {
 
   /// URL foto profesional; kosong = gradien + inisial.
   final String photoUrl;
+  final String profileId;
   final String? patientAvatar;
   final bool isPatient;
   final bool online;
@@ -424,11 +429,15 @@ class _ConversationCard extends StatelessWidget {
               // Only authenticated profile data replaces the identity fallback.
               if (isPatient)
                 PatientAvatar(
-                    displayName: name, avatar: patientAvatar, radius: 26)
+                    displayName: name,
+                    avatar: patientAvatar,
+                    radius: 26,
+                    profileId: profileId)
               else
                 ProfessionalAvatar(
                   displayName: name,
                   photoUrl: photoUrl,
+                  profileId: profileId,
                   radius: 26,
                 ),
               if (online)

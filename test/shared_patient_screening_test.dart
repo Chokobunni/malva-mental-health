@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/providers/auth_providers.dart';
 import 'package:malva_mental_health/src/screens/portal/shared_patient_data_screen.dart';
+import 'package:malva_mental_health/src/screens/assessment_history_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 import 'package:malva_mental_health/src/theme.dart';
 import 'package:malva_mental_health/src/widgets/therapy_library.dart';
@@ -140,6 +141,9 @@ Future<void> _openTab(WidgetTester tester, String title) async {
   await tester.pumpAndSettle();
 }
 
+Finder _assessment(String id) => find.byWidgetPredicate(
+    (item) => item is AssessmentHistoryCard && item.entry.sourceId == id);
+
 void main() {
   testWidgets(
       'therapy excludes assessments and keeps unknown legacy worksheets',
@@ -156,11 +160,13 @@ void main() {
       'selected patient screening includes both sources and opens actual CF details',
       (tester) async {
     final owner = await _pump(tester, _Fixture());
-    await _openTab(tester, 'Skrining');
-    expect(find.text('Ami WHO-5'), findsOneWidget);
-    expect(find.text('Ami DASS-21'), findsOneWidget);
-    expect(find.text('Dina WHO-5'), findsNothing);
+    await _openTab(tester, 'Asesmen');
+    expect(_assessment('p1-who5'), findsOneWidget);
+    expect(_assessment('p1-dass21'), findsOneWidget);
+    expect(_assessment('p2-who5'), findsNothing);
     expect(find.text('Ami Latihan ABCDE'), findsNothing);
+    expect(find.text('WHO-5 (Well-Being Index)'), findsOneWidget);
+    expect(find.text('Dibagikan'), findsNothing);
     expect(find.text('Skrining PHQ-9 + GAD-7'), findsOneWidget);
     await tester.tap(find.text('Skrining PHQ-9 + GAD-7'));
     await tester.pumpAndSettle();
@@ -180,15 +186,15 @@ void main() {
         (tester) async {
       final fixture = _Fixture()..status[deniedSource] = 403;
       await _pump(tester, fixture);
-      await _openTab(tester, 'Skrining');
+      await _openTab(tester, 'Asesmen');
       if (deniedSource == '/v1/screenings') {
-        expect(find.text('Ami WHO-5'), findsOneWidget);
-        await tester.tap(find.text('Ami WHO-5'));
+        expect(_assessment('p1-who5'), findsOneWidget);
+        await tester.tap(_assessment('p1-who5'));
         await tester.pumpAndSettle();
         expect(find.byType(AssessmentResultCard), findsOneWidget);
       } else {
         expect(find.text('Skrining PHQ-9 + GAD-7'), findsOneWidget);
-        expect(find.text('Ami WHO-5'), findsNothing);
+        expect(_assessment('p1-who5'), findsNothing);
       }
       expect(find.textContaining('Gagal membuka'), findsNothing);
     });
@@ -199,7 +205,7 @@ void main() {
     final fixture = _Fixture()
       ..delayedFirstPatient = Completer<http.Response>();
     await _pump(tester, fixture);
-    final tab = find.widgetWithText(Tab, 'Skrining');
+    final tab = find.widgetWithText(Tab, 'Asesmen');
     expect(tab, findsOneWidget);
     await tester.ensureVisible(tab);
     await tester.tap(tab);
@@ -208,14 +214,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Dina').last);
     await tester.pumpAndSettle();
-    expect(find.text('Dina WHO-5'), findsOneWidget);
+    expect(_assessment('p2-who5'), findsOneWidget);
     fixture.delayedFirstPatient!.complete(http.Response(
         jsonEncode({
           'submissions': [_submission('p1', 'who5')]
         }),
         200));
     await tester.pumpAndSettle();
-    expect(find.text('Dina WHO-5'), findsOneWidget);
-    expect(find.text('Ami WHO-5'), findsNothing);
+    expect(_assessment('p2-who5'), findsOneWidget);
+    expect(_assessment('p1-who5'), findsNothing);
   });
 }

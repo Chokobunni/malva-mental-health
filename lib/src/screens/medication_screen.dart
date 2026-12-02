@@ -395,7 +395,7 @@ class _MedicationScreenState extends ConsumerState<MedicationScreen>
                   )
                 else
                   for (final med in medications) ...[
-                    _MedicationCard(
+                    MedicationCard(
                       key: ValueKey(med.id),
                       medication: med,
                       serverReady: _looksLikeServerId(med.id),
@@ -1334,15 +1334,16 @@ class _MedicationConsistencyCard extends StatelessWidget {
   }
 }
 
-class _MedicationCard extends StatelessWidget {
-  const _MedicationCard({
+class MedicationCard extends StatelessWidget {
+  const MedicationCard({
     super.key,
     required this.medication,
-    required this.onTake,
-    required this.onReport,
-    required this.onEdit,
-    required this.onDelete,
-    required this.nextDose,
+    this.onTake,
+    this.onReport,
+    this.onEdit,
+    this.onDelete,
+    this.nextDose,
+    this.readOnly = false,
     this.busy = false,
     this.serverReady = true,
     this.retry = false,
@@ -1350,7 +1351,7 @@ class _MedicationCard extends StatelessWidget {
 
   final Medication medication;
   final VoidCallback? onTake, onReport, onEdit, onDelete;
-  final bool busy, serverReady, retry;
+  final bool busy, serverReady, retry, readOnly;
   final DateTime? nextDose;
 
   static const _muted = Color(0xff7e858d);
@@ -1388,7 +1389,7 @@ class _MedicationCard extends StatelessWidget {
     return Container(
       key: const ValueKey('medication-card'),
       width: double.infinity,
-      padding: const EdgeInsets.all(22),
+      padding: EdgeInsets.all(readOnly ? 18 : 22),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
@@ -1405,7 +1406,7 @@ class _MedicationCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 12),
+                padding: EdgeInsets.only(top: readOnly ? 0 : 12),
                 child: Container(
                   width: 53,
                   height: 53,
@@ -1445,18 +1446,20 @@ class _MedicationCard extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Edit ${medication.name}',
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_rounded,
-                    color: Color(0xff50545a), size: 19),
-              ),
-              IconButton(
-                tooltip: 'Hapus ${medication.name}',
-                onPressed: onDelete,
-                color: const Color(0xffdc3232),
-                icon: const Icon(Icons.delete_rounded, size: 19),
-              ),
+              if (!readOnly)
+                IconButton(
+                  tooltip: 'Edit ${medication.name}',
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_rounded,
+                      color: Color(0xff50545a), size: 19),
+                ),
+              if (!readOnly)
+                IconButton(
+                  tooltip: 'Hapus ${medication.name}',
+                  onPressed: onDelete,
+                  color: const Color(0xffdc3232),
+                  icon: const Icon(Icons.delete_rounded, size: 19),
+                ),
             ],
           ),
           const SizedBox(height: 22),
@@ -1511,33 +1514,43 @@ class _MedicationCard extends StatelessWidget {
                   fontSize: 11,
                   letterSpacing: 0.6)),
           const SizedBox(height: 5),
-          Text(medication.lastTakenLabel,
+          Text(readOnly ? medication.lastTakenLabel : _lastTakenWithWeekday(),
               style: const TextStyle(
                   color: Color(0xff1a1c20),
                   fontWeight: FontWeight.w800,
                   fontSize: 16)),
-          const SizedBox(height: 15),
-          FilledButton.icon(
-            onPressed: onTake,
-            onLongPress: onTake == null ? null : onReport,
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xff7f3597),
-              minimumSize: const Size(0, 46),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          if (!readOnly) ...[
+            const SizedBox(height: 15),
+            FilledButton.icon(
+              onPressed: onTake,
+              onLongPress: onTake == null ? null : onReport,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff7f3597),
+                minimumSize: const Size(0, 46),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+              icon: busy
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.check_rounded),
+              label: Text(buttonLabel,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w800)),
             ),
-            icon: busy
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.check_rounded),
-            label: Text(buttonLabel,
-                textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-          ),
+          ],
         ],
       ),
     );
+  }
+
+  String _lastTakenWithWeekday() {
+    final taken = medication.lastTakenAt;
+    if (taken == null) return medication.lastTakenLabel;
+    final date = toWib(taken);
+    return 'Diminum ${wibWeekdayName(date)}, ${date.day}/${date.month} ${formatWibBubbleTime(date)}';
   }
 
   Widget _summaryBar({
