@@ -21,21 +21,13 @@ const (
 )
 
 type Hub struct {
-	logger        *slog.Logger
-	originAllowed func(string) bool
-	store         *store.Store
-	mu            sync.RWMutex
-	clients       map[string]map[*client]struct{}
-	// chatPush dipanggil saat pesan chat teks tersimpan & dipublikasikan, agar
-	// lapisan server bisa mengirim push FCM (hanya saat sesi aktif & penerima
-	// offline). Nil = tidak ada push. Di-set via SetChatPush untuk menghindari
-	// import cycle (realtime tidak boleh mengimpor server).
-	chatPush ChatPushFunc
+	logger           *slog.Logger
+	originAllowed    func(string) bool
+	store            *store.Store
+	mu               sync.RWMutex
+	clients          map[string]map[*client]struct{}
+	chatNotification func(context.Context, store.ChatMessage, string, store.ChatAccess)
 }
-
-// ChatPushFunc adalah callback push chat tanpa import cycle. Dipanggil dari
-// jalur WebSocket setelah pesan tersimpan & dipublikasikan.
-type ChatPushFunc func(ctx context.Context, recipientID, senderID, senderName, text, patientID, professionalID, sessionID string, inSession bool)
 
 type Event struct {
 	Type string `json:"type"`
@@ -82,10 +74,9 @@ func NewHub(logger *slog.Logger, originAllowed func(string) bool, st *store.Stor
 	}
 }
 
-// SetChatPush mendaftarkan callback push chat (dipanggil dari lapisan server
-// agar tidak terjadi import cycle).
-func (h *Hub) SetChatPush(fn ChatPushFunc) {
-	h.chatPush = fn
+// SetChatNotification registers delivery after a text message is saved.
+func (h *Hub) SetChatNotification(fn func(context.Context, store.ChatMessage, string, store.ChatAccess)) {
+	h.chatNotification = fn
 }
 
 // IsOnline melaporkan apakah user punya minimal satu koneksi WebSocket aktif.
@@ -381,13 +372,8 @@ func (c *client) handleChatMessage(raw json.RawMessage) {
 	c.hub.Publish(c.userID, outEvent)
 	c.hub.Publish(msg.RecipientID, outEvent)
 
-	// Push FCM ke penerima — hanya pesan teks percakapan (kartu share tidak
-	// memicu push). inSession & sessionID diambil dari ChatAccess yang sudah
-	// dihitung di atas. notifyChatPush (lapisan server) menahan push bila sesi
-	// tidak aktif, penerima sedang online, atau dalam cooldown.
-	if !isShare && c.hub.chatPush != nil {
-		c.hub.chatPush(ctx, msg.RecipientID, c.userID, senderName, saved.Text,
-			patientID, professionalID, access.SessionID, access.InSession)
+	if !isShare && c.hub.chatNotification != nil {
+		c.hub.chatNotification(ctx, saved, msg.RecipientID, access)
 	}
 }
 

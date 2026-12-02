@@ -111,3 +111,5 @@ Status paket: `pending_payment` → `active` (saat booking dibayar) → `complet
 - Prompt profesional muncul saat sesi mencapai status selesai, termasuk bila catatan sudah terisi, dan disimpan per akun serta sesi pada perangkat. Editor yang dibuka dari prompt kembali ke prompt yang sama. Rekomendasi lanjutan hanya untuk sesi sekali, dikirim melalui tombol Kirim, dan memakai satu pesan per sesi.
 
 Untuk aturan Reschedule dan tawaran waktu khusus, gunakan [spesifikasi Reschedule](../../docs/RESCHEDULE_SPEC.md). Pembelian paket baru berlaku 42 hari dari aktivasi masing-masing. Rekaman paket gabungan lama tetap terbaca untuk pemrosesan pembayaran ulang.
+
+Pengingat H-1 dikirim kedua peran pukul 09.00 WIB pada hari sebelum jadwal. Pasien menerima peringatan paket sekali ketika tersisa satu kredit atau 24 jam sebelum berakhir dengan kredit yang masih tersedia. Penyelesaian sesi memicu ajakan untuk hak ulasan yang terkait dan notifikasi honorarium jika sesi tersebut menghasilkan saldo profesional.

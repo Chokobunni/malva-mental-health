@@ -922,6 +922,7 @@ func (s *Server) markPaymentPaid(w http.ResponseWriter, r *http.Request, claims 
 
 	// Efek samping pembayaran: quick consult -> sesi terjadwal;
 	// paket -> care package aktif + link pasien-profesional.
+	s.notifyPaymentConfirmed(r, p)
 	mergedPkgID, aerr := s.activatePaidBooking(r, p)
 	if aerr != nil {
 		s.logger.Warn("activate paid booking failed", "payment", p.ID, "error", aerr)
@@ -1127,6 +1128,7 @@ func (s *Server) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, errors.New("gagal memproses pembayaran"))
 			return
 		}
+		s.notifyPaymentConfirmed(r, p)
 		if _, aerr := s.activatePaidBooking(r, p); aerr != nil {
 			// Jangan tandai 'processed': pembayaran sudah lunas tetapi sesi
 			// (termasuk link Google Meet-nya) belum siap. Balas 5xx agar
@@ -1139,6 +1141,15 @@ func (s *Server) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.store.UpdatePaymentEventStatus(r.Context(), "midtrans", evt.OrderID, eventType, "processed", p.ID, p.BookingID)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	case "pending":
+		if p, err := s.store.GetPaymentByReference(r.Context(), evt.OrderID); err == nil && p.Status == "pending" {
+			if b, err := s.store.GetBooking(r.Context(), p.BookingID); err == nil && b.Status == "pending" {
+				s.reconcilePendingPayment(r, p, b, 0)
+			}
+		}
+		_ = s.store.UpdatePaymentEventStatus(r.Context(), "midtrans", evt.OrderID, eventType, "ignored", "", "")
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	default:
 		if terminal := map[string]string{"expire": "expired", "cancel": "cancelled", "deny": "deny"}[eventType]; terminal != "" {

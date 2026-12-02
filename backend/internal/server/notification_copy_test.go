@@ -26,6 +26,16 @@ func TestCareNotificationCopy(t *testing.T) {
 		{"patient", "prescription_created", "Resep Baru dari dr. Sinta", "Resep elektronik barumu sudah tersedia. Buka Malva untuk melihat detail."},
 		{"patient", "package_activated", "Paket Aktif!", "Paket 4 sesi dengan dr. Sinta aktif (sampai Selasa, 1 Desember 2026). Sesi pertama: Selasa, 1 Desember 2026 12:55."},
 		{"patient", "session_reschedule_offer", "Tawaran Jadwal Khusus dari Profesional", "dr. Sinta mengirimkan tawaran jadwal sesi khusus pada Selasa, 1 Desember 2026 12:55 WIB."},
+		{"patient", "payment_confirmed", "Pembayaran Berhasil", "Pembayaran untuk sesi bersama dr. Sinta pada Selasa, 1 Desember 2026 12:55 telah dikonfirmasi."},
+		{"patient", "payment_deadline", "Batas Waktu Pembayaran", "Selesaikan pembayaran untuk jadwal sesi bersama dr. Sinta sebelum Selasa, 1 Desember 2026 12:55 WIB."},
+		{"patient", "session_reminder_day_before", "Pengingat Jadwal H-1 (Besok)", "Pengingat: Kamu memiliki jadwal sesi dengan dr. Sinta besok, Selasa, 1 Desember 2026 12:55 WIB."},
+		{"professional", "session_reminder_day_before", "Pengingat Jadwal H-1 (Besok)", "Pengingat: Kamu memiliki jadwal sesi dengan Amirah D besok, Selasa, 1 Desember 2026 12:55 WIB."},
+		{"patient", "package_expiring", "Paket Sesi Akan Segera Berakhir", "Masa aktif paket sesimu dengan dr. Sinta akan berakhir pada Selasa, 1 Desember 2026. Segera jadwalkan sisa sesimu."},
+		{"patient", "session_review_available", "Sesi Selesai & Ulasan", "Layanan Sekali Sesi dengan dr. Sinta telah selesai. Bagikan pengalaman konsultasimu dengan memberikan ulasan untuk membantu kami meningkatkan layanan."},
+		{"patient", "package_review_available", "Paket Sesi Selesai & Tambah Ulasan", "Seluruh rangkaian paket sesimu bersama dr. Sinta telah selesai. Yuk, tambahkan ulasan mengenai pengalaman konsultasimu!"},
+		{"professional", "session_rescheduled_by_patient", "Pasien Mengubah Jadwal Sesi", "Amirah D mengubah jadwal sesi menjadi Selasa, 1 Desember 2026 12:55 WIB."},
+		{"professional", "session_earning_credited", "Pembayaran Sesi", "Honorarium untuk sesi bersama Amirah D pada Selasa, 1 Desember 2026 telah diproses ke saldo akunmu."},
+		{"professional", "patient_consultation_message", "Pesan Baru dari Amirah D", "Amirah D mengirimkan pesan baru terkait jadwal konsultasi."},
 	} {
 		t.Run(tc.role+"/"+tc.kind, func(t *testing.T) {
 			name := "dr. Sinta"

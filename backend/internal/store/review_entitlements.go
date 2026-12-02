@@ -58,12 +58,15 @@ const reviewEntitlementsSQL = `WITH package_roots AS (
  SELECT cs.id AS session_id, NULL::uuid AS care_package_id, cs.patient_id, cs.professional_id,
    cs.scheduled_at + cs.duration_minutes * interval '1 minute' AS completed_at, cs.session_type, cs.scheduled_at
  FROM care_sessions cs WHERE cs.patient_id=$1 AND cs.package_id IS NULL AND cs.status='completed'
+ AND ($3='' OR cs.id::text=$3)
  UNION ALL
  SELECT NULL::uuid,p.id,p.patient_id,p.professional_id,
    MAX(cs.scheduled_at + cs.duration_minutes * interval '1 minute'), '', NULL::timestamptz
  FROM purchase_ranges p JOIN counted_meetings cs ON cs.package_id=p.root_id
    AND cs.meeting_number>p.quota_end-p.quota AND cs.meeting_number<=p.quota_end
- WHERE NOT EXISTS (SELECT 1 FROM counted_meetings preceding
+ WHERE ($3='' OR EXISTS (SELECT 1 FROM counted_meetings changed
+    WHERE changed.package_id=p.root_id AND changed.id::text=$3 AND changed.meeting_number<=p.quota_end))
+ AND NOT EXISTS (SELECT 1 FROM counted_meetings preceding
    WHERE preceding.package_id=p.root_id AND preceding.meeting_number<=p.quota_end
      AND preceding.status NOT IN ('completed','no_show'))
  GROUP BY p.id,p.patient_id,p.professional_id,p.quota
@@ -84,8 +87,8 @@ type reviewQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func listReviewEntitlements(ctx context.Context, db reviewQuerier, patientID, professionalID string) ([]ReviewEntitlement, error) {
-	rows, err := db.QueryContext(ctx, reviewEntitlementsSQL, patientID, professionalID)
+func listReviewEntitlements(ctx context.Context, db reviewQuerier, patientID, professionalID, finalizedSessionID string) ([]ReviewEntitlement, error) {
+	rows, err := db.QueryContext(ctx, reviewEntitlementsSQL, patientID, professionalID, finalizedSessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +110,11 @@ func listReviewEntitlements(ctx context.Context, db reviewQuerier, patientID, pr
 }
 
 func (s *Store) ListReviewEntitlements(ctx context.Context, patientID, professionalID string) ([]ReviewEntitlement, error) {
-	return listReviewEntitlements(ctx, s.db, patientID, professionalID)
+	return listReviewEntitlements(ctx, s.db, patientID, professionalID, "")
+}
+
+func (s *Store) ReviewEntitlementsForFinalizedSession(ctx context.Context, patientID, professionalID, sessionID string) ([]ReviewEntitlement, error) {
+	return listReviewEntitlements(ctx, s.db, patientID, professionalID, sessionID)
 }
 
 // ClaimReviewPrompt lets a single Home instance show an eligible prompt.
@@ -115,11 +122,11 @@ func (s *Store) ListReviewEntitlements(ctx context.Context, patientID, professio
 func (s *Store) ClaimReviewPrompt(ctx context.Context, patientID, unitID, unitType, claimID string) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `
 		INSERT INTO review_prompt_claims(patient_id,unit_id,unit_type,claim_id)
-		SELECT $1::uuid,$3::uuid,$4,$5 FROM (`+reviewEntitlementsSQL+`) AS eligible(session_id,package_id)
-		WHERE CASE $4 WHEN 'session' THEN eligible.session_id WHEN 'package' THEN eligible.package_id END = ($3::uuid)::text
+		SELECT $1::uuid,$4::uuid,$5,$6 FROM (`+reviewEntitlementsSQL+`) AS eligible(session_id,package_id)
+		WHERE CASE $5 WHEN 'session' THEN eligible.session_id WHEN 'package' THEN eligible.package_id END = ($4::uuid)::text
 		ON CONFLICT(patient_id,unit_id,unit_type) DO UPDATE SET claim_id=EXCLUDED.claim_id
 		  WHERE review_prompt_claims.claim_id=EXCLUDED.claim_id
-	`, patientID, "", unitID, unitType, claimID)
+	`, patientID, "", "", unitID, unitType, claimID)
 	if err != nil {
 		return false, err
 	}
@@ -144,7 +151,7 @@ func (s *Store) CreateDoctorReviewForEntitlement(ctx context.Context, profession
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, patientID+":"+professionalID); err != nil {
 		return DoctorReview{}, err
 	}
-	eligible, err := listReviewEntitlements(ctx, tx, patientID, professionalID)
+	eligible, err := listReviewEntitlements(ctx, tx, patientID, professionalID, "")
 	if err != nil {
 		return DoctorReview{}, err
 	}

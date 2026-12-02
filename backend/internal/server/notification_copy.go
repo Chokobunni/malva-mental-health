@@ -67,6 +67,36 @@ func careNotificationCopy(kind, role, name string, at, expires time.Time, count 
 		return "Pasien Membatalkan Sesi", name + " membatalkan sesi terjadwal."
 	case "session_reschedule_offer_cancelled":
 		return "Sesi Dibatalkan", "Sesi dengan " + name + " dibatalkan setelah tawaran waktu khusus ditutup."
+	case "payment_confirmed":
+		if when != "" {
+			return "Pembayaran Berhasil", "Pembayaran untuk sesi bersama " + name + " pada " + when + " telah dikonfirmasi."
+		}
+	case "payment_deadline":
+		if !expires.IsZero() {
+			return "Batas Waktu Pembayaran", "Selesaikan pembayaran untuk jadwal sesi bersama " + name + " sebelum " + notificationDateTime(expires) + " WIB."
+		}
+	case "session_reminder_day_before":
+		if when != "" {
+			return "Pengingat Jadwal H-1 (Besok)", "Pengingat: Kamu memiliki jadwal sesi dengan " + name + " besok, " + when + " WIB."
+		}
+	case "package_expiring":
+		if !expires.IsZero() {
+			return "Paket Sesi Akan Segera Berakhir", "Masa aktif paket sesimu dengan " + name + " akan berakhir pada " + notificationDate(expires) + ". Segera jadwalkan sisa sesimu."
+		}
+	case "session_review_available":
+		return "Sesi Selesai & Ulasan", "Layanan Sekali Sesi dengan " + name + " telah selesai. Bagikan pengalaman konsultasimu dengan memberikan ulasan untuk membantu kami meningkatkan layanan."
+	case "package_review_available":
+		return "Paket Sesi Selesai & Tambah Ulasan", "Seluruh rangkaian paket sesimu bersama " + name + " telah selesai. Yuk, tambahkan ulasan mengenai pengalaman konsultasimu!"
+	case "session_rescheduled_by_patient":
+		if when != "" {
+			return "Pasien Mengubah Jadwal Sesi", name + " mengubah jadwal sesi menjadi " + when + " WIB."
+		}
+	case "session_earning_credited":
+		if when != "" {
+			return "Pembayaran Sesi", "Honorarium untuk sesi bersama " + name + " pada " + notificationDate(at) + " telah diproses ke saldo akunmu."
+		}
+	case "patient_consultation_message":
+		return "Pesan Baru dari " + name, name + " mengirimkan pesan baru terkait jadwal konsultasi."
 	case "session_reschedule_offer":
 		if when != "" {
 			return "Tawaran Jadwal Khusus dari Profesional", name + " mengirimkan tawaran jadwal sesi khusus pada " + when + " WIB."
@@ -140,7 +170,10 @@ func hasCareNotificationCopy(kind string) bool {
 	switch kind {
 	case "session_summary", "session_cancelled_professional", "session_reminder", "session_rescheduled",
 		"session_scheduled", "medication_added", "prescription_created", "health_record_updated", "package_activated",
-		"session_reschedule_offer_updated", "session_cancelled_patient", "session_reschedule_offer_cancelled", "session_reschedule_offer":
+		"session_reschedule_offer_updated", "session_cancelled_patient", "session_reschedule_offer_cancelled", "session_reschedule_offer",
+		"payment_confirmed", "payment_deadline", "session_reminder_day_before", "package_expiring",
+		"session_review_available", "package_review_available", "session_rescheduled_by_patient",
+		"session_earning_credited", "patient_consultation_message":
 		return true
 	default:
 		return false

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"strconv"
@@ -206,7 +207,10 @@ func New(cfg config.Config, authManager auth.Manager, st *store.Store, hub *real
 	// Daftarkan callback push chat ke hub realtime (hindari import cycle).
 	// Jalur WebSocket akan memanggil ini setelah pesan chat teks tersimpan.
 	if hub != nil {
-		hub.SetChatPush(srv.notifyChatPush)
+		hub.SetChatNotification(srv.notifyChatMessage)
+	}
+	if st != nil {
+		st.SetCareNoticeObserver(srv.emitCareNotice)
 	}
 	return srv
 }
@@ -1929,8 +1933,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, claims auth
 	// memicu push). notifyChatPush menahan bila sesi tidak aktif, penerima
 	// online, atau dalam cooldown.
 	if !isShare {
-		s.notifyChatPush(r.Context(), recipientID, claims.Subject, senderName, text,
-			patientID, professionalID, access.SessionID, access.InSession)
+		s.notifyChatMessage(r.Context(), saved, recipientID, access)
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"message": saved})
 }
@@ -1955,41 +1958,42 @@ func (s *Server) publishChatMessage(saved store.ChatMessage, recipientID string)
 	}
 }
 
-// notifyChatPush mengirim push FCM untuk pesan chat — HANYA saat sesi aktif,
-// penerima tidak sedang online, dan tidak dalam cooldown per percakapan.
-// Dipanggil dari jalur REST (sendMessage) dan WebSocket (via hub.SetChatPush).
-func (s *Server) notifyChatPush(ctx context.Context, recipientID, senderID, senderName, text, patientID, professionalID, sessionID string, inSession bool) {
-	// Push chat HANYA saat sesi aktif.
-	if !inSession {
+// notifyChatMessage keeps the consultation notice independent of whether an OS
+// push is eligible. The outbox still checks both participants and active care.
+func (s *Server) notifyChatMessage(ctx context.Context, message store.ChatMessage, recipientID string, access store.ChatAccess) {
+	body := strings.TrimSpace(message.Text)
+	if body == "" || message.Kind != "text" {
 		return
 	}
-	body := strings.TrimSpace(text)
-	if body == "" {
-		// Tidak ada teks percakapan (mis. share kartu) -> tidak push.
+	patientNotice := message.SenderID == message.PatientID && recipientID == message.ProfessionalID &&
+		(access.InSession || access.NextSession != nil || access.ActivePackage)
+	deliverPush := access.InSession && (s.hub == nil || !s.hub.IsOnline(recipientID))
+	if !deliverPush && !patientNotice {
 		return
 	}
-	// Jangan ganggu penerima yang sedang online (real-time sudah sampai).
-	if s.hub != nil && s.hub.IsOnline(recipientID) {
-		return
+
+	name := strings.TrimSpace(message.SenderName)
+	if name == "" {
+		name = "akun terhubung"
 	}
-	// Cooldown per percakapan: hindari ledakan push saat banyak pesan beruntun.
-	if exists, err := s.store.RecentChatNotification(ctx, recipientID, senderID, 2*time.Minute); err == nil && exists {
-		return
-	}
-	// Potong body ke maks 120 karakter (rune-aware).
-	if r := []rune(body); len(r) > 120 {
+	title := name
+	if patientNotice {
+		title, body = careNotificationCopy("patient_consultation_message", "professional", name, time.Time{}, time.Time{}, 0)
+	} else if r := []rune(body); len(r) > 120 {
 		body = string(r[:120])
 	}
-	title := strings.TrimSpace(senderName)
-	if title == "" {
-		title = "Pesan baru"
-	}
-	s.notifyUser(ctx, recipientID, "chat_message", title, body, map[string]string{
-		"sender_id":       senderID,
-		"sender_name":     title,
-		"session_id":      sessionID,
-		"patient_id":      patientID,
-		"professional_id": professionalID,
+	s.persistNotification(ctx, store.Notification{
+		UserID: recipientID, Type: "chat_message", SuppressPush: !deliverPush,
+		Title: title, Body: body,
+		Data: map[string]string{
+			"kind":            "chat_message",
+			"event_key":       message.ID,
+			"sender_id":       message.SenderID,
+			"sender_name":     name,
+			"session_id":      access.SessionID,
+			"patient_id":      message.PatientID,
+			"professional_id": message.ProfessionalID,
+		},
 	})
 }
 
@@ -2187,6 +2191,7 @@ func (s *Server) notifyUser(ctx context.Context, userID, kind, title, body strin
 	if kind == "therapy_shared" {
 		return
 	}
+	data = maps.Clone(data)
 	if data == nil {
 		data = map[string]string{}
 	}
@@ -2198,6 +2203,7 @@ func (s *Server) notifyUser(ctx context.Context, userID, kind, title, body strin
 	// membuat baris/push kedua untuk peristiwa yang sama.
 	if sessionNotificationDeduped(kind) {
 		if sessionID := strings.TrimSpace(data["session_id"]); sessionID != "" {
+			data["event_key"] = sessionID
 			if exists, err := s.store.NotificationExistsForSession(ctx, userID, kind, sessionID); err == nil && exists {
 				return
 			}
@@ -2262,20 +2268,29 @@ func (s *Server) notifyUser(ctx context.Context, userID, kind, title, body strin
 		return
 	}
 
-	notification, err := s.store.CreateNotification(ctx, store.Notification{
-		UserID:       userID,
-		Type:         kind,
-		Title:        title,
-		Body:         body,
-		Data:         data,
+	s.persistNotification(ctx, store.Notification{
+		UserID: userID, Type: kind, Title: title, Body: body, Data: data,
 		SuppressPush: !pushAllowed(role, kind),
 	})
+}
+
+func (s *Server) persistNotification(ctx context.Context, input store.Notification) {
+	now := clock.Now()
+	input.Title = cleanNotificationText(input.Title, now)
+	input.Body = cleanNotificationText(input.Body, now)
+	if input.Body == "" && input.Type == "chat_message" {
+		input.Body = "Ada pesan baru di Malva."
+	}
+	notification, err := s.store.CreateNotification(ctx, input)
 	if err != nil {
-		s.logger.Warn("create patient notification failed", "error", err, "kind", kind)
+		s.logger.Warn("create patient notification failed", "error", err, "kind", input.Type)
+		return
+	}
+	if notification.ID == "" {
 		return
 	}
 	if s.hub != nil {
-		s.hub.Publish(userID, realtime.Event{
+		s.hub.Publish(input.UserID, realtime.Event{
 			Type: "notification.created",
 			Data: notification,
 		})
