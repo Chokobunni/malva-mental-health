@@ -16,7 +16,8 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db                 *sql.DB
+	careNoticeObserver func(context.Context, CareNotice)
 }
 
 // DBQueryer abstraksi query agar handler bisa memakai *sql.DB / *sql.Tx.
@@ -2137,6 +2138,28 @@ func (s *Store) CreateNotification(ctx context.Context, input Notification) (Not
 		return Notification{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if key := input.Data["event_key"]; key != "" {
+		// Serialize checks before writing the notice and its optional push together.
+		senderID := input.Data["sender_id"]
+		isChat := input.Type == "chat_message" && senderID != ""
+		lockKey := key
+		if isChat {
+			lockKey = senderID
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.UserID+":"+input.Type+":"+lockKey); err != nil {
+			return Notification{}, err
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+   SELECT 1 FROM notifications WHERE user_id=$1 AND type=$2
+    AND (data->>'event_key'=$3 OR ($4 AND data->>'sender_id'=$5 AND created_at>$6))
+  )`, input.UserID, input.Type, key, isChat, senderID, clock.Now().Add(-2*time.Minute)).Scan(&exists); err != nil {
+			return Notification{}, err
+		}
+		if exists {
+			return Notification{}, nil
+		}
+	}
 	var notification Notification
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO notifications (user_id, type, title, body, data)
@@ -2404,29 +2427,6 @@ func (s *Store) NotificationExistsForSession(ctx context.Context, userID, kind, 
 			WHERE user_id = $1 AND type = $2 AND data->>'session_id' = $3
 		)
 	`, userID, kind, sessionID).Scan(&exists)
-	if err != nil {
-		return false, err
-	}
-	return exists, nil
-}
-
-// RecentChatNotification melaporkan apakah ada notifikasi chat_message untuk
-// `userID` dari `senderID` dalam `within` terakhir. Dipakai sebagai cooldown
-// per percakapan agar pesan beruntun tidak memicu ledakan push.
-func (s *Store) RecentChatNotification(ctx context.Context, userID, senderID string, within time.Duration) (bool, error) {
-	seconds := int(within.Seconds())
-	if seconds < 0 {
-		seconds = 0
-	}
-	var exists bool
-	err := s.db.QueryRowContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM notifications
-			WHERE user_id = $1 AND type = 'chat_message'
-			  AND data->>'sender_id' = $2
-			  AND created_at > now() - make_interval(secs => $3)
-		)
-	`, userID, senderID, seconds).Scan(&exists)
 	if err != nil {
 		return false, err
 	}

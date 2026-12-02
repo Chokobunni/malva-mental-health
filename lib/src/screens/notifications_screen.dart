@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models.dart';
 import '../providers/providers.dart';
 import '../services/malva_api_client.dart';
+import '../services/realtime_service.dart';
 import '../theme.dart';
 import '../time/wib.dart';
 import '../widgets/friendly_error.dart';
@@ -13,6 +16,12 @@ import '../widgets/care_reference_widgets.dart';
 // ============================================================
 // NOTIFICATIONS — daftar notifikasi + tandai baca
 // ============================================================
+
+final notificationsRealtimeFactoryProvider = Provider<
+    RealtimeService Function({
+      required String accessToken,
+      required String baseUrl,
+    })>((_) => RealtimeService.new);
 
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key, this.session, this.apiClient});
@@ -30,13 +39,84 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   bool _isLoading = true;
   String? _error;
 
+  RealtimeService? _realtime;
+  StreamSubscription<RealtimeEvent>? _subscription;
+  Map<String, BackendNotification>? _duringLoad;
+  int _loadRequest = 0;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _connectRealtime();
   }
 
-  Future<void> _load() async {
+  @override
+  void didUpdateWidget(NotificationsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.session == oldWidget.session &&
+        widget.apiClient == oldWidget.apiClient) return;
+    _items = const [];
+    _duringLoad = null;
+    _loadRequest++;
+    _load();
+    _connectRealtime();
+  }
+
+  void _connectRealtime() {
+    _subscription?.cancel();
+    _realtime?.dispose();
+    _subscription = null;
+    _realtime = null;
+    final session = widget.session;
+    final token = session?.accessToken;
+    if (token == null || token.isEmpty) return;
+    final MalvaApiClient api = widget.apiClient ?? ref.read(apiClientProvider);
+    final realtime = ref.read(notificationsRealtimeFactoryProvider)(
+      accessToken: token,
+      baseUrl: api.baseUri.toString(),
+    );
+    _realtime = realtime;
+    _subscription = realtime.events.listen((event) {
+      if (!mounted || _realtime != realtime || widget.session != session)
+        return;
+      if (event.type == 'realtime.connected') {
+        unawaited(_load(showProgress: false));
+        return;
+      }
+      if (event.type != 'notification.created' ||
+          event.stringValue('user_id') != session?.backendUserId) return;
+      final item = BackendNotification.fromJson(event.data);
+      if (item.id.isEmpty || item.type == 'therapy_shared') return;
+      final items = {for (final existing in _items) existing.id: existing};
+      final prior = items[item.id];
+      if (prior != null &&
+          (item.createdAt == null ||
+              prior.createdAt?.isBefore(item.createdAt!) == false)) return;
+      _duringLoad?[item.id] = item;
+      items[item.id] = item;
+      setState(() {
+        _items = _ordered(items.values);
+        _error = null;
+        _isLoading = false;
+      });
+    });
+    realtime.connect();
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    _realtime?.dispose();
+    super.dispose();
+  }
+
+  List<BackendNotification> _ordered(Iterable<BackendNotification> items) =>
+      items.toList()
+        ..sort((left, right) => (right.createdAt?.millisecondsSinceEpoch ?? 0)
+            .compareTo(left.createdAt?.millisecondsSinceEpoch ?? 0));
+
+  Future<void> _load({bool showProgress = true}) async {
     final MalvaApiClient apiClient =
         widget.apiClient ?? ref.read(apiClientProvider);
     final rawToken = widget.session?.accessToken;
@@ -52,23 +132,45 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       }
       return;
     }
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      final items = await apiClient.listNotifications(accessToken: accessToken);
-      if (!mounted) return;
+    final request = ++_loadRequest;
+    final live = <String, BackendNotification>{};
+    _duringLoad = live;
+    if (showProgress) {
       setState(() {
-        _items = items.where((item) => item.type != 'therapy_shared').toList();
+        _isLoading = true;
+        _error = null;
+      });
+    }
+    try {
+      final fetched =
+          await apiClient.listNotifications(accessToken: accessToken);
+      if (!mounted || request != _loadRequest) return;
+      final items = {
+        for (final item in fetched)
+          if (item.type != 'therapy_shared') item.id: item,
+      };
+      for (final item in live.values) {
+        final current = items[item.id];
+        final incomingAt = item.createdAt;
+        if (current == null ||
+            (incomingAt != null &&
+                current.createdAt?.isBefore(incomingAt) == true)) {
+          items[item.id] = item;
+        }
+      }
+      setState(() {
+        _items = _ordered(items.values);
         _isLoading = false;
+        _error = null;
       });
     } on Object catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
       setState(() {
-        _error = friendlyErrorMessage(e);
+        if (_items.isEmpty) _error = friendlyErrorMessage(e);
         _isLoading = false;
       });
+    } finally {
+      if (identical(_duringLoad, live)) _duringLoad = null;
     }
   }
 
@@ -222,12 +324,29 @@ class _NotificationCard extends StatelessWidget {
       'crisis_alert' => (Icons.warning_amber_rounded, MalvaColors.danger),
       'screening_crisis' => (Icons.warning_amber_rounded, MalvaColors.danger),
       'chat_message' => (Icons.chat_bubble_rounded, MalvaColors.orchid),
-      'session_reminder' => (Icons.schedule_rounded, MalvaColors.orchid),
+      'session_reminder' || 'session_reminder_day_before' => (
+          Icons.schedule_rounded,
+          MalvaColors.orchid
+        ),
       'session_reschedule_offer' || 'session_reschedule_offer_updated' => (
           Icons.event_repeat_rounded,
           MalvaColors.orchid
         ),
       'prescription_created' => (Icons.receipt_long_rounded, MalvaColors.mint),
+      'payment_confirmed' || 'session_earning_credited' => (
+          Icons.payments_outlined,
+          MalvaColors.mint
+        ),
+      'payment_deadline' => (Icons.hourglass_bottom_rounded, MalvaColors.amber),
+      'session_review_available' || 'package_review_available' => (
+          Icons.rate_review_rounded,
+          MalvaColors.orchid
+        ),
+      'package_expiring' => (Icons.event_busy_rounded, MalvaColors.amber),
+      'session_rescheduled_by_patient' => (
+          Icons.edit_calendar_rounded,
+          MalvaColors.orchid
+        ),
       'session_scheduled' => (Icons.event_available_rounded, MalvaColors.seed),
       'session_rescheduled' => (
           Icons.edit_calendar_rounded,

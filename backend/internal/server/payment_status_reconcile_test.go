@@ -135,6 +135,36 @@ func paymentStatusOf(t *testing.T, payload map[string]any) string {
 	return fmt.Sprint(raw["status"])
 }
 
+func TestPaymentDeadlineUsesOnlyAuthenticatedFutureExpiry(t *testing.T) {
+	gateway := &fakeStatusGateway{status: payment.GatewayStatus{Status: "pending", GrossAmount: "102000.00"}}
+	f := newReconcileFixture(t, gateway)
+	_, p := f.pendingPayment(t, 10*time.Second)
+	run := func() {
+		code, payload := f.statusResult(t, p.Reference)
+		if code != http.StatusOK || paymentStatusOf(t, payload) != "pending" {
+			t.Fatalf("unexpected response %d", code)
+		}
+	}
+	run()
+	gateway.status.ExpiresAt = clock.Now().Add(-time.Minute)
+	run()
+	if rows := noticeRowsByType(t, f.st, f.patient.ID)["payment_deadline"]; len(rows) != 0 {
+		t.Fatalf("no actionable deadline: %d", len(rows))
+	}
+	gateway.status.ExpiresAt = clock.Now().Add(time.Hour).Truncate(time.Second)
+	for range 2 {
+		run()
+	}
+	rows := noticeRowsByType(t, f.st, f.patient.ID)["payment_deadline"]
+	if len(rows) != 1 || !strings.Contains(rows[0].Body, notificationDateTime(gateway.status.ExpiresAt)+" WIB") {
+		t.Fatalf("expected one authoritative deadline notice, got %v", rows)
+	}
+	latest, err := f.st.GetPaymentByReference(t.Context(), p.Reference)
+	if err != nil || latest.ExpiresAt == nil || !latest.ExpiresAt.Equal(gateway.status.ExpiresAt) {
+		t.Fatalf("missing persisted gateway deadline: %v", err)
+	}
+}
+
 // Exercise the real HTTP gateway and persistence path, rather than a fake
 // StatusFetcher that bypasses provider response validation.
 func TestPaymentStatusReconcilesAuthenticatedCapture(t *testing.T) {
@@ -179,6 +209,9 @@ func TestPaymentStatusReconcilesAuthenticatedCapture(t *testing.T) {
 				if n := countSessionsForBooking(t, f.db, booking.ID); n != tc.wantSessions {
 					t.Fatalf("sessions=%d, want %d", n, tc.wantSessions)
 				}
+			}
+			if rows := noticeRowsByType(t, f.st, f.patient.ID)["payment_confirmed"]; len(rows) != tc.wantSessions {
+				t.Fatalf("payment confirmed notices = %d, want %d", len(rows), tc.wantSessions)
 			}
 		})
 	}

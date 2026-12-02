@@ -5,6 +5,7 @@ package payment
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // PaymentIntent hasil pembuatan transaksi di gateway (mis. Snap Midtrans).
@@ -47,6 +48,7 @@ type GatewayStatus struct {
 	StatusCode    string
 	GrossAmount   string
 	TransactionID string
+	ExpiresAt     time.Time
 }
 
 // StatusFetcher adalah kemampuan OPSIONAL gateway untuk ditanya status

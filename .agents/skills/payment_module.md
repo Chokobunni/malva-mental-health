@@ -33,3 +33,5 @@ Pembayaran konsultasi/paket via Midtrans Snap, dengan mode simulasi untuk dev/te
 - **Pendapatan profesional TIDAK diakui saat bayar** — diakui saat sesi `completed` (lihat care_session_module).
 - Otorisasi sebelum mutasi: `AuthorizePaymentByReference` wajib sebelum `MarkPaymentPaid` (cegah 403 yang terlanjur menandai lunas).
 - Gateway aktif bila `MALVA_PAYMENT_MODE=gateway` (wajib server key) atau server key diisi manual. Tanpa gateway → `s.payment = nil`.
+
+Notifikasi pembayaran berhasil dipicu oleh transisi status lunas. Batas waktu pembayaran pending memakai expiry dari pemeriksaan Midtrans terautentikasi dan hanya muncul sekali per pembayaran.

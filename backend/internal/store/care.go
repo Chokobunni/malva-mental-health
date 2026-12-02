@@ -583,6 +583,7 @@ func (s *Store) CreateCareSession(ctx context.Context, cs CareSession) (CareSess
 	if clash > 0 {
 		return CareSession{}, ErrCareSlotTaken
 	}
+	var lastCreditExpires time.Time
 	if cs.PackageID != nil && *cs.PackageID != "" {
 		var pkg CarePackage
 		err := tx.QueryRowContext(ctx, `SELECT status, expires_at, total_sessions,
@@ -601,6 +602,9 @@ func (s *Store) CreateCareSession(ctx context.Context, cs CareSession) (CareSess
 		}
 		if start.Add(time.Duration(cs.DurationMinutes) * time.Minute).After(pkg.ExpiresAt) {
 			return CareSession{}, ErrCarePackageExpired
+		}
+		if pkg.TotalSessions-pkg.UsedSessions == 2 {
+			lastCreditExpires = pkg.ExpiresAt
 		}
 		if pkg.UsedSessions >= pkg.TotalSessions {
 			return CareSession{}, ErrCarePackageExhausted
@@ -646,6 +650,10 @@ func (s *Store) CreateCareSession(ctx context.Context, cs CareSession) (CareSess
 	}
 	if err := tx.Commit(); err != nil {
 		return CareSession{}, err
+	}
+	if status == "scheduled" && !lastCreditExpires.IsZero() && s.careNoticeObserver != nil {
+		s.careNoticeObserver(ctx, CareNotice{Kind: "package_expiring", EntityID: *cs.PackageID,
+			PatientID: cs.PatientID, ProfessionalID: cs.ProfessionalID, ExpiresAt: lastCreditExpires})
 	}
 	_ = s.AddAuditLog(ctx, cs.PatientID, cs.PatientID, "care_session.created", "care_session", cs.ID,
 		map[string]any{"professional_id": cs.ProfessionalID, "scheduled_at": start.Format(time.RFC3339)})
@@ -796,6 +804,7 @@ func (s *Store) listCareSessions(ctx context.Context, userID, role, scope, patie
 // kolom cancelled_by diisi dengan actorID untuk audit (AC-2.3).
 func (s *Store) UpdateCareSessionStatus(ctx context.Context, sessionID, status, cancelReason, actorID string) (CareSession, error) {
 	status = strings.ToLower(strings.TrimSpace(status))
+	automatic := status == "finalize"
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return CareSession{}, err
@@ -941,6 +950,11 @@ func (s *Store) UpdateCareSessionStatus(ctx context.Context, sessionID, status, 
 	updated, err := s.GetCareSession(ctx, sessionID)
 	if err != nil {
 		return CareSession{}, err
+	}
+	if s.careNoticeObserver != nil && (status == "completed" || status == "no_show") &&
+		(!automatic || clock.Now().Before(start.Add(time.Duration(duration)*time.Minute+15*time.Minute))) {
+		s.careNoticeObserver(ctx, CareNotice{Kind: "session_finalized", EntityID: sessionID,
+			PatientID: updated.PatientID, ProfessionalID: updated.ProfessionalID, ScheduledAt: updated.ScheduledAt})
 	}
 	_ = s.AddAuditLog(ctx, actorID, updated.PatientID, "care_session."+status, "care_session", sessionID,
 		map[string]any{"reason": cancelReason, "cancelled_by": strings.TrimSpace(actorID)})

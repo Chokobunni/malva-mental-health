@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"malva/backend/internal/clock"
 )
 
 // MidtransConfig konfigurasi Midtrans Snap.
@@ -165,6 +167,7 @@ type midtransStatusResponse struct {
 	TransactionStatus string `json:"transaction_status"`
 	FraudStatus       string `json:"fraud_status"`
 	TransactionID     string `json:"transaction_id"`
+	ExpiryTime        string `json:"expiry_time"`
 	SignatureKey      string `json:"signature_key"`
 }
 
@@ -258,12 +261,17 @@ func (g *MidtransGateway) FetchStatus(ctx context.Context, orderID string) (Gate
 	default:
 		txStatus = "pending"
 	}
+	expires, err := time.ParseInLocation("2006-01-02 15:04:05", out.ExpiryTime, clock.Location())
+	if err != nil {
+		expires, _ = time.Parse(time.RFC3339, out.ExpiryTime)
+	}
 	return GatewayStatus{
 		Status:        txStatus,
 		FraudStatus:   strings.ToLower(strings.TrimSpace(out.FraudStatus)),
 		StatusCode:    statusCode,
 		GrossAmount:   strings.TrimSpace(out.GrossAmount),
 		TransactionID: strings.TrimSpace(out.TransactionID),
+		ExpiresAt:     expires,
 	}, nil
 }
 

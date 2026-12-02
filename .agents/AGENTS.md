@@ -344,6 +344,9 @@ Repo ini memakai tiga alat bantu. **Semuanya aktif default**, dan semuanya berad
 - Ringkasan Asesmen pasien memakai skor kanonis. Tombol rincian memakai panel jawaban yang sama dengan chat.
 - Daftar Notifikasi memakai waktu WIB dengan nama hari dan bulan lengkap, nama lawan sesi, serta istilah Profil Klinis. URL video tetap tersedia di detail sesi. Berbagi worksheet memublikasikan kartu chat dan tidak menambah entri Notifikasi Profesional.
 
+- Notifikasi konsultasi menggunakan transaksi yang baru terjadi. H-1 kedua peran dikirim pukul 09.00 WIB pada hari sebelum jadwal. Peringatan paket dikirim saat tersedia satu kredit atau 24 jam sebelum berakhir ketika masih ada kredit, satu kali per paket. Batas bayar hanya tersedia bila status Midtrans terautentikasi memberikan waktu untuk transaksi pending.
+- Ulasan mengikuti hak sesi/paket dan honorarium mengikuti saldo tersimpan saat sesi diselesaikan. Percakapan konsultasi membatasi kartu notifikasi ke satu per pasangan dalam dua menit. Peristiwa tersimpan dikirim langsung ke halaman Notifikasi.
+
 ## Kontrak koreksi rilis mobile (2026-11-05)
 
 - Home pasien menampilkan Sesi berjalan dan Video call mendatang dengan foto profesional; kegagalan satu scope tidak menghilangkan scope lain, dan respons akun lama tidak boleh mengganti data akun baru.

@@ -144,7 +144,8 @@ func (s *Server) rescheduleCareSession(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	updated, warnings := s.syncRescheduledCareSession(r.Context(), updated)
-	s.notifyCareRescheduled(r.Context(), updated)
+	s.notifyCareSession(r.Context(), updated.PatientID, "session_rescheduled", updated)
+	s.notifyCareSession(r.Context(), updated.ProfessionalID, "session_rescheduled_by_patient", updated)
 	writeCareRescheduleResult(w, claims.Role, updated, warnings)
 }
 

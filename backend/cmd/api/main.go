@@ -80,6 +80,11 @@ func run() error {
 			if err != nil && ctx.Err() == nil {
 				logger.Warn("gagal memproses tawaran waktu khusus kedaluwarsa", "error", err)
 			}
+			noticeCtx, noticeCancel := context.WithTimeout(ctx, 15*time.Second)
+			if err := app.RunCareNotices(noticeCtx); err != nil && ctx.Err() == nil {
+				logger.Warn("care notices sweep failed", "error", err)
+			}
+			noticeCancel()
 			select {
 			case <-ctx.Done():
 				return

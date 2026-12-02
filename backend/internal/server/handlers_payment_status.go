@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"malva/backend/internal/auth"
+	"malva/backend/internal/clock"
 	"malva/backend/internal/payment"
 	"malva/backend/internal/store"
 )
@@ -64,7 +65,7 @@ func (s *Server) getPaymentStatus(w http.ResponseWriter, r *http.Request, claims
 		// gateway). Tanya langsung ke gateway agar pasien yang SUDAH membayar
 		// tidak menunggu 5 menit lalu menyerah. Best-effort: apa pun yang
 		// gagal di sini tidak boleh menggagalkan respons.
-		payment = s.reconcilePendingPayment(r, payment)
+		payment = s.reconcilePendingPayment(r, payment, booking, paymentReconcileMinAge)
 	}
 	if payment.Status == "paid" {
 		// Best-effort: kegagalan aktivasi TIDAK menggagalkan pemeriksaan status
@@ -108,7 +109,7 @@ const paymentReconcileMinAge = 5 * time.Second
 //
 // Idempoten: MarkPaymentPaid menolak payment yang bukan `pending`, dan
 // activatePaidBooking menjaga sesi lewat GetCareSessionByBookingID.
-func (s *Server) reconcilePendingPayment(r *http.Request, p store.Payment) store.Payment {
+func (s *Server) reconcilePendingPayment(r *http.Request, p store.Payment, booking store.Booking, minAge time.Duration) store.Payment {
 	if s.payment == nil {
 		return p
 	}
@@ -119,7 +120,7 @@ func (s *Server) reconcilePendingPayment(r *http.Request, p store.Payment) store
 	if !strings.EqualFold(strings.TrimSpace(p.Gateway), "midtrans") {
 		return p
 	}
-	if p.CreatedAt.IsZero() || time.Since(p.CreatedAt) < paymentReconcileMinAge {
+	if p.CreatedAt.IsZero() || time.Since(p.CreatedAt) < minAge {
 		return p
 	}
 	status, err := fetcher.FetchStatus(r.Context(), p.Reference)
@@ -142,6 +143,11 @@ func (s *Server) reconcilePendingPayment(r *http.Request, p store.Payment) store
 		if parseGrossAmount(status.GrossAmount) != p.GrossAmount+p.ServiceFeeAmount {
 			return p
 		}
+	case "pending":
+		if status.ExpiresAt.After(clock.Now()) && parseGrossAmount(status.GrossAmount) == p.GrossAmount+p.ServiceFeeAmount {
+			s.recordPaymentDeadline(r, p, booking, status.ExpiresAt)
+		}
+		return p
 	case "expire", "cancel", "deny":
 		terminal := map[string]string{"expire": "expired", "cancel": "cancelled", "deny": "deny"}[strings.ToLower(strings.TrimSpace(status.Status))]
 		if err := s.store.SetPaymentTerminal(r.Context(), p.Reference, terminal); err != nil {
@@ -173,11 +179,30 @@ func (s *Server) reconcilePendingPayment(r *http.Request, p store.Payment) store
 		}
 		return p
 	}
+	s.notifyPaymentConfirmed(r, fresh)
 	if _, aerr := s.activatePaidBooking(r, fresh); aerr != nil && s.logger != nil {
 		s.logger.Warn("aktivasi setelah cek status gateway gagal",
 			"reference", p.Reference, "error", aerr)
 	}
 	return fresh
+}
+
+func (s *Server) recordPaymentDeadline(r *http.Request, p store.Payment, booking store.Booking, expires time.Time) {
+	if booking.SlotTime == "" || booking.Status != "pending" {
+		return
+	}
+	saved, err := s.store.SavePendingPaymentDeadline(r.Context(), p.ID, expires, clock.Now())
+	if err != nil {
+		s.logger.Warn("gagal menyimpan batas waktu pembayaran", "error", err)
+		return
+	}
+	if saved {
+		stamp := notificationTimestamp(expires)
+		s.notifyPatient(r, booking.PatientID, "payment_deadline", "", "", map[string]string{
+			"professional_id": booking.ProfessionalID, "payment_id": p.ID,
+			"event_key": p.ID, "expires_at": stamp,
+		})
+	}
 }
 
 // paymentConfigHandler menangani GET /v1/config/payment (publik).

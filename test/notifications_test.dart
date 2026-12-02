@@ -9,6 +9,7 @@ import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/providers/providers.dart';
 import 'package:malva_mental_health/src/screens/notifications_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
+import 'package:malva_mental_health/src/services/realtime_service.dart';
 import 'package:malva_mental_health/src/widgets/mini_summary.dart';
 
 const _session = AuthSession(
@@ -42,6 +43,24 @@ class _FakeClient extends http.BaseClient {
   }
 }
 
+class _TestRealtime extends RealtimeService {
+  _TestRealtime() : super(accessToken: 'test', baseUrl: 'http://backend.test');
+
+  final controller = StreamController<RealtimeEvent>.broadcast();
+
+  @override
+  Stream<RealtimeEvent> get events => controller.stream;
+
+  @override
+  void connect() {}
+
+  @override
+  Future<void> dispose() async {
+    unawaited(controller.close());
+    await super.dispose();
+  }
+}
+
 void main() {
   testWidgets('notifications screen menampilkan empty state', (tester) async {
     await tester.pumpWidget(
@@ -53,6 +72,54 @@ void main() {
     // Tanpa backend: tampil pesan mode offline yang ramah.
     expect(find.textContaining('Mode offline'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'shows live notifications once and ignores stale or foreign events',
+      (tester) async {
+    final pendingHistory = Completer<http.Response>();
+    final live = _TestRealtime();
+    final api = MalvaApiClient(
+      baseUrl: 'http://backend.test',
+      httpClient: _FakeClient((_) => pendingHistory.future),
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        notificationsRealtimeFactoryProvider.overrideWithValue(
+          ({required accessToken, required baseUrl}) => live,
+        ),
+      ],
+      child: MaterialApp(
+          home: NotificationsScreen(session: _session, apiClient: api)),
+    ));
+    const notice = <String, dynamic>{
+      'id': 'new',
+      'user_id': 'user_pasien_1',
+      'type': 'session_reminder_day_before',
+      'title': 'Pengingat Jadwal H-1 (Besok)',
+      'body': 'Sesi dengan dr. Sinta.',
+      'created_at': '2026-12-02T09:00:00+07:00',
+    };
+    live.controller
+        .add(const RealtimeEvent(type: 'notification.created', data: notice));
+    live.controller
+        .add(const RealtimeEvent(type: 'notification.created', data: notice));
+    live.controller
+        .add(const RealtimeEvent(type: 'notification.created', data: {
+      'id': 'foreign',
+      'user_id': 'other',
+      'type': 'session_reminder_day_before',
+      'title': 'Kartu akun lain',
+    }));
+    await tester.pump();
+    expect(find.text('Pengingat Jadwal H-1 (Besok)'), findsOneWidget);
+    expect(find.text('Kartu akun lain'), findsNothing);
+    pendingHistory.complete(http.Response(
+        jsonEncode({'notifications': []}), 200,
+        headers: {'content-type': 'application/json'}));
+    await tester.pumpAndSettle();
+    expect(find.text('Notifikasi (1)'), findsOneWidget);
+    expect(find.text('Pengingat Jadwal H-1 (Besok)'), findsOneWidget);
   });
 
   testWidgets('mini summary menampilkan tiles + goals streak', (tester) async {

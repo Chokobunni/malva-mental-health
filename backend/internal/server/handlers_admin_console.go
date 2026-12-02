@@ -207,6 +207,7 @@ func (s *Server) overrideAdminPayment(w http.ResponseWriter, r *http.Request, cl
 		}
 		// Aktivasi best-effort: kegagalan TIDAK membatalkan status lunas (sama
 		// seperti markPaymentPaid); cukup dicatat.
+		s.notifyPaymentConfirmed(r, updated)
 		if _, aerr := s.activatePaidBooking(r, updated); aerr != nil && s.logger != nil {
 			s.logger.Warn("aktivasi setelah override lunas admin gagal",
 				"payment", paymentID, "error", aerr)
