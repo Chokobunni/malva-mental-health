@@ -1976,8 +1976,9 @@ func (s *Server) notifyChatMessage(ctx context.Context, message store.ChatMessag
 	kind, title := "chat_message", name
 	if patientNotice {
 		kind = "patient_consultation_message"
-		title, body = careNotificationCopy(kind, "professional", name, time.Time{}, time.Time{}, 0)
-	} else if r := []rune(body); len(r) > 120 {
+		title = name
+	}
+	if r := []rune(body); len(r) > 120 {
 		body = string(r[:120])
 	}
 	s.persistNotification(ctx, store.Notification{
