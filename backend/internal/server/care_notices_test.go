@@ -139,7 +139,11 @@ func TestProfessionalConsultationNoticeBeforeSessionAndRetry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer rows.Close()
+		defer func() {
+			if err := rows.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		expected := make(map[string]bool, len(bodies))
 		for _, body := range bodies {
 			expected[body] = true
