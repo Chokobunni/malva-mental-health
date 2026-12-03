@@ -125,14 +125,36 @@ func TestProfessionalConsultationNoticeBeforeSessionAndRetry(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	check := func(want int) {
+	check := func(want int, bodies ...string) {
 		t.Helper()
 		var count int
-		var copyMatches bool
-		if err := db.QueryRow(`SELECT COUNT(*), COALESCE(bool_and(n.title='Pesan Baru dari Pasien' AND n.body NOT LIKE '%meet.google.com%'), true)
+		var titleMatches bool
+		if err := db.QueryRow(`SELECT COUNT(*), COALESCE(bool_and(n.title=$2), true)
 			FROM notifications n JOIN notification_outbox o ON o.notification_id=n.id
-			WHERE n.user_id=$1 AND n.type='patient_consultation_message'`, f.prof.ID).Scan(&count, &copyMatches); err != nil || count != want || !copyMatches {
-			t.Fatalf("chat outbox count=%d want=%d copyMatches=%v err=%v", count, want, copyMatches, err)
+			WHERE n.user_id=$1 AND n.type='patient_consultation_message'`, f.prof.ID, f.patient.DisplayName).Scan(&count, &titleMatches); err != nil || count != want || !titleMatches {
+			t.Fatalf("chat outbox count=%d want=%d titleMatches=%v err=%v", count, want, titleMatches, err)
+		}
+		rows, err := db.Query(`SELECT n.body FROM notifications n JOIN notification_outbox o ON o.notification_id=n.id
+			WHERE n.user_id=$1 AND n.type='patient_consultation_message'`, f.prof.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		expected := make(map[string]bool, len(bodies))
+		for _, body := range bodies {
+			expected[body] = true
+		}
+		for rows.Next() {
+			var body string
+			if err := rows.Scan(&body); err != nil {
+				t.Fatal(err)
+			}
+			if !expected[body] {
+				t.Fatalf("chat push body=%q tidak cocok dengan isi chat", body)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
 		}
 	}
 	f.srv.notifyChatMessage(ctx, message, f.prof.ID, store.ChatAccess{})
@@ -141,11 +163,12 @@ func TestProfessionalConsultationNoticeBeforeSessionAndRetry(t *testing.T) {
 	for range 2 {
 		f.srv.notifyChatMessage(ctx, message, f.prof.ID, store.ChatAccess{NextSession: &tomorrow})
 	}
-	check(1)
+	check(1, "Sampai besok.")
 	next := message
 	next.ID = generateChatMessageID()
+	next.Text = strings.Repeat("x", 130)
 	f.srv.notifyChatMessage(ctx, next, f.prof.ID, store.ChatAccess{NextSession: &tomorrow})
-	check(2)
+	check(2, "Sampai besok.", next.Text[:120])
 	if len(noticeRowsByType(t, st, f.prof.ID)["patient_consultation_message"]) != 0 {
 		t.Fatal("chat push appeared in history")
 	}
