@@ -17,6 +17,33 @@ func TestPatientRescheduleCutoffIncludesExactly24Hours(t *testing.T) {
 	}
 }
 
+func TestPatientRescheduleEligibilityCanDisable24HourCutoffForTesting(t *testing.T) {
+	now := time.Date(2026, 12, 2, 15, 0, 0, 0, clock.Location())
+	session := CareSession{
+		Status:                     "scheduled",
+		ScheduledAt:                now.Add(time.Hour),
+		PatientRescheduleRemaining: 1,
+	}
+	if err := (&Store{}).patientRescheduleEligibility(session, now); err == nil {
+		t.Fatal("normal mode should keep the 24-hour cutoff")
+	}
+	store := &Store{patientRescheduleCutoffDisabled: true}
+	if err := store.patientRescheduleEligibility(session, now); err != nil {
+		t.Fatalf("testing mode should bypass the 24-hour cutoff: %v", err)
+	}
+}
+
+func TestPatientRescheduleTargetCanDisableTwoHourLeadTimeForTesting(t *testing.T) {
+	now := time.Date(2026, 12, 2, 15, 0, 0, 0, clock.Location())
+	soon := now.Add(time.Hour)
+	if patientRescheduleTargetAllowed(now, soon, true, false) {
+		t.Fatal("normal mode should keep the two-hour target lead time")
+	}
+	if !patientRescheduleTargetAllowed(now, soon, true, true) {
+		t.Fatal("testing mode should allow a same-day reschedule target")
+	}
+}
+
 func TestOfferDeadlineUsesEarliestStart(t *testing.T) {
 	at := time.Date(2026, 12, 2, 9, 0, 0, 0, clock.Location())
 	for _, tc := range []struct {

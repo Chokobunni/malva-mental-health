@@ -27,6 +27,14 @@ func patientRescheduleAllowed(now, scheduled time.Time) bool {
 	return !now.After(scheduled.Add(-24 * time.Hour))
 }
 
+func patientRescheduleAllowedForStore(now, scheduled time.Time, cutoffDisabled bool) bool {
+	return cutoffDisabled || patientRescheduleAllowed(now, scheduled)
+}
+
+func patientRescheduleTargetAllowed(now, at time.Time, patient, leadTimeDisabled bool) bool {
+	return at.After(now) && (!patient || leadTimeDisabled || !at.Before(now.Add(2*time.Hour)))
+}
+
 func offerDeadline(now, original, proposed time.Time) (time.Time, string) {
 	end, reason := now.Add(24*time.Hour), "response_window"
 	if original.Before(end) {
@@ -50,10 +58,14 @@ func lockCareReschedule(ctx context.Context, tx *sql.Tx, id string) (CareSession
 }
 
 func patientRescheduleEligibility(cs CareSession, now time.Time) error {
+	return patientRescheduleEligibilityForStore(cs, now, false)
+}
+
+func patientRescheduleEligibilityForStore(cs CareSession, now time.Time, cutoffDisabled bool) error {
 	switch {
 	case cs.Status != "scheduled":
 		return rescheduleRule("Hanya sesi terjadwal yang bisa dipindahkan.")
-	case !patientRescheduleAllowed(now, cs.ScheduledAt):
+	case !patientRescheduleAllowedForStore(now, cs.ScheduledAt, cutoffDisabled):
 		return rescheduleRule("Reschedule pasien minimal 24 jam sebelum sesi.")
 	case cs.PatientRescheduleRemaining == 0:
 		return rescheduleRule("Kuota reschedule sesi sudah habis (0/1).")
@@ -66,11 +78,15 @@ func patientRescheduleEligibility(cs CareSession, now time.Time) error {
 	return nil
 }
 
-func validateRescheduleTarget(ctx context.Context, db careScheduleReader, cs CareSession, now, at time.Time, patient bool) error {
+func (s *Store) patientRescheduleEligibility(cs CareSession, now time.Time) error {
+	return patientRescheduleEligibilityForStore(cs, now, s.patientRescheduleCutoffDisabled)
+}
+
+func validateRescheduleTarget(ctx context.Context, db careScheduleReader, cs CareSession, now, at time.Time, patient, leadTimeDisabled bool) error {
 	if at.Equal(cs.ScheduledAt) {
 		return rescheduleRule("Pilih waktu yang berbeda dari jadwal saat ini.")
 	}
-	if !at.After(now) || (patient && at.Before(now.Add(2*time.Hour))) {
+	if !patientRescheduleTargetAllowed(now, at, patient, leadTimeDisabled) {
 		return rescheduleRule("Pilih waktu yang masih tersedia. Slot pasien minimal 2 jam dari sekarang.")
 	}
 	if cs.PackageID == nil {
@@ -159,7 +175,7 @@ func (s *Store) CareRescheduleSlots(ctx context.Context, sessionID string, day t
 		return nil, err
 	}
 	now := clock.Now()
-	if err := patientRescheduleEligibility(cs, now); err != nil {
+	if err := s.patientRescheduleEligibility(cs, now); err != nil {
 		return nil, err
 	}
 	starts, err := regularRescheduleStarts(ctx, s.db, cs, day)
@@ -168,7 +184,7 @@ func (s *Store) CareRescheduleSlots(ctx context.Context, sessionID string, day t
 	}
 	out := make([]time.Time, 0, len(starts))
 	for _, at := range starts {
-		if err := validateRescheduleTarget(ctx, s.db, cs, now, at, true); err != nil {
+		if err := validateRescheduleTarget(ctx, s.db, cs, now, at, true, s.patientBookingLeadTimeDisabled); err != nil {
 			if errors.Is(err, ErrCareRescheduleRule) {
 				continue
 			}
@@ -202,10 +218,10 @@ func (s *Store) RescheduleCareSession(ctx context.Context, sessionID string, at 
 		return CareSession{}, err
 	}
 	now := clock.Now()
-	if err := patientRescheduleEligibility(cs, now); err != nil {
+	if err := s.patientRescheduleEligibility(cs, now); err != nil {
 		return CareSession{}, err
 	}
-	if err := validateRescheduleTarget(ctx, tx, cs, now, at, true); err != nil {
+	if err := validateRescheduleTarget(ctx, tx, cs, now, at, true, s.patientBookingLeadTimeDisabled); err != nil {
 		return CareSession{}, err
 	}
 	starts, err := regularRescheduleStarts(ctx, tx, cs, at)
@@ -229,7 +245,8 @@ func (s *Store) RescheduleCareSession(ctx context.Context, sessionID string, at 
 	if taken {
 		return CareSession{}, ErrCareSlotTaken
 	}
-	if !patientRescheduleAllowed(clock.Now(), cs.ScheduledAt) || at.Before(clock.Now().Add(2*time.Hour)) {
+	if !patientRescheduleAllowedForStore(clock.Now(), cs.ScheduledAt, s.patientRescheduleCutoffDisabled) ||
+		!patientRescheduleTargetAllowed(clock.Now(), at, true, s.patientBookingLeadTimeDisabled) {
 		return CareSession{}, rescheduleRule("Batas waktu reschedule atau slot pilihan sudah lewat.")
 	}
 	if cs.RescheduleOffer != nil && cs.RescheduleOffer.FollowUpRequired {

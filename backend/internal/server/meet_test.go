@@ -3,9 +3,23 @@ package server
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"malva/backend/internal/store"
 )
+
+func TestSessionReminderWindowUsesConfiguredBounds(t *testing.T) {
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, wibLoc)
+	from, to := sessionReminderWindow(now, 1, 2)
+	if !from.Equal(now.Add(time.Minute)) || !to.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("testing reminder window = %s..%s", from, to)
+	}
+
+	from, to = sessionReminderWindow(now, 0, 0)
+	if !from.Equal(now.Add(15*time.Minute)) || !to.Equal(now.Add(25*time.Minute)) {
+		t.Fatalf("invalid reminder bounds should use production defaults, got %s..%s", from, to)
+	}
+}
 
 // TestIsGoogleMeetURL memastikan pengenalan link Google Meet benar, termasuk
 // saat menolak link penyedia lama (Jitsi) agar bisa diganti.

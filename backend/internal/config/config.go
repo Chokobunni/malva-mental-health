@@ -18,10 +18,16 @@ type Config struct {
 	// FCMProjectID adalah Firebase project ID untuk push notification.
 	// Kosong = otomatis dibaca dari `project_id` pada kredensial service
 	// account, sehingga backend selalu sinkron dengan project Firebase.
-	FCMProjectID       string
-	MaxLoginAttempts   int
-	LockoutDuration    int
-	MaxRequestBodySize int64
+	FCMProjectID                   string
+	MaxLoginAttempts               int
+	LockoutDuration                int
+	RateLimitRequestsPerMinute     int
+	DisableBookingLeadTime         bool
+	DisablePatientRescheduleCutoff bool
+	SessionReminderMinMinutes      int
+	SessionReminderMaxMinutes      int
+	SessionReminderSweepMinutes    int
+	MaxRequestBodySize             int64
 	// GoogleClientID adalah Web OAuth Client ID untuk verifikasi Google Sign-In.
 	// Kosong = endpoint /v1/auth/google nonaktif dengan pesan yang jelas.
 	GoogleClientID string
@@ -55,36 +61,52 @@ type Config struct {
 
 // PaymentModeSimulation / PaymentModeGateway nilai valid MALVA_PAYMENT_MODE.
 const (
-	PaymentModeSimulation = "simulation"
-	PaymentModeGateway    = "gateway"
+	PaymentModeSimulation              = "simulation"
+	PaymentModeGateway                 = "gateway"
+	DefaultMaxLoginAttempts            = 5
+	DefaultLockoutDurationMinutes      = 15
+	DefaultRateLimitRequestsPerMinute  = 20
+	DefaultSessionReminderMinMinutes   = 15
+	DefaultSessionReminderMaxMinutes   = 25
+	DefaultSessionReminderSweepMinutes = 10
 )
 
 func Load() (Config, error) {
 	cfg := Config{
-		HTTPAddr:                  getenv("MALVA_HTTP_ADDR", ":8080"),
-		LogLevel:                  strings.ToLower(getenv("MALVA_LOG_LEVEL", "info")),
-		DatabaseURL:               os.Getenv("MALVA_DATABASE_URL"),
-		JWTSecret:                 os.Getenv("MALVA_JWT_SECRET"),
-		AllowedOrigins:            splitCSV(getenv("MALVA_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173,http://localhost:8080")),
-		FCMCredentialsFile:        os.Getenv("MALVA_FCM_CREDENTIALS_FILE"),
-		FCMCredentialsJSON:        os.Getenv("MALVA_FCM_CREDENTIALS_JSON"),
-		FCMProjectID:              os.Getenv("MALVA_FCM_PROJECT_ID"),
-		MaxLoginAttempts:          5,
-		LockoutDuration:           15,
-		MaxRequestBodySize:        1 << 20,
-		GoogleClientID:            os.Getenv("MALVA_GOOGLE_CLIENT_ID"),
-		GoogleClientSecret:        os.Getenv("MALVA_GOOGLE_CLIENT_SECRET"),
-		GoogleRefreshTokenTTLDays: getenvInt("MALVA_GOOGLE_REFRESH_TOKEN_TTL_DAYS", 7),
-		PaymentMode:               strings.ToLower(getenv("MALVA_PAYMENT_MODE", PaymentModeSimulation)),
-		MidtransServerKey:         os.Getenv("MALVA_MIDTRANS_SERVER_KEY"),
-		MidtransClientKey:         os.Getenv("MALVA_MIDTRANS_CLIENT_KEY"),
-		MidtransEnv:               strings.ToLower(getenv("MALVA_MIDTRANS_ENV", "sandbox")),
-		MidtransSnapBase:          strings.TrimRight(os.Getenv("MALVA_MIDTRANS_SNAP_BASE"), "/"),
-		FonnteToken:               strings.TrimSpace(os.Getenv("MALVA_FONNTE_TOKEN")),
-		FonnteBaseURL:             strings.TrimRight(getenv("MALVA_FONNTE_BASE_URL", "https://api.fonnte.com"), "/"),
-		UploadDir:                 getenv("MALVA_UPLOAD_DIR", "./uploads"),
-		MaxImageSize:              5 << 20,  // 5 MB
-		MaxVideoSize:              20 << 20, // 20 MB
+		HTTPAddr:                       getenv("MALVA_HTTP_ADDR", ":8080"),
+		LogLevel:                       strings.ToLower(getenv("MALVA_LOG_LEVEL", "info")),
+		DatabaseURL:                    os.Getenv("MALVA_DATABASE_URL"),
+		JWTSecret:                      os.Getenv("MALVA_JWT_SECRET"),
+		AllowedOrigins:                 splitCSV(getenv("MALVA_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173,http://localhost:8080")),
+		FCMCredentialsFile:             os.Getenv("MALVA_FCM_CREDENTIALS_FILE"),
+		FCMCredentialsJSON:             os.Getenv("MALVA_FCM_CREDENTIALS_JSON"),
+		FCMProjectID:                   os.Getenv("MALVA_FCM_PROJECT_ID"),
+		MaxLoginAttempts:               positiveEnvInt("MALVA_MAX_LOGIN_ATTEMPTS", DefaultMaxLoginAttempts),
+		LockoutDuration:                positiveEnvInt("MALVA_LOCKOUT_DURATION_MINUTES", DefaultLockoutDurationMinutes),
+		RateLimitRequestsPerMinute:     positiveEnvInt("MALVA_RATE_LIMIT_REQUESTS_PER_MINUTE", DefaultRateLimitRequestsPerMinute),
+		DisableBookingLeadTime:         getenvBool("MALVA_DISABLE_BOOKING_LEAD_TIME", false),
+		DisablePatientRescheduleCutoff: getenvBool("MALVA_DISABLE_PATIENT_RESCHEDULE_CUTOFF", false),
+		SessionReminderMinMinutes:      positiveEnvInt("MALVA_SESSION_REMINDER_MIN_MINUTES", DefaultSessionReminderMinMinutes),
+		SessionReminderMaxMinutes:      positiveEnvInt("MALVA_SESSION_REMINDER_MAX_MINUTES", DefaultSessionReminderMaxMinutes),
+		SessionReminderSweepMinutes:    positiveEnvInt("MALVA_SESSION_REMINDER_SWEEP_MINUTES", DefaultSessionReminderSweepMinutes),
+		MaxRequestBodySize:             1 << 20,
+		GoogleClientID:                 os.Getenv("MALVA_GOOGLE_CLIENT_ID"),
+		GoogleClientSecret:             os.Getenv("MALVA_GOOGLE_CLIENT_SECRET"),
+		GoogleRefreshTokenTTLDays:      getenvInt("MALVA_GOOGLE_REFRESH_TOKEN_TTL_DAYS", 7),
+		PaymentMode:                    strings.ToLower(getenv("MALVA_PAYMENT_MODE", PaymentModeSimulation)),
+		MidtransServerKey:              os.Getenv("MALVA_MIDTRANS_SERVER_KEY"),
+		MidtransClientKey:              os.Getenv("MALVA_MIDTRANS_CLIENT_KEY"),
+		MidtransEnv:                    strings.ToLower(getenv("MALVA_MIDTRANS_ENV", "sandbox")),
+		MidtransSnapBase:               strings.TrimRight(os.Getenv("MALVA_MIDTRANS_SNAP_BASE"), "/"),
+		FonnteToken:                    strings.TrimSpace(os.Getenv("MALVA_FONNTE_TOKEN")),
+		FonnteBaseURL:                  strings.TrimRight(getenv("MALVA_FONNTE_BASE_URL", "https://api.fonnte.com"), "/"),
+		UploadDir:                      getenv("MALVA_UPLOAD_DIR", "./uploads"),
+		MaxImageSize:                   5 << 20,  // 5 MB
+		MaxVideoSize:                   20 << 20, // 20 MB
+	}
+	if cfg.SessionReminderMaxMinutes < cfg.SessionReminderMinMinutes {
+		cfg.SessionReminderMinMinutes = DefaultSessionReminderMinMinutes
+		cfg.SessionReminderMaxMinutes = DefaultSessionReminderMaxMinutes
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("MALVA_DATABASE_URL is required")
@@ -141,6 +163,26 @@ func getenvInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+func positiveEnvInt(key string, fallback int) int {
+	value := getenvInt(key, fallback)
+	if value <= 0 {
+		return fallback
+	}
+	return value
+}
+
+func getenvBool(key string, fallback bool) bool {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
 }
 
 func splitCSV(value string) []string {

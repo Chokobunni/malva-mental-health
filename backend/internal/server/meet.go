@@ -11,6 +11,7 @@ import (
 
 	"malva/backend/internal/auth"
 	"malva/backend/internal/clock"
+	"malva/backend/internal/config"
 	googlecal "malva/backend/internal/google"
 	"malva/backend/internal/store"
 )
@@ -741,18 +742,18 @@ func (s *Server) ensureMeetLinkHandler(w http.ResponseWriter, r *http.Request, c
 }
 
 // RunSessionReminders mengirim pengingat untuk sesi yang akan dimulai dalam
-// 15-25 menit ke pasien dan profesional. Dipanggil berkala oleh sweeper di
+// jendela yang dikonfigurasi ke pasien dan profesional. Dipanggil berkala oleh sweeper di
 // cmd/api. Mengembalikan jumlah sesi yang diproses.
 //
-// Jendela 10 menit dibuat lebih lebar/lebih rapat dari interval ticker (10
-// menit) agar setiap sesi tepat masuk satu kali. Kolom reminder_sent_at
-// mencegah pengingat ganda.
+// Window reminder mengikuti konfigurasi dan kolom reminder_sent_at mencegah
+// pengingat ganda meskipun sweep berjalan berulang.
 func (s *Server) RunSessionReminders(ctx context.Context) (int, error) {
 	now := clock.Now()
 	if s.store == nil {
 		return 0, errors.New("store belum diinisialisasi")
 	}
-	sessions, err := s.store.ListSessionsForReminder(ctx, now.Add(15*time.Minute), now.Add(25*time.Minute))
+	from, to := sessionReminderWindow(now, s.cfg.SessionReminderMinMinutes, s.cfg.SessionReminderMaxMinutes)
+	sessions, err := s.store.ListSessionsForReminder(ctx, from, to)
 	if err != nil {
 		return 0, err
 	}
@@ -778,6 +779,14 @@ func (s *Server) RunSessionReminders(ctx context.Context) (int, error) {
 		sent++
 	}
 	return sent, nil
+}
+
+func sessionReminderWindow(now time.Time, minMinutes, maxMinutes int) (time.Time, time.Time) {
+	if minMinutes <= 0 || maxMinutes < minMinutes {
+		minMinutes = config.DefaultSessionReminderMinMinutes
+		maxMinutes = config.DefaultSessionReminderMaxMinutes
+	}
+	return now.Add(time.Duration(minMinutes) * time.Minute), now.Add(time.Duration(maxMinutes) * time.Minute)
 }
 
 // RunMeetLinkBackfill membuat link Meet untuk sesi video terjadwal yang belum

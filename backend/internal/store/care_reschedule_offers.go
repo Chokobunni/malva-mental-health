@@ -56,7 +56,7 @@ func (s *Store) CreateCareRescheduleOffer(ctx context.Context, sessionID string,
 	if cs.RescheduleOffer != nil && cs.RescheduleOffer.Status == "pending" {
 		return CareRescheduleChange{}, rescheduleRule("Selesaikan tawaran sebelumnya terlebih dahulu.")
 	}
-	if err := validateRescheduleTarget(ctx, tx, cs, now, at, false); err != nil {
+	if err := validateRescheduleTarget(ctx, tx, cs, now, at, false, false); err != nil {
 		return CareRescheduleChange{}, err
 	}
 	taken, err := rescheduleSlotClashes(ctx, tx, cs, at)
@@ -138,7 +138,7 @@ func (s *Store) ResolveCareRescheduleOffer(ctx context.Context, sessionID, offer
 	case action == "reject":
 		status = "rejected"
 	case action == "accept":
-		err := validateRescheduleTarget(ctx, tx, cs, now, offer.ProposedScheduledAt, false)
+		err := validateRescheduleTarget(ctx, tx, cs, now, offer.ProposedScheduledAt, false, false)
 		if err != nil && !errors.Is(err, ErrCareRescheduleRule) {
 			return CareRescheduleChange{}, err
 		}

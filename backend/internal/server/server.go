@@ -164,15 +164,19 @@ type passwordChangeRequest struct {
 const refreshSessionTTL = 30 * 24 * time.Hour
 
 func New(cfg config.Config, authManager auth.Manager, st *store.Store, hub *realtime.Hub, logger *slog.Logger) *Server {
+	if st != nil {
+		st.SetPatientBookingLeadTimeDisabled(cfg.DisableBookingLeadTime)
+		st.SetPatientRescheduleCutoffDisabled(cfg.DisablePatientRescheduleCutoff)
+	}
 	srv := &Server{
 		cfg:       cfg,
 		auth:      authManager,
 		store:     st,
 		hub:       hub,
 		logger:    logger,
-		limits:    newRateLimiter(20, time.Minute),
+		limits:    newRateLimiter(effectiveRateLimit(cfg.RateLimitRequestsPerMinute), time.Minute),
 		secLogger: security.NewSecurityLogger(logger),
-		lockout:   security.NewAccountLockout(cfg.MaxLoginAttempts, time.Duration(cfg.LockoutDuration)*time.Minute, time.Duration(cfg.LockoutDuration)*time.Minute),
+		lockout:   security.NewAccountLockout(effectiveMaxLoginAttempts(cfg.MaxLoginAttempts), time.Duration(effectiveLockoutDuration(cfg.LockoutDuration))*time.Minute, time.Duration(effectiveLockoutDuration(cfg.LockoutDuration))*time.Minute),
 		sessions:  security.NewSessionManager(),
 	}
 	// Gateway pembayaran aktif bila mode gateway (wajib server key, sudah
@@ -213,6 +217,27 @@ func New(cfg config.Config, authManager auth.Manager, st *store.Store, hub *real
 		st.SetCareNoticeObserver(srv.emitCareNotice)
 	}
 	return srv
+}
+
+func effectiveRateLimit(value int) int {
+	if value <= 0 {
+		return config.DefaultRateLimitRequestsPerMinute
+	}
+	return value
+}
+
+func effectiveMaxLoginAttempts(value int) int {
+	if value <= 0 {
+		return config.DefaultMaxLoginAttempts
+	}
+	return value
+}
+
+func effectiveLockoutDuration(value int) int {
+	if value <= 0 {
+		return config.DefaultLockoutDurationMinutes
+	}
+	return value
 }
 
 func (s *Server) Routes() http.Handler {

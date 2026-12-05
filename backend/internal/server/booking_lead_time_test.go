@@ -10,6 +10,7 @@ import (
 
 	"malva/backend/internal/auth"
 	"malva/backend/internal/clock"
+	"malva/backend/internal/config"
 )
 
 func TestPatientBookingLeadTime(t *testing.T) {
@@ -30,6 +31,112 @@ func TestPatientBookingLeadTime(t *testing.T) {
 				t.Fatalf("allowed=%v want=%v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPatientBookingLeadTimeCanBeDisabledForTesting(t *testing.T) {
+	now := time.Date(2026, 11, 28, 10, 0, 0, 0, wibLoc)
+	if bookingLeadTimeAllowed(now.Add(90*time.Minute), now, false) {
+		t.Fatal("normal mode should reject a slot inside two hours")
+	}
+	if !bookingLeadTimeAllowed(now.Add(90*time.Minute), now, true) {
+		t.Fatal("testing mode should allow a slot inside two hours")
+	}
+}
+
+func TestPatientBookingAvailabilityCanExposeNearTermSlotsInTesting(t *testing.T) {
+	now := time.Date(2026, 11, 28, 10, 0, 0, 0, wibLoc)
+	soon := now.Add(90 * time.Minute)
+	if patientBookingSlotAvailable(soon, now, false) {
+		t.Fatal("normal availability should hide a slot inside two hours")
+	}
+	if !patientBookingSlotAvailable(soon, now, true) {
+		t.Fatal("testing availability should expose a future slot inside two hours")
+	}
+	if patientBookingSlotAvailable(now.Add(-time.Minute), now, true) {
+		t.Fatal("testing availability must still hide slots in the past")
+	}
+}
+
+func TestAvailabilityEndpointsHonorBookingLeadTimeOverride(t *testing.T) {
+	db, st := openOnboardingTestStore(t)
+	prof := createIdentityTestUser(t, db, st, "professional", nil)
+	now := clock.Now().In(wibLoc).Truncate(time.Minute)
+	target := now.Add(90 * time.Minute)
+	target = time.Date(target.Year(), target.Month(), target.Day(), target.Hour(), 0, 0, 0, wibLoc)
+	if !target.After(now) {
+		target = target.Add(time.Hour)
+	}
+	if _, err := db.Exec(`INSERT INTO professional_schedules
+		(professional_id,service_category,day_of_week,start_time,end_time,slot_duration_minutes,is_active)
+		VALUES($1,'quick_chat',$2,$3,$4,60,true)`, prof.ID, int(target.Weekday()), target.Format("15:04"), target.Add(time.Hour).Format("15:04")); err != nil {
+		t.Fatal(err)
+	}
+
+	callSlots := func(disabled bool) bool {
+		srv := &Server{cfg: config.Config{DisableBookingLeadTime: disabled}, store: st}
+		req := httptest.NewRequest(http.MethodGet, "/?service_category=quick_chat&date="+target.Format("2006-01-02"), nil)
+		req.SetPathValue("user_id", prof.ID)
+		rec := httptest.NewRecorder()
+		srv.getDoctorAvailableSlots(rec, req, auth.Claims{})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("slots status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Slots []struct {
+				Time      string `json:"time"`
+				Available bool   `json:"available"`
+			} `json:"slots"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, slot := range body.Slots {
+			if slot.Time == target.Format("15:04") {
+				return slot.Available
+			}
+		}
+		t.Fatalf("target slot %s missing: %s", target.Format("15:04"), rec.Body.String())
+		return false
+	}
+	if callSlots(false) {
+		t.Fatal("normal slots endpoint exposed a near-term slot")
+	}
+	if !callSlots(true) {
+		t.Fatal("testing slots endpoint hid a near-term slot")
+	}
+
+	callAvailability := func(disabled bool) int {
+		srv := &Server{cfg: config.Config{DisableBookingLeadTime: disabled}, store: st}
+		req := httptest.NewRequest(http.MethodGet, "/?service_category=quick_chat", nil)
+		req.SetPathValue("user_id", prof.ID)
+		rec := httptest.NewRecorder()
+		srv.getDoctorAvailability(rec, req, auth.Claims{})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("availability status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Days []struct {
+				Date string `json:"date"`
+				Free int    `json:"free_slots"`
+			} `json:"days"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, day := range body.Days {
+			if day.Date == target.Format("2006-01-02") {
+				return day.Free
+			}
+		}
+		t.Fatalf("target date missing: %s", rec.Body.String())
+		return 0
+	}
+	if got := callAvailability(false); got != 0 {
+		t.Fatalf("normal availability exposed %d near-term slots", got)
+	}
+	if got := callAvailability(true); got == 0 {
+		t.Fatal("testing availability hid all near-term slots")
 	}
 }
 

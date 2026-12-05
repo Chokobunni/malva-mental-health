@@ -112,13 +112,12 @@ func run() error {
 	}()
 
 	// Sweeper paket/sesi: kedaluwarsakan paket 6 minggu, hanguskan
-	// pending_payment, auto-complete sesi lama, kirim pengingat sesi video
-	// yang akan dimulai, dan ISI LINK Google Meet yang belum ada.
+	// pending_payment, auto-complete sesi lama, dan ISI LINK Google Meet yang
+	// belum ada.
 	//
 	// Backfill link Meet dulu hanya dipanggil SEKALI saat start, sehingga sesi
 	// berbayar yang lahir "menunggu link" tidak mendapat link sampai server
-	// restart atau sampai pengingat 15-25 menit sebelum sesi. Sekarang ikut
-	// setiap tick (10 menit) dengan limit kecil: daftar sesi diurutkan
+	// restart atau sampai backfill berikutnya. Daftar sesi diurutkan
 	// scheduled_at ASC, jadi sesi yang paling dekat selalu dicoba lebih dulu.
 	go func() {
 		ticker := time.NewTicker(10 * time.Minute)
@@ -135,14 +134,6 @@ func run() error {
 			} else if exp+expS+done > 0 {
 				logger.Info("care sweep", "expired_packages", exp, "expired_sessions", expS, "completed_sessions", done)
 			}
-			// Pengingat sesi video: jendela 15-25 menit sebelum mulai, lebih
-			// lebar dari interval ticker agar tidak ada sesi yang terlewat.
-			if sent, rerr := app.RunSessionReminders(sctx); rerr != nil {
-				logger.Warn("session reminder failed", "error", rerr)
-			} else if sent > 0 {
-				logger.Info("session reminders sent", "count", sent)
-			}
-
 			limit := 10
 			if firstRun {
 				limit = 25
@@ -182,6 +173,32 @@ func run() error {
 				return
 			case <-ticker.C:
 				sweep()
+			}
+		}
+	}()
+
+	// Reminder memiliki ticker terpisah agar mode testing dapat memakai window
+	// 1-2 menit tanpa mempercepat backfill Meet atau refresh token Google.
+	go func() {
+		ticker := time.NewTicker(time.Duration(cfg.SessionReminderSweepMinutes) * time.Minute)
+		defer ticker.Stop()
+		send := func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			sent, err := app.RunSessionReminders(rctx)
+			cancel()
+			if err != nil {
+				logger.Warn("session reminder failed", "error", err)
+			} else if sent > 0 {
+				logger.Info("session reminders sent", "count", sent)
+			}
+		}
+		send()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				send()
 			}
 		}
 	}()

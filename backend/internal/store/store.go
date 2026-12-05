@@ -16,8 +16,10 @@ import (
 )
 
 type Store struct {
-	db                 *sql.DB
-	careNoticeObserver func(context.Context, CareNotice)
+	db                              *sql.DB
+	careNoticeObserver              func(context.Context, CareNotice)
+	patientRescheduleCutoffDisabled bool
+	patientBookingLeadTimeDisabled  bool
 }
 
 // DBQueryer abstraksi query agar handler bisa memakai *sql.DB / *sql.Tx.
@@ -252,6 +254,14 @@ type AuditLog struct {
 
 func New(db *sql.DB) *Store {
 	return &Store{db: db}
+}
+
+func (s *Store) SetPatientRescheduleCutoffDisabled(disabled bool) {
+	s.patientRescheduleCutoffDisabled = disabled
+}
+
+func (s *Store) SetPatientBookingLeadTimeDisabled(disabled bool) {
+	s.patientBookingLeadTimeDisabled = disabled
 }
 
 func (s *Store) CreateUser(ctx context.Context, params CreateUserParams) (User, error) {

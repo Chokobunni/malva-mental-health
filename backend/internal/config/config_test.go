@@ -46,6 +46,63 @@ func TestLoadDefaultsToSimulationMode(t *testing.T) {
 	}
 }
 
+func TestLoadTestingTrafficAndTimingOverrides(t *testing.T) {
+	t.Setenv("MALVA_DATABASE_URL", "postgres://malva:pass@127.0.0.1:5432/malva?sslmode=disable")
+	t.Setenv("MALVA_JWT_SECRET", "12345678901234567890123456789012")
+	t.Setenv("MALVA_PAYMENT_MODE", "")
+	t.Setenv("MALVA_MAX_LOGIN_ATTEMPTS", "20")
+	t.Setenv("MALVA_LOCKOUT_DURATION_MINUTES", "1")
+	t.Setenv("MALVA_RATE_LIMIT_REQUESTS_PER_MINUTE", "200")
+	t.Setenv("MALVA_DISABLE_BOOKING_LEAD_TIME", "true")
+	t.Setenv("MALVA_DISABLE_PATIENT_RESCHEDULE_CUTOFF", "true")
+	t.Setenv("MALVA_SESSION_REMINDER_MIN_MINUTES", "1")
+	t.Setenv("MALVA_SESSION_REMINDER_MAX_MINUTES", "2")
+	t.Setenv("MALVA_SESSION_REMINDER_SWEEP_MINUTES", "1")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.MaxLoginAttempts != 20 || cfg.LockoutDuration != 1 || cfg.RateLimitRequestsPerMinute != 200 {
+		t.Fatalf("traffic overrides not loaded: %+v", cfg)
+	}
+	if !cfg.DisableBookingLeadTime || !cfg.DisablePatientRescheduleCutoff {
+		t.Fatalf("testing cutoff overrides not loaded: %+v", cfg)
+	}
+	if cfg.SessionReminderMinMinutes != 1 || cfg.SessionReminderMaxMinutes != 2 || cfg.SessionReminderSweepMinutes != 1 {
+		t.Fatalf("reminder overrides not loaded: %+v", cfg)
+	}
+}
+
+func TestLoadInvalidTrafficAndReminderOverridesUseSafeDefaults(t *testing.T) {
+	t.Setenv("MALVA_DATABASE_URL", "postgres://malva:pass@127.0.0.1:5432/malva?sslmode=disable")
+	t.Setenv("MALVA_JWT_SECRET", "12345678901234567890123456789012")
+	t.Setenv("MALVA_PAYMENT_MODE", "")
+	t.Setenv("MALVA_MAX_LOGIN_ATTEMPTS", "0")
+	t.Setenv("MALVA_LOCKOUT_DURATION_MINUTES", "-1")
+	t.Setenv("MALVA_RATE_LIMIT_REQUESTS_PER_MINUTE", "0")
+	t.Setenv("MALVA_DISABLE_BOOKING_LEAD_TIME", "invalid")
+	t.Setenv("MALVA_SESSION_REMINDER_MIN_MINUTES", "5")
+	t.Setenv("MALVA_SESSION_REMINDER_MAX_MINUTES", "2")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.MaxLoginAttempts != DefaultMaxLoginAttempts ||
+		cfg.LockoutDuration != DefaultLockoutDurationMinutes ||
+		cfg.RateLimitRequestsPerMinute != DefaultRateLimitRequestsPerMinute {
+		t.Fatalf("invalid traffic overrides should use defaults: %+v", cfg)
+	}
+	if cfg.DisableBookingLeadTime {
+		t.Fatal("invalid boolean override should remain disabled")
+	}
+	if cfg.SessionReminderMinMinutes != DefaultSessionReminderMinMinutes ||
+		cfg.SessionReminderMaxMinutes != DefaultSessionReminderMaxMinutes {
+		t.Fatalf("invalid reminder bounds should use defaults: %+v", cfg)
+	}
+}
+
 func TestOriginAllowedUsesExactConfiguredOrigins(t *testing.T) {
 	cfg := Config{
 		AllowedOrigins: []string{

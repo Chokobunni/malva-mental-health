@@ -877,7 +877,7 @@ func (s *Server) getDoctorAvailableSlots(w http.ResponseWriter, r *http.Request,
 	for _, at := range candidateTimes {
 		slots = append(slots, map[string]interface{}{
 			"time":      at.Format("15:04"),
-			"available": patientBookingStartAllowed(at, nowWIB),
+			"available": patientBookingSlotAvailable(at, nowWIB, s.cfg.DisableBookingLeadTime),
 		})
 	}
 	booked, err := s.store.CountBookedSessions(r.Context(), userID, candidateTimes, candidateDurations...)
@@ -944,7 +944,7 @@ func (s *Server) getDoctorAvailability(w http.ResponseWriter, r *http.Request, c
 		}
 		times, durations := scheduleSlotStarts(schedules, day, category == "")
 		for j, at := range times {
-			if !patientBookingStartAllowed(at, nowWIB) {
+			if !patientBookingSlotAvailable(at, nowWIB, s.cfg.DisableBookingLeadTime) {
 				continue
 			}
 			candidates[i] = append(candidates[i], at)

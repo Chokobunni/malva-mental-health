@@ -26,8 +26,16 @@ func patientBookingStartAllowed(start, now time.Time) bool {
 	return !start.Before(now.Add(2 * time.Hour))
 }
 
+func bookingLeadTimeAllowed(start, now time.Time, disabled bool) bool {
+	return disabled || patientBookingStartAllowed(start, now)
+}
+
+func patientBookingSlotAvailable(start, now time.Time, leadTimeDisabled bool) bool {
+	return !start.Before(now) && bookingLeadTimeAllowed(start, now, leadTimeDisabled)
+}
+
 func (s *Server) validateSlotFor(ctx context.Context, professionalID, category string, start time.Time, durationMinutes int, leadTime bool, excludeSessionID ...string) error {
-	if leadTime && !patientBookingStartAllowed(start, clock.Now()) {
+	if leadTime && !bookingLeadTimeAllowed(start, clock.Now(), s.cfg.DisableBookingLeadTime) {
 		return errors.New("booking minimal 2 jam sebelum sesi")
 	}
 	if start.Before(clock.Now().Add(-time.Minute)) {
