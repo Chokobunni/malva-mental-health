@@ -10,6 +10,7 @@ import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/providers/auth_providers.dart';
 import 'package:malva_mental_health/src/screens/assessment_history_screen.dart';
 import 'package:malva_mental_health/src/screens/assessment_list_screen.dart';
+import 'package:malva_mental_health/src/screens/assessment_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 import 'package:malva_mental_health/src/theme.dart';
 import 'package:malva_mental_health/src/widgets/therapy_library.dart';
@@ -411,7 +412,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('assessment picker keeps WHO-5 and DASS-21 manually reachable',
+  testWidgets(
+      'unified Screening keeps WHO, PHQ/GAD and DASS manually reachable',
       (tester) async {
     tester.view.physicalSize = const Size(1200, 3200);
     tester.view.devicePixelRatio = 1;
@@ -427,17 +429,22 @@ void main() {
     expect(find.text('Screening Utama'), findsNothing);
     expect(find.text('Assessment Lanjutan'), findsNothing);
     final who = find.text('WHO-5 (Indeks Kesejahteraan)');
+    final phqGad = find.text('PHQ-9 + GAD-7');
     final dass = find.text('DASS-21 (Depresi, Kecemasan, Stres)');
-    expect(find.text('PHQ-9 + GAD-7'), findsNothing);
-    expect(tester.getTopLeft(who).dy, lessThan(tester.getTopLeft(dass).dy));
+    expect(tester.getTopLeft(who).dy, lessThan(tester.getTopLeft(phqGad).dy));
+    expect(tester.getTopLeft(phqGad).dy, lessThan(tester.getTopLeft(dass).dy));
 
-    for (final entry in [who, dass]) {
+    for (final entry in [who, phqGad, dass]) {
       await tester.tap(entry);
       await tester.pumpAndSettle();
-      final detail = tester.widget<TherapyDetailScreen>(
-        find.byType(TherapyDetailScreen),
-      );
-      expect(detail.module.id, entry == who ? 'who5' : 'dass21');
+      if (entry == phqGad) {
+        expect(find.byType(AssessmentScreen), findsOneWidget);
+      } else {
+        final detail = tester.widget<TherapyDetailScreen>(
+          find.byType(TherapyDetailScreen),
+        );
+        expect(detail.module.id, entry == who ? 'who5' : 'dass21');
+      }
       Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
       await tester.pumpAndSettle();
     }

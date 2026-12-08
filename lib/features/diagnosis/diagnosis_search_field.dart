@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import 'dsm5tr_service.dart';
+import 'icd10_service.dart';
 
 class DiagnosisSearchField extends StatefulWidget {
   const DiagnosisSearchField({
@@ -15,10 +14,10 @@ class DiagnosisSearchField extends StatefulWidget {
     this.showSelectionCards = false,
   });
 
-  final List<ClinicalDiagnosis> selected;
-  final ValueChanged<List<ClinicalDiagnosis>> onChanged;
+  final List<Icd10Diagnosis> selected;
+  final ValueChanged<List<Icd10Diagnosis>> onChanged;
   final bool enabled;
-  final Dsm5trService? service;
+  final Icd10Service? service;
   final bool showSelectionCards;
 
   @override
@@ -28,15 +27,15 @@ class DiagnosisSearchField extends StatefulWidget {
 class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
-  late Dsm5trService _service = widget.service ?? Dsm5trService();
-  late Future<List<ClinicalDiagnosis>> _catalog = _service.load();
+  late Icd10Service _service = widget.service ?? Icd10Service();
+  late Future<List<Icd10Diagnosis>> _catalog = _service.load();
   String? _feedbackQuery, _feedback;
 
   @override
   void didUpdateWidget(covariant DiagnosisSearchField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.service != oldWidget.service) {
-      _service = widget.service ?? Dsm5trService();
+      _service = widget.service ?? Icd10Service();
       _catalog = _service.load();
       _controller.clear();
       _feedback = null;
@@ -51,7 +50,7 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
     super.dispose();
   }
 
-  void _select(ClinicalDiagnosis selected) {
+  void _select(Icd10Diagnosis selected) {
     // Autocomplete finishes applying its selected value before we reset the query.
     scheduleMicrotask(() {
       if (mounted && _controller.text == selected.code) _controller.clear();
@@ -60,13 +59,13 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
     widget.onChanged(List.unmodifiable([...widget.selected, selected]));
   }
 
-  void _remove(ClinicalDiagnosis diagnosis) {
-    widget.onChanged(List.unmodifiable(
-        widget.selected.where((item) => !identical(item, diagnosis))));
+  void _remove(Icd10Diagnosis diagnosis) {
+    widget.onChanged(List.unmodifiable(widget.selected
+        .where((item) => item.codeClean != diagnosis.codeClean)));
   }
 
-  bool _isSelected(ClinicalDiagnosis option) =>
-      widget.selected.any((item) => item.summaryEntry == option.summaryEntry);
+  bool _isSelected(Icd10Diagnosis option) =>
+      widget.selected.any((item) => item.codeClean == option.codeClean);
 
   void _retryCatalog() {
     final request = _service.load();
@@ -75,7 +74,7 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
     });
   }
 
-  Future<Iterable<ClinicalDiagnosis>> _search(TextEditingValue value) async {
+  Future<Iterable<Icd10Diagnosis>> _search(TextEditingValue value) async {
     final query = value.text.trim();
     if (!widget.enabled || query.isEmpty) return const [];
     final service = _service;
@@ -108,18 +107,16 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<ClinicalDiagnosis>>(
+    return FutureBuilder<List<Icd10Diagnosis>>(
       future: _catalog,
       builder: (context, catalog) {
         final loaded = catalog.connectionState == ConnectionState.done &&
             !catalog.hasError;
-        final primaryIndex = widget.selected
-            .indexWhere((diagnosis) => diagnosis.code.isNotEmpty);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Autocomplete<ClinicalDiagnosis>(
+            Autocomplete<Icd10Diagnosis>(
               textEditingController: _controller,
               focusNode: _focus,
               optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
@@ -137,7 +134,7 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => submit(),
                   decoration: InputDecoration(
-                    labelText: 'Cari diagnosis DSM-5-TR',
+                    labelText: 'Cari diagnosis ICD-10',
                     prefixIcon: const Icon(Icons.search),
                     helperText: value.text == _feedbackQuery ? _feedback : null,
                     helperMaxLines: 2,
@@ -152,13 +149,6 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
                           ),
                   ),
                 ),
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: widget.enabled ? _showReferences : null,
-                child: const Text('Rujukan DSM-5-TR dan ICD-10-CM'),
               ),
             ),
             if (catalog.connectionState != ConnectionState.done)
@@ -190,9 +180,7 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
                   ),
                   child: ListTile(
                     title: Text(
-                        diagnosis.code.isEmpty
-                            ? 'Catatan diagnosis sebelumnya'
-                            : '${index == primaryIndex ? 'Primary' : 'Secondary'} - ${diagnosis.code}',
+                        '${index == 0 ? 'Primary' : 'Secondary'} - ${diagnosis.code}',
                         style: const TextStyle(fontWeight: FontWeight.w800)),
                     subtitle: Text(diagnosis.title),
                     trailing: IconButton(
@@ -217,9 +205,7 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                                diagnosis.code.isEmpty
-                                    ? 'Catatan diagnosis sebelumnya'
-                                    : '${index == primaryIndex ? 'Primary' : 'Secondary'} - ${diagnosis.code}',
+                                '${index == 0 ? 'Primary' : 'Secondary'} - ${diagnosis.code}',
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700)),
                             Text(diagnosis.title),
@@ -238,62 +224,10 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
     );
   }
 
-  void _showReferences() {
-    const references = {
-      'Manual DSM-5-TR (APA)':
-          'https://doi.org/10.1176/appi.books.9780890425787',
-      'Desk Reference (APA)':
-          'https://doi.org/10.1176/appi.books.9780890427828',
-      'Handbook of Differential Diagnosis (APA)':
-          'https://doi.org/10.1176/appi.books.9781615375363',
-      'Pembaruan kode ICD-10-CM (APA)':
-          'https://www.psychiatry.org/psychiatrists/practice/dsm/updates-to-dsm/dsm5tr-code-updates',
-      'Daftar istilah Bahasa Indonesia (Sehari)': 'https://sehari.id/dsm-5-tr',
-    };
-    showDialog<void>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Rujukan diagnosis'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Gunakan manual DSM-5-TR untuk kriteria diagnosis, penentu klinis, dan aturan pengodean.',
-            ),
-            for (final reference in references.entries)
-              TextButton(
-                onPressed: () async {
-                  final opened = await launchUrl(
-                    Uri.parse(reference.value),
-                    mode: LaunchMode.externalApplication,
-                  );
-                  if (!opened && dialog.mounted) {
-                    ScaffoldMessenger.of(dialog).showSnackBar(
-                      const SnackBar(
-                          content: Text('Tautan tidak dapat dibuka.')),
-                    );
-                  }
-                },
-                child: Text(reference.key),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _optionsView(
       BuildContext context,
-      AutocompleteOnSelected<ClinicalDiagnosis> select,
-      Iterable<ClinicalDiagnosis> options) {
+      AutocompleteOnSelected<Icd10Diagnosis> select,
+      Iterable<Icd10Diagnosis> options) {
     final results = options.toList(growable: false);
     final highlighted = AutocompleteHighlightedOption.of(context);
     return Material(
@@ -336,8 +270,6 @@ class _DiagnosisSearchFieldState extends State<DiagnosisSearchField> {
                         ),
                         const SizedBox(height: 4),
                         Text(option.title),
-                        if (option.indonesianTitle case final title?)
-                          Text(title),
                       ],
                     ),
                   ),

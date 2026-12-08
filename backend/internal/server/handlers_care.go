@@ -401,10 +401,6 @@ func (s *Server) createTherapySubmission(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadRequest, errors.New("module_id tidak valid"))
 		return
 	}
-	if retiredTherapyModule(moduleID) {
-		writeError(w, http.StatusBadRequest, errors.New("module_id worksheet tidak tersedia"))
-		return
-	}
 	if len(req.Answers) > maxTherapyAnswersBytes {
 		writeError(w, http.StatusBadRequest, errors.New("jawaban terlalu besar (maks 64 KB)"))
 		return
@@ -437,7 +433,7 @@ func (s *Server) updateTherapySubmission(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	moduleID := strings.TrimSpace(req.ModuleID)
-	if moduleID == "" || len(moduleID) > maxTherapyModuleID || moduleID == "who5" || moduleID == "dass21" || retiredTherapyModule(moduleID) {
+	if moduleID == "" || len(moduleID) > maxTherapyModuleID || moduleID == "who5" || moduleID == "dass21" {
 		writeError(w, http.StatusBadRequest, errors.New("module_id worksheet tidak valid"))
 		return
 	}
@@ -452,10 +448,6 @@ func (s *Server) updateTherapySubmission(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"submission": sub})
-}
-
-func retiredTherapyModule(moduleID string) bool {
-	return moduleID == "tipp" || moduleID == "pmr" || moduleID == "tpt"
 }
 
 func (s *Server) getTherapySubmission(w http.ResponseWriter, r *http.Request, claims auth.Claims) {

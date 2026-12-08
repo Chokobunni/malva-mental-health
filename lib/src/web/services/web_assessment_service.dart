@@ -27,9 +27,7 @@ enum WebAssessmentInstrument {
   dass21,
 
   /// WHO-5 (5 item kesejahteraan).
-  who5;
-
-  static const active = [who5, dass21];
+  who5,
 }
 
 /// Metadata instrumen untuk hub, runner, dan riwayat.
@@ -373,7 +371,7 @@ WebAssessmentOutcome buildDass21Outcome({
   return WebAssessmentOutcome(
     instrument: WebAssessmentInstrument.dass21,
     createdAt: createdAt,
-    crisisFlag: false,
+    crisisFlag: interpretation.triageLevel == 'krisis',
     triageLabel: interpretation.triageLabel,
     certaintyPercent: interpretation.certaintyPercent,
     reasons: interpretation.reasons,
@@ -422,7 +420,7 @@ WebAssessmentOutcome buildWho5Outcome({
   return WebAssessmentOutcome(
     instrument: WebAssessmentInstrument.who5,
     createdAt: createdAt,
-    crisisFlag: false,
+    crisisFlag: interpretation.triageLevel == 'krisis',
     triageLabel: interpretation.triageLabel,
     certaintyPercent: interpretation.certaintyPercent,
     reasons: interpretation.reasons,

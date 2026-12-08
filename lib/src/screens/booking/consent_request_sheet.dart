@@ -270,7 +270,7 @@ class _ManageDataSheetState extends ConsumerState<ManageDataSheet> {
                   asset: 'therapy',
                   label: 'Riwayat Terapi (Psikologis)',
                   description:
-                      'Profesional dapat melihat lembar kerja terapi yang kamu isi, seperti ABCDE, Grounding, dan Mindfulness.',
+                      'Profesional dapat melihat lembar kerja terapi CBT/DBT yang kamu isi (ABCDE, Jebakan Pikiran, TIPP, dll).',
                   value: _therapyRecords,
                   onChanged: _isSaving
                       ? null

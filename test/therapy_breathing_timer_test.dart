@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:malva_mental_health/src/widgets/therapy_library.dart';
 
 void main() {
-  testWidgets('breathing advances 4-7-8 and counts only completed cycles',
+  testWidgets('breathing advances 4-2-6 and counts only completed cycles',
       (tester) async {
     await tester.pumpWidget(const ProviderScope(
       child: MaterialApp(home: TherapyDetailScreen(module: breathingModule)),
@@ -17,13 +17,9 @@ void main() {
     expect(find.text('Tarik Napas'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('Tahan Napas'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Hembuskan Perlahan'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
-    expect(find.text('Tahan Napas'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Hembuskan Perlahan'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 7));
-    expect(find.text('Hembuskan Perlahan'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1));
     expect(find.text('Tarik Napas'), findsOneWidget);
     expect(find.text('1/3 Terisi'), findsOneWidget);
     await tester.tap(find.text('Berhenti'));

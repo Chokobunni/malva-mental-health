@@ -433,7 +433,7 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
                   ),
                   const SizedBox(height: 16),
                   ClinicalProfileSection(
-                    title: 'Rekam Medis',
+                    title: 'Arsip Klinis',
                     art: 'archive',
                     action: OutlinedButton.icon(
                       onPressed: () => _showAddRecordDialog(context),

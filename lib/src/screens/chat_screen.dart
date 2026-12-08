@@ -33,6 +33,7 @@ import 'chat/chat_shared_record_card.dart';
 import 'chat/session_cancellation_card.dart';
 import 'chat/session_follow_up_card.dart';
 import 'chat/session_reschedule_offer_card.dart';
+import 'assessment_screen.dart';
 import 'booking/doctor_profile_screen.dart';
 import 'portal/shared_patient_data_screen.dart';
 import 'professional_session_notes_screen.dart';
@@ -1150,15 +1151,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
     final moduleId = meta['module_id']?.toString() ?? '';
     if (assessment && moduleId == 'screening') {
-      _toast(
-          'PHQ-9 dan GAD-7 tersedia sebagai riwayat. Hubungi profesional untuk meminta asesmen baru.');
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => AssessmentScreen(session: session, apiClient: api)),
+      );
       return;
     }
     final module = findTherapyModuleById(moduleId);
-    if (moduleId == 'tipp' || moduleId == 'pmr' || moduleId == 'tpt') {
-      _toast('Modul terapi ini sudah tidak tersedia untuk latihan baru.');
-      return;
-    }
     if (module != null && module.isAssessment == assessment) {
       await Navigator.push<void>(
         context,

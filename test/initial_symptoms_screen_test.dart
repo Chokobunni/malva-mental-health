@@ -8,7 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/providers/providers.dart';
-import 'package:malva_mental_health/src/widgets/therapy_library.dart';
+import 'package:malva_mental_health/src/screens/assessment_screen.dart';
 import 'package:malva_mental_health/src/screens/initial_symptoms_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
 import 'package:malva_mental_health/src/theme.dart';
@@ -129,12 +129,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('initial-who5-submit')));
     await tester.pumpAndSettle();
     expect(find.textContaining('belum tersimpan'), findsOneWidget);
-    expect(find.text('Kesejahteraan terpantau baik'), findsNothing);
+    expect(find.text('Kondisi Mental Sangat Baik'), findsNothing);
     expect(container.read(malvaStoreProvider).initialScreeningStatus,
         InitialScreeningStatus.pending);
     await tester.tap(find.byKey(const ValueKey('initial-who5-submit')));
     await tester.pumpAndSettle();
-    expect(find.text('Kesejahteraan terpantau baik'), findsOneWidget);
+    expect(find.text('Kondisi Mental Sangat Baik'), findsOneWidget);
     expect(payload!['module_id'], 'who5');
     expect(payload!['answers'], {
       'q1': 5,
@@ -168,20 +168,15 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('initial-who5-submit')));
     await tester.pump();
-    expect(find.byType(TherapyDetailScreen), findsNothing);
+    expect(find.byType(AssessmentScreen), findsNothing);
     response.complete(_saved());
     await tester.pumpAndSettle();
     expect(attempts, 1);
     expect(find.textContaining('Mohon lanjut mengisi'), findsOneWidget);
-    await tester.tap(find.text('Lanjut DASS-21'));
+    await tester.tap(find.text('Lanjut PHQ-9 + GAD-7'));
     await tester.pumpAndSettle();
-    expect(find.byType(TherapyDetailScreen), findsOneWidget);
-    expect(
-        tester
-            .widget<TherapyDetailScreen>(find.byType(TherapyDetailScreen))
-            .module
-            .id,
-        'dass21');
+    expect(find.byType(AssessmentScreen), findsOneWidget);
+    expect(find.byIcon(Icons.local_florist_rounded), findsOneWidget);
   });
 
   testWidgets(
@@ -199,7 +194,7 @@ void main() {
         accessToken: 'other-token'));
     response.complete(_saved());
     await tester.pumpAndSettle();
-    expect(find.text('Kesejahteraan terpantau baik'), findsNothing);
+    expect(find.text('Kondisi Mental Sangat Baik'), findsNothing);
     expect(container.read(malvaStoreProvider).initialScreeningStatus,
         InitialScreeningStatus.pending);
   });

@@ -152,19 +152,6 @@ class _WebTherapyRunnerState extends State<WebTherapyRunner> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (widget.module.id == breathingModule.id) ...[
-          TherapyBreathingGuide(
-            onCycleCompleted: () {
-              if (widget.saving) return;
-              setState(() {
-                _answers.numbers['cycles'] =
-                    (_answers.numbers['cycles'] ?? 0) + 1;
-                _validationError = null;
-              });
-            },
-          ),
-          const SizedBox(height: 12),
-        ],
         for (final TherapyWorksheetField field in fields) ...<Widget>[
           WebWorksheetFieldInput(
             field: field,

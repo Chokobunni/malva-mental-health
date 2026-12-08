@@ -68,7 +68,7 @@ class InitialScreeningConsentScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Mulai dengan 5 pertanyaan WHO-5 tentang kesejahteraan selama 2 minggu terakhir. Bila perlu, lanjutkan dengan 21 pertanyaan DASS-21. Ini adalah skrining, bukan diagnosis. Hasil tersimpan dan dapat dibagikan kepada profesional sesuai persetujuanmu.',
+                          'Mulai dengan 5 pertanyaan WHO-5 tentang kesejahteraan selama 2 minggu terakhir. Bila perlu, lanjutkan PHQ-9 dan GAD-7. Ini adalah skrining, bukan diagnosis. Hasil tersimpan dan dapat dibagikan kepada profesional sesuai persetujuanmu.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context)
                               .textTheme

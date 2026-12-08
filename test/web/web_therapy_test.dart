@@ -55,7 +55,7 @@ void main() {
         size: const Size(1440, 1400),
       );
 
-      // 10 modul: 2 asesmen + 8 latihan/rujukan.
+      // 10 modul: 2 asesmen + 8 worksheet.
       const ids = <String>[
         'dass21',
         'who5',
@@ -63,9 +63,9 @@ void main() {
         'thinking_traps',
         'behavioral_activation',
         'grounding',
-        'tpt',
+        'tipp',
         'breathing',
-        'mindfulness',
+        'pmr',
         'psychoeducation',
       ];
       for (final String id in ids) {
@@ -81,12 +81,7 @@ void main() {
       expect(find.text('RELAKSASI'), findsOneWidget);
       expect(find.text('PSIKOEDUKASI'), findsOneWidget);
       expect(find.text('CBT'), findsWidgets);
-      expect(find.text('GROUNDING'), findsWidgets);
-      expect(find.text('RUJUKAN PROFESIONAL'), findsWidgets);
-      expect(find.byKey(const Key('therapy-start-tipp')), findsNothing);
-      expect(find.byKey(const Key('therapy-start-pmr')), findsNothing);
-      expect(webTherapyModuleById('tipp'), tippModule);
-      expect(webTherapyModuleById('pmr'), pmrModule);
+      expect(find.text('DBT'), findsWidgets);
       // 10 modul => 10 definisi di service.
       expect(webTherapyModules(), hasLength(10));
     });
@@ -107,22 +102,6 @@ void main() {
 
       await _tapKey(tester, 'therapy-start-who5');
       expect(navigated, <String>[WebRoutes.assessment, WebRoutes.assessment]);
-    });
-
-    testWidgets('TPT membuka informasi dan direktori praktisi',
-        (WidgetTester tester) async {
-      await pumpAdminScreen(
-        tester,
-        WebTherapyHubScreen(onNavigate: (_) {}),
-        api: FakeAdminApi(),
-        session: kPatientSession,
-        size: const Size(1440, 1400),
-      );
-
-      await _tapKey(tester, 'therapy-start-tpt');
-      expect(find.text('Cari praktisi TPT® di Indonesia'), findsOneWidget);
-      expect(find.byKey(const Key('web-therapy-save')), findsNothing);
-      expect(find.byType(TextField), findsNothing);
     });
 
     testWidgets('kartu worksheet membuka runner modul (bukan asesmen)',

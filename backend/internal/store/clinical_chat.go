@@ -159,10 +159,10 @@ func (s *Store) ValidateSessionFollowUp(ctx context.Context, patientID, professi
 func validClinicalRequestModule(kind, moduleID string) bool {
 	switch kind {
 	case "assessment_request":
-		return moduleID == "dass21" || moduleID == "who5"
+		return moduleID == "screening" || moduleID == "dass21" || moduleID == "who5"
 	case "therapy_request":
 		switch moduleID {
-		case "abcde", "thinking_traps", "behavioral_activation", "grounding", "breathing", "mindfulness", "psychoeducation":
+		case "abcde", "thinking_traps", "behavioral_activation", "grounding", "tipp", "breathing", "pmr", "psychoeducation":
 			return true
 		}
 	}

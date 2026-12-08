@@ -1,7 +1,7 @@
 name: malva_mental_health
 description: Flutter MVP for a mental health patient and professional app.
 publish_to: "none"
-version: 0.1.63+64
+version: 0.1.62+63
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -71,4 +71,4 @@ flutter:
     - assets/care/
     - assets/prescription/
     - assets/reference/
-    - assets/data/dsm5tr_id_en.json
+    - assets/data/mh_icd10_id_en.json
