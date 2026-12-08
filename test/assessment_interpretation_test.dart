@@ -46,7 +46,7 @@ void main() {
         }),
         moduleId: 'dass21',
       );
-      expect(result.triageLevel, 'krisis');
+      expect(result.triageLevel, 'tindak_lanjut_segera');
       expect(result.certaintyFactor, greaterThanOrEqualTo(0.9));
     });
 

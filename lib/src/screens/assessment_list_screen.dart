@@ -7,7 +7,6 @@ import '../widgets/assessment_reference.dart';
 import '../widgets/malva_components.dart';
 import '../widgets/therapy_library.dart';
 import 'assessment_history_screen.dart';
-import 'assessment_screen.dart';
 
 class AssessmentListScreen extends StatefulWidget {
   const AssessmentListScreen({super.key, this.session, this.apiClient});
@@ -27,8 +26,8 @@ class _AssessmentListScreenState extends State<AssessmentListScreen> {
       builder: (_) => switch (instrument) {
         AssessmentInstrument.who5 =>
           const TherapyDetailScreen(module: who5Module),
-        AssessmentInstrument.phqGad => AssessmentScreen(
-            session: widget.session, apiClient: widget.apiClient),
+        AssessmentInstrument.phqGad =>
+          throw ArgumentError.value(instrument, 'instrument'),
         AssessmentInstrument.dass21 =>
           const TherapyDetailScreen(module: dass21Module),
       },
@@ -128,10 +127,10 @@ class _AssessmentListScreenState extends State<AssessmentListScreen> {
               children: [
                 SectionLabel('Pilih Skrining',
                     action: Text(
-                      '${AssessmentInstrument.values.length} Tersedia',
+                      '${AssessmentInstrument.active.length} Tersedia',
                       style: const TextStyle(color: Color(0xff687581)),
                     )),
-                for (final instrument in AssessmentInstrument.values) ...[
+                for (final instrument in AssessmentInstrument.active) ...[
                   AssessmentChoiceCard(
                       instrument: instrument,
                       onTap: () => _openAssessment(instrument)),

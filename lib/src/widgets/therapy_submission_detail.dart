@@ -571,7 +571,7 @@ class _TherapyAnswerCard extends StatelessWidget {
                         fontSize: 26,
                         color: Color(0xff17796f))),
                 const TextSpan(
-                    text: '  Siklus 4-2-6',
+                    text: '  Siklus pernapasan',
                     style: TextStyle(color: _recordInk, fontSize: 14)),
               ]))));
     }

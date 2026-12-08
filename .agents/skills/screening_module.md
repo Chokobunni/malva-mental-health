@@ -1,14 +1,15 @@
-# Skill: Screening Module (WHO-5 / PHQ-9 / GAD-7 / DASS-21)
+# Skill: Screening Module (WHO-5 / DASS-21)
 
-## Gerbang awal WHO-5 (2026-11-07)
+## Gerbang awal WHO-5 (2026-12-08)
 
 - Persetujuan -> 5 item WHO-5 wajib (0-5) -> simpan submission versi skala 2.
 - Raw = jumlah (0-25), persen = raw x4. R2 diprioritaskan: persen <50 ATAU
-  satu item 0-1 -> Butuh Skrining Lanjutan -> PHQ-9 + GAD-7 dengan CF lama.
+  satu item 0-1 -> Butuh Skrining Lanjutan -> DASS-21 (21 item, minggu terakhir).
 - R1 berhenti hanya bila persen >=50 DAN seluruh item >=2. Kesimpulan WHO
-  tidak membuat hasil PHQ/GAD palsu atau skor nol. DASS-21 tetap manual.
+  mengarahkan ke Home. DASS-21 juga tersedia untuk pengisian mandiri.
 - WHO/DASS tetap memakai submission/berbagi dan consent yang sudah ada;
-  PHQ/GAD dihitung ulang server. Tidak ada perubahan skema/DTO.
+  hasil PHQ-9/GAD-7 historis dapat dibaca, dan pembuatan baru ditutup dengan HTTP 410.
+- WHO-5 dan DASS-21 tidak memicu insiden keselamatan otomatis. Pertahankan akses SOS, bantuan, dan saran tindak lanjut profesional.
 - CF adalah dukungan model yang belum dikalibrasi klinis. Penjelasan lengkap:
   [scoring dan alur](../../docs/SCREENING_SCORING.md).
 - Riwayat assessment hanya memuat WHO/DASS dengan semua jawaban integer valid;

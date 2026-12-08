@@ -1,5 +1,9 @@
 # Business Requirements Document (BRD) - Malva Mental Health
 
+### Validasi klinis 8 Desember 2026
+
+Pasien baru dapat memulai WHO-5 dan melanjutkan DASS-21 bila skor WHO-5 di bawah 50% atau ada jawaban 0–1. Kedua alat tersedia di Asesmen. Rekam medis lama tetap dapat dibaca sesuai akses yang berlaku, dan pasien dapat mengaktifkan SOS secara langsung. Diagnosis dalam rekam medis ditetapkan oleh profesional dan menggunakan katalog DSM-5-TR untuk pencarian baru. [Alur dan skoring](SCREENING_SCORING.md) · [Katalog diagnosis](DSM5TR_CATALOG.md)
+
 Diary 0.1.30 (16 November 2026): tujuh koreksi gambar pengguna diterapkan pada Vault, kalender/palet, daftar cerita dan editor. Header menjadi akses lencana; pilihan apresiasi editor dipindah ke halaman lencana dan ditautkan ke diari pilihan pasien, dengan tetap mempertahankan bukti lama. Kartu refleksi bisa dibuka/ditutup; refresh mengganti ketiga posisi dan tidak mengulang susunan sampai 970.200 susunan habis. Daftar memuat hanya foto/sketsa pertama secara lazy dengan token akun terkini. Tidak ada perubahan kontrak HTTP/skema.
 
 ### Ruang Cerita & Diari — 15 November 2026

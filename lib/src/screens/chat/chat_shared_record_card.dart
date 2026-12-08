@@ -777,7 +777,6 @@ class _ChatSharedRecordCardState extends ConsumerState<ChatSharedRecordCard> {
                 '${score?.raw ?? '—'} / 25',
                 'Indeks Kesejahteraan • Kategori: ${score?.level ?? 'Belum tersedia'}')
           ])),
-          if (_meta['crisis_flag'] == true) _safety(),
         ];
       }
       final score = complete ? scoreDass21(answers) : null;
@@ -810,9 +809,10 @@ class _ChatSharedRecordCardState extends ConsumerState<ChatSharedRecordCard> {
               '21 Item',
               'Depresi: ${score?.depression ?? '—'} • Kecemasan: ${score?.anxiety ?? '—'} • Stres: ${score?.stress ?? '—'}'),
         ])),
-        if (interpretation?.triageLevel == 'krisis' ||
-            _meta['crisis_flag'] == true)
-          _safety(),
+        if (interpretation?.triageLevel == 'tindak_lanjut_segera')
+          Text(interpretation!.triageLabel,
+              style: const TextStyle(
+                  color: _ink, fontWeight: FontWeight.w700, fontSize: 12)),
       ];
     }
     final data =

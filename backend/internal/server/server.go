@@ -23,7 +23,6 @@ import (
 	"malva/backend/internal/notify"
 	"malva/backend/internal/payment"
 	"malva/backend/internal/realtime"
-	"malva/backend/internal/screening"
 	"malva/backend/internal/security"
 	"malva/backend/internal/store"
 )
@@ -79,14 +78,6 @@ type refreshTokenRequest struct {
 type deviceTokenRequest struct {
 	Platform string `json:"platform"`
 	Token    string `json:"token"`
-}
-
-type screeningRequest struct {
-	PatientID string `json:"patient_id"`
-	Source    string `json:"source"`
-	IsInitial bool   `json:"is_initial"`
-	PHQ9      []int  `json:"phq9"`
-	GAD7      []int  `json:"gad7"`
 }
 
 type screeningReviewRequest struct {
@@ -869,43 +860,8 @@ func (s *Server) deleteDeviceToken(w http.ResponseWriter, r *http.Request, claim
 	writeJSON(w, http.StatusOK, map[string]string{"status": "disabled"})
 }
 
-func (s *Server) createScreening(w http.ResponseWriter, r *http.Request, claims auth.Claims) {
-	var req screeningRequest
-	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-
-	patientID, err := s.authorizeScreeningPatient(r, claims, req.PatientID)
-	if err != nil {
-		writeError(w, http.StatusForbidden, err)
-		return
-	}
-	bundle, err := screening.ScoreBundle(req.PHQ9, req.GAD7)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	session, err := s.store.CreateScreeningBundle(r.Context(), store.CreateScreeningParams{
-		PatientID:   patientID,
-		SubmittedBy: claims.Subject,
-		Source:      req.Source,
-		IsInitial:   req.IsInitial,
-		Bundle:      bundle,
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-
-	s.hub.Publish(patientID, realtime.Event{
-		Type: "screening.created",
-		Data: session,
-	})
-	// Catatan: tidak lagi membuat notifikasi "screening_crisis" per profesional.
-	// Flag krisis screening kini tampil di Crisis Incident Log (read-only); sinyal
-	// realtime SOS "crisis_alert" tetap disiarkan dari handleCrisisAlertV2.
-	writeJSON(w, http.StatusCreated, map[string]any{"screening": session})
+func (s *Server) createScreening(w http.ResponseWriter, _ *http.Request, _ auth.Claims) {
+	writeUserError(w, http.StatusGone, "Pengisian PHQ-9 dan GAD-7 telah dihentikan. Perbarui Malva untuk mengisi WHO-5 dan DASS-21.")
 }
 
 func (s *Server) listScreenings(w http.ResponseWriter, r *http.Request, claims auth.Claims) {

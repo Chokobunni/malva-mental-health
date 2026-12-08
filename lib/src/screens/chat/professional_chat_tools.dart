@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/diagnosis/diagnosis_search_field.dart';
 import '../../../features/diagnosis/diagnosis_summary.dart';
-import '../../../features/diagnosis/icd10_service.dart';
+import '../../../features/diagnosis/dsm5tr_service.dart';
 import '../../models.dart';
 import '../../platform/contracts/ports.dart';
 import '../../platform/platform_providers.dart';
@@ -61,8 +61,8 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
   bool _busy = false;
   Object? _error;
   Future<void> Function()? _retry;
-  final _diagnosisCatalog = Icd10Service();
-  List<Icd10Diagnosis> _selectedDiagnoses = const [];
+  final _diagnosisCatalog = Dsm5trService();
+  List<ClinicalDiagnosis> _selectedDiagnoses = const [];
   bool _loadedCodedDiagnoses = false;
   bool _showDiagnosisEditor = false;
   String? _cardFingerprint, _cardIntent;
@@ -654,14 +654,14 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
           (
             'therapy',
             'Terapi Psikologis',
-            'Kirim lembar kerja CBT, DBT, atau latihan relaksasi',
+            'Kirim lembar kerja CBT, grounding, atau latihan relaksasi',
             Icons.lightbulb_outline_rounded,
             Color(0xff8036bd)
           ),
           (
             'health',
             'Isikan Profil Klinis',
-            'Kelola diagnosis ICD-10 dan terbitkan resep obat',
+            'Kelola diagnosis klinis dan terbitkan resep obat',
             Icons.badge_outlined,
             Color(0xffab2ab1)
           ),
@@ -713,12 +713,12 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
                         .titleMedium
                         ?.copyWith(fontWeight: FontWeight.w800))),
             const SizedBox(width: 8),
-            Text('${AssessmentInstrument.values.length} Tersedia',
+            Text('${AssessmentInstrument.active.length} Tersedia',
                 style: const TextStyle(color: Color(0xff68727e))),
           ],
         ),
         const SizedBox(height: 12),
-        for (final instrument in AssessmentInstrument.values) ...[
+        for (final instrument in AssessmentInstrument.active) ...[
           AssessmentChoiceCard(
             key: Key('send-assessment-${instrument.id}'),
             instrument: instrument,
@@ -740,7 +740,7 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
   List<Widget> _therapyPanel() => [
         for (final (category, description) in const [
           ('CBT', 'Cognitive Behavioral'),
-          ('DBT', 'Dialectical Behavior'),
+          ('Grounding', 'Latihan Pancaindra'),
           ('Relaksasi', 'Ketenangan Diri'),
           ('Psikoedukasi', 'Pemahaman Psikologis'),
         ]) ...[
@@ -869,9 +869,8 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
         'behavioral_activation' =>
           'Susun langkah kecil untuk rutinitas positif',
         'grounding' => 'Kembali fokus ke saat ini melalui 5 indra',
-        'tipp' => 'Redakan lonjakan emosi lewat respons fisik',
-        'breathing' => 'Latihan pernapasan dengan ritme 4–2–6',
-        'pmr' => 'Lepaskan ketegangan fisik secara bertahap',
+        'breathing' => 'Latihan pernapasan dengan ritme 4–7–8',
+        'mindfulness' => 'Berlatih memperhatikan saat ini',
         _ => 'Pahami kondisi psikologis dengan panduan terstruktur',
       };
 
@@ -903,7 +902,7 @@ class _ProfessionalChatToolsState extends ConsumerState<ProfessionalChatTools> {
     };
     return [
       ClinicalProfileSection(
-        title: 'Diagnosis Klinis (ICD-10)',
+        title: 'Diagnosis Klinis',
         art: 'diagnosis',
         action: record == null
             ? null

@@ -72,7 +72,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(find.text('Kondisi Mental Sangat Baik'), findsOneWidget);
+    expect(find.text('Kesejahteraan terpantau baik'), findsOneWidget);
     expect(find.text('WHO-5: 100%'), findsOneWidget);
     expect(find.textContaining('Versi aturan:'), findsNothing);
     expect(find.textContaining('Dukungan aturan triage (CF)'), findsOneWidget);

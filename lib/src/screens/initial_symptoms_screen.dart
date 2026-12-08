@@ -8,7 +8,6 @@ import '../providers/providers.dart';
 import '../services/malva_api_client.dart';
 import '../widgets/friendly_error.dart';
 import '../widgets/therapy_library.dart';
-import 'assessment_screen.dart';
 import 'initial_screening_consent_screen.dart';
 
 /// Initial patient screening saves WHO-5 before applying the entry rules.
@@ -36,7 +35,6 @@ class _InitialSymptomsScreenState extends ConsumerState<InitialSymptomsScreen> {
   bool _saving = false;
   String? _error;
   InitialScreeningDecision? _decision;
-  bool _showFurtherScreening = false;
 
   bool _isCurrentAccount(AuthSession? owner) {
     final current = ref.read(currentSessionProvider);
@@ -102,15 +100,6 @@ class _InitialSymptomsScreenState extends ConsumerState<InitialSymptomsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_showFurtherScreening) {
-      return AssessmentScreen(
-        session: widget.session,
-        apiClient: widget.apiClient,
-        isInitialScreening: true,
-        onComplete: widget.onComplete,
-        onBack: () => setState(() => _showFurtherScreening = false),
-      );
-    }
     final decision = _decision;
     return Scaffold(
       body: Container(
@@ -211,12 +200,12 @@ class _InitialSymptomsScreenState extends ConsumerState<InitialSymptomsScreen> {
       Text(
           decision.needsFurtherScreening
               ? 'Lanjutkan skrining'
-              : 'Kondisi Mental Sangat Baik',
+              : 'Kesejahteraan terpantau baik',
           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
       const SizedBox(height: 12),
       Text(decision.needsFurtherScreening
           ? 'Kami mendeteksi kondisi emosional anda sedang kurang baik. Mohon lanjut mengisi asesmen berikut untuk analisis lebih dalam.'
-          : 'Kondisi psikologis Anda stabil dan luar biasa minggu ini!'),
+          : 'Skor WHO-5 menunjukkan kesejahteraan yang terpantau baik selama dua minggu terakhir. Tetap perhatikan perubahan perasaanmu.'),
       const SizedBox(height: 16),
       Text('WHO-5: ${decision.percent}%',
           style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -230,7 +219,7 @@ class _InitialSymptomsScreenState extends ConsumerState<InitialSymptomsScreen> {
         title: const Text('Apa arti skormu?'),
         children: [
           Text(decision.needsFurtherScreening
-              ? 'Kesejahteraanmu perlu diperhatikan. Lanjutkan PHQ-9 dan GAD-7 untuk memahami gejala lebih jauh.'
+              ? 'Kesejahteraanmu perlu diperhatikan. Lanjutkan DASS-21 untuk menilai gejala depresi, kecemasan, dan stres selama satu minggu terakhir.'
               : 'Kesejahteraanmu berada dalam rentang baik. Pantau perubahan perasaanmu dan cari dukungan bila perlu.'),
         ],
       ),
@@ -240,10 +229,21 @@ class _InitialSymptomsScreenState extends ConsumerState<InitialSymptomsScreen> {
       const SizedBox(height: 18),
       FilledButton(
           onPressed: decision.needsFurtherScreening
-              ? () => setState(() => _showFurtherScreening = true)
+              ? () async {
+                  final saved = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(
+                      builder: (routeContext) => TherapyDetailScreen(
+                        module: dass21Module,
+                        onAssessmentSaved: () =>
+                            Navigator.of(routeContext).pop(true),
+                      ),
+                    ),
+                  );
+                  if (mounted && saved == true) _finish();
+                }
               : _finish,
           child: Text(decision.needsFurtherScreening
-              ? 'Lanjut PHQ-9 + GAD-7'
+              ? 'Lanjut DASS-21'
               : 'Lanjut ke Home')),
     ]));
   }

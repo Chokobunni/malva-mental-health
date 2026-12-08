@@ -1,6 +1,26 @@
 
 # Screening, scoring dan<br/>Forward Chaining
 
+> **Catatan versi 0.1.63 (8 Desember 2026).** Aturan aktif ada pada bagian berikut. Uraian versi 0.1.6 setelah tabel merupakan dokumentasi historis untuk membaca hasil lama.
+
+## Alur aktif WHO-5 dan DASS-21
+
+1. Tawarkan persetujuan skrining awal kepada pasien baru. WHO-5 memakai lima jawaban integer 0–5 untuk dua minggu terakhir. Jumlahkan menjadi 0–25 dan kalikan 4 untuk memperoleh persentase.
+2. Tawarkan seluruh 21 butir DASS-21 bila persentase WHO-5 <50% atau minimal satu item bernilai 0–1. Jika kedua kondisi itu tidak terpenuhi, pasien dapat menuju Home. Kedua instrumen tersedia untuk pengisian mandiri setelah pendaftaran.
+3. DASS-21 memakai jawaban 0–3 untuk satu minggu terakhir. Jumlah tujuh item setiap subskala dikali 2, dengan hasil 0–42 per subskala.
+
+| Subskala | Item | Normal | Ringan | Sedang | Berat | Sangat berat |
+| --- | --- | --- | --- | --- | --- | --- |
+| Depresi | 3, 5, 10, 13, 16, 17, 21 | 0–9 | 10–13 | 14–20 | 21–27 | 28–42 |
+| Kecemasan | 2, 4, 7, 9, 15, 19, 20 | 0–7 | 8–9 | 10–14 | 15–19 | 20–42 |
+| Stres | 1, 6, 8, 11, 12, 14, 18 | 0–14 | 15–18 | 19–25 | 26–33 | 34–42 |
+
+CF memberi bobot dukungan pada aturan tindak lanjut dan dihitung terpisah dari skor serta kategori instrumen. Hasil yang sangat tinggi dapat mengarahkan pasien untuk segera menghubungi profesional. Insiden otomatis tidak dipicu oleh skor WHO-5 atau DASS-21. SOS dan akses bantuan tetap tersedia. Hasil PHQ-9 dan GAD-7 yang sudah tersimpan mengikuti akses riwayat yang berlaku.
+
+Tabel ini mengikuti lembar skoring DASS-21 yang merujuk Lovibond & Lovibond (1995). Lampiran Word yang memuat 42 butir dipakai untuk membandingkan konteks skala panjang. Artikel Osman dkk. membahas struktur faktor dan reliabilitas. [DASS](https://www2.psy.unsw.edu.au/dass/), [Osman dkk.](https://doi.org/10.1002/jclp.21908)
+
+## Dokumentasi historis versi 0.1.6
+
 
 **WHO-5 · GAD-7 · PHQ-9 · DASS-21**
 
