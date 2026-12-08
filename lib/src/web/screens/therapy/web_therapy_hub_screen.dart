@@ -53,12 +53,6 @@ class _WebTherapyHubScreenState extends ConsumerState<WebTherapyHubScreen> {
       widget.onNavigate(WebRoutes.assessment);
       return;
     }
-    if (module.id == tptModule.id) {
-      Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => TherapyDetailScreen(module: module),
-      ));
-      return;
-    }
     setState(() {
       _module = module;
       _saveError = null;
@@ -421,11 +415,10 @@ class _TherapyModuleCard extends StatelessWidget {
                 label: module.category ?? 'Lainnya',
                 color: accent,
               ),
-              if (module.steps.isNotEmpty)
-                WebStatusPill(
-                  label: '${module.steps.length} langkah',
-                  color: const Color(0xFF8B8194),
-                ),
+              WebStatusPill(
+                label: '${module.steps.length} langkah',
+                color: const Color(0xFF8B8194),
+              ),
               if (isAssessment)
                 const WebStatusPill(
                   label: 'Berskor',
@@ -445,10 +438,7 @@ class _TherapyModuleCard extends StatelessWidget {
                     : Icons.edit_note_rounded,
                 size: 18,
               ),
-              label: Text(switch (module.id) {
-                'tpt' => 'Lihat rujukan',
-                _ => isAssessment ? 'Buka asesmen' : 'Mulai',
-              }),
+              label: Text(isAssessment ? 'Buka asesmen' : 'Mulai'),
             ),
           ),
         ],

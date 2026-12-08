@@ -139,7 +139,7 @@ class ClinicalDiagnosisCard extends StatelessWidget {
         .map((line) => line.trim())
         .where((line) => line.isNotEmpty)
         .toList();
-    final pattern = RegExp(r'^[A-Z]\d[0-9A-Z](?:\.[0-9A-Z]{1,4})?\b');
+    final pattern = RegExp(r'^[A-Z]\d{2}(?:\.\d+)?\b');
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -171,7 +171,7 @@ class ClinicalDiagnosisCard extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 5),
-                      child: Text(code.group(0)!,
+                      child: Text('ICD-10 • ${code.group(0)}',
                           style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w800)),
@@ -227,7 +227,7 @@ class ClinicalDiagnosisCard extends StatelessWidget {
                           fontFamily: 'Roboto', fontWeight: FontWeight.w700),
                     ),
                     onPressed: onEdit,
-                    child: const Text('Kelola diagnosis'),
+                    child: const Text('Kelola ICD-10'),
                   ),
               ],
             ),

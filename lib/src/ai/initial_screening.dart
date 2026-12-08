@@ -1,7 +1,7 @@
 import 'assessment_scoring.dart';
 
 /// Deterministic WHO-5 entry rules; these do not assign diagnostic certainty.
-const initialScreeningRuleVersion = 'who5-dass21-entry-v2';
+const initialScreeningRuleVersion = 'who5-entry-v1';
 
 class InitialScreeningDecision {
   const InitialScreeningDecision({
@@ -36,7 +36,8 @@ InitialScreeningDecision inferInitialScreening(List<int?> answers) {
     'who5_percent': score.percent,
     'who5_percent_ge_50': score.percent >= 50,
     'who5_any_item_le_1': answers.any((value) => value! <= 1),
-    'dass21_enabled': false,
+    'phq9_enabled': false,
+    'gad7_enabled': false,
   };
   final trace = <String>[];
   final fired = <String>{};
@@ -46,7 +47,8 @@ InitialScreeningDecision inferInitialScreening(List<int?> answers) {
       id: 'R3',
       matches: () => facts['status'] == 'Butuh Skrining Lanjutan',
       apply: () {
-        facts['dass21_enabled'] = true;
+        facts['phq9_enabled'] = true;
+        facts['gad7_enabled'] = true;
       },
     ),
     (
@@ -61,7 +63,7 @@ InitialScreeningDecision inferInitialScreening(List<int?> answers) {
       matches: () =>
           facts['who5_percent_ge_50'] == true &&
           facts['who5_any_item_le_1'] == false,
-      apply: () => facts['status'] = 'Kesejahteraan Terpantau Baik',
+      apply: () => facts['status'] = 'Kondisi Mental Sangat Baik',
     ),
   ];
   var changed = true;
@@ -78,7 +80,8 @@ InitialScreeningDecision inferInitialScreening(List<int?> answers) {
   return InitialScreeningDecision(
     rawScore: score.raw,
     percent: score.percent,
-    needsFurtherScreening: facts['dass21_enabled'] == true,
+    needsFurtherScreening:
+        facts['phq9_enabled'] == true && facts['gad7_enabled'] == true,
     facts: Map.unmodifiable(facts),
     ruleTrace: List.unmodifiable(trace),
   );

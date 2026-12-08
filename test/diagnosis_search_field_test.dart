@@ -3,34 +3,34 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:malva_mental_health/features/diagnosis/diagnosis_search_field.dart';
-import 'package:malva_mental_health/features/diagnosis/dsm5tr_service.dart';
+import 'package:malva_mental_health/features/diagnosis/icd10_service.dart';
 
-class _Catalog extends Dsm5trService {
+class _Catalog extends Icd10Service {
   _Catalog({this.initialLoad});
 
-  Future<List<ClinicalDiagnosis>>? initialLoad;
+  Future<List<Icd10Diagnosis>>? initialLoad;
 
   @override
-  Future<List<ClinicalDiagnosis>> load() {
+  Future<List<Icd10Diagnosis>> load() {
     final request = initialLoad;
     initialLoad = null;
     return request ??
         Future.value(const [
-          ClinicalDiagnosis(
+          Icd10Diagnosis(
             code: 'F41.1',
             codeClean: 'F411',
             type: 'disorder',
             title: 'Generalized anxiety disorder',
             keywords: ['GAD'],
           ),
-          ClinicalDiagnosis(
+          Icd10Diagnosis(
             code: 'Z56.0',
             codeClean: 'Z560',
             type: 'psychosocial',
             title: 'Unemployment, unspecified',
             keywords: [],
           ),
-          ClinicalDiagnosis(
+          Icd10Diagnosis(
             code: 'X60',
             codeClean: 'X60',
             type: 'risk_indicator',
@@ -42,15 +42,14 @@ class _Catalog extends Dsm5trService {
 }
 
 void main() {
-  testWidgets(
-      'selects distinct DSM-5-TR diagnoses and promotes the next primary',
+  testWidgets('selects distinct ICD-10 diagnoses and promotes the next primary',
       (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 680);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final service = _Catalog();
-    var selected = <ClinicalDiagnosis>[];
+    var selected = <Icd10Diagnosis>[];
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Padding(
@@ -102,9 +101,9 @@ void main() {
 
   testWidgets('catalog failure leaves selection intact and offers retry',
       (tester) async {
-    final failedRequest = Completer<List<ClinicalDiagnosis>>();
+    final failedRequest = Completer<List<Icd10Diagnosis>>();
     final service = _Catalog(initialLoad: failedRequest.future);
-    const existing = ClinicalDiagnosis(
+    const existing = Icd10Diagnosis(
         code: 'F41.1',
         codeClean: 'F411',
         title: 'Generalized anxiety disorder',

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/diagnosis/diagnosis_search_field.dart';
 import '../../features/diagnosis/diagnosis_summary.dart';
-import '../../features/diagnosis/dsm5tr_service.dart';
+import '../../features/diagnosis/icd10_service.dart';
 import '../models.dart';
 import '../assessment_engine.dart';
 import '../professional_role.dart';
@@ -951,7 +951,7 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
                   ),
                   const SizedBox(height: 14),
                   ClinicalProfileSection(
-                    title: 'Diagnosis Klinis',
+                    title: 'Diagnosis Klinis (ICD-10)',
                     art: 'diagnosis',
                     action: TextButton.icon(
                       onPressed: !_canEditDiagnosis || _diagnosisOpening
@@ -1038,7 +1038,7 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
                   ),
                   const SizedBox(height: 16),
                   ClinicalProfileSection(
-                    title: 'Rekam Medis & Skrining',
+                    title: 'Arsip Klinis & Skrining',
                     art: 'archive',
                     subtitle:
                         'Hasil asesmen psikometri & lembar kerja terapi pasien',
@@ -1161,12 +1161,13 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
     if (!_canEditDiagnosis || _diagnosisOpening) return;
     setState(() => _diagnosisOpening = true);
     try {
-      final service = Dsm5trService();
+      final service = Icd10Service();
       final catalog = await service.load();
       if (!context.mounted || !_canEditDiagnosis) return;
       final original = _healthRecord!.diagnosisSummary;
       final patientId = widget.patientId;
       var selected = selectedDiagnosesFrom(original, catalog);
+      final legacy = selected.isEmpty && original.trim().isNotEmpty;
       var saving = false;
       String? error;
       final updated = await showDialog<BackendHealthRecord>(
@@ -1219,8 +1220,15 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               const Text(
-                                  'Pilih diagnosis utama dan sekunder dari katalog DSM-5-TR.'),
+                                  'Pilih diagnosis utama & sekunder berdasarkan kode ICD-10'),
                               const SizedBox(height: 14),
+                              if (legacy) ...[
+                                const Text('Diagnosis sebelumnya',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w700)),
+                                Text(original),
+                                const SizedBox(height: 12),
+                              ],
                               DiagnosisSearchField(
                                 service: service,
                                 showSelectionCards: true,
@@ -1254,7 +1262,9 @@ class _ProPatientDetailScreenState extends ConsumerState<ProPatientDetailScreen>
                                   fontFamily: 'Roboto',
                                   fontWeight: FontWeight.w700),
                             ),
-                            onPressed: saving || summary == original
+                            onPressed: saving ||
+                                    summary == original ||
+                                    (legacy && selected.isEmpty)
                                 ? null
                                 : () async {
                                     final token = _token;

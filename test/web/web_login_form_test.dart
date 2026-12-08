@@ -1,12 +1,4 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:malva_mental_health/src/screens/initial_screening_consent_screen.dart';
-import 'package:malva_mental_health/src/screens/initial_symptoms_screen.dart';
-import 'package:malva_mental_health/src/services/malva_api_client.dart';
-import 'package:malva_mental_health/src/web/web_shell.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:malva_mental_health/src/web/widgets/web_form_field.dart';
 
@@ -73,66 +65,6 @@ void main() {
       );
     });
   });
-
-  for (final register in [true, false]) {
-    testWidgets(
-        'patient authentication register=$register gates initial screening',
-        (tester) async {
-      var writes = 0;
-      final api = MalvaApiClient(
-        baseUrl: 'https://backend.test',
-        httpClient: MockClient((request) async {
-          final expected = register ? '/v1/auth/register' : '/v1/auth/login';
-          if (request.url.path != expected) {
-            return http.Response('{}', 404);
-          }
-          writes++;
-          return http.Response(
-              jsonEncode({
-                'user': {
-                  'id': 'patient-1',
-                  'role': 'patient',
-                  'email': 'rani@malva.test',
-                  'display_name': 'Rani Pertiwi',
-                },
-                'access_token': 'test-token',
-              }),
-              register ? 201 : 200,
-              headers: {'content-type': 'application/json'});
-        }),
-      );
-      await pumpWebApp(tester, api: api);
-      if (register) {
-        await tester.tap(find.byKey(const Key('web-mode-register')));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-            find.byKey(const Key('web-field-name')), 'Rani Pertiwi');
-        await tester.enterText(
-            find.byKey(const Key('web-field-confirm')), 'Malva1234!');
-      }
-      await tester.enterText(
-          find.byKey(const Key('web-field-email')), 'rani@malva.test');
-      await tester.enterText(
-          find.byKey(const Key('web-field-password')), 'Malva1234!');
-      await tapWebSubmit(tester);
-      expect(writes, 1);
-      if (register) {
-        expect(find.byType(InitialScreeningConsentScreen), findsOneWidget);
-        expect(find.byType(InitialSymptomsScreen), findsNothing);
-        await tester.tap(find.text('Saya setuju'));
-        await tester.pumpAndSettle();
-        expect(find.byType(InitialSymptomsScreen), findsOneWidget);
-        await tester.tap(find.descendant(
-          of: find.byType(InitialSymptomsScreen),
-          matching: find.byIcon(Icons.arrow_back_rounded),
-        ));
-        await tester.pumpAndSettle();
-        expect(find.byType(InitialScreeningConsentScreen), findsNothing);
-      }
-      expect(find.byType(WebShell), findsOneWidget);
-      expect(find.byType(InitialSymptomsScreen), findsNothing);
-    });
-  }
 
   group('Formulir masuk web — pasien', () {
     testWidgets('default menampilkan masuk pasien tanpa field profesional',

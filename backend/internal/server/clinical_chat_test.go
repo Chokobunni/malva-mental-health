@@ -102,12 +102,8 @@ func TestClinicalProfessionalCards(t *testing.T) {
 		want       int
 	}{
 		{"assessment", "assessment_request", map[string]any{"session_id": f.sessionID, "module_id": "dass21"}, 201},
-		{"screening", "assessment_request", map[string]any{"session_id": f.sessionID, "module_id": "screening"}, 403},
+		{"screening", "assessment_request", map[string]any{"session_id": f.sessionID, "module_id": "screening"}, 201},
 		{"therapy", "therapy_request", map[string]any{"session_id": f.sessionID, "module_id": "grounding"}, 201},
-		{"mindfulness", "therapy_request", map[string]any{"session_id": f.sessionID, "module_id": "mindfulness"}, 201},
-		{"referral as worksheet", "therapy_request", map[string]any{"session_id": f.sessionID, "module_id": "tpt"}, 403},
-		{"retired TIPP", "therapy_request", map[string]any{"session_id": f.sessionID, "module_id": "tipp"}, 403},
-		{"retired PMR", "therapy_request", map[string]any{"session_id": f.sessionID, "module_id": "pmr"}, 403},
 		{"assessment as therapy", "therapy_request", map[string]any{"session_id": f.sessionID, "module_id": "who5"}, 403},
 		{"summary", "session_summary", map[string]any{"session_id": f.sessionID, "goal_ids": []string{goal.ID}, "insight": "Practice daily"}, 201},
 		{"goals", "goals", map[string]any{"session_id": f.sessionID, "goal_ids": []string{goal.ID}}, 201},

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:malva_mental_health/features/diagnosis/dsm5tr_service.dart';
+import 'package:malva_mental_health/features/diagnosis/icd10_service.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/screens/pro_patient_detail_screen.dart';
 import 'package:malva_mental_health/src/services/malva_api_client.dart';
@@ -183,9 +183,9 @@ Future<void> _pump(WidgetTester tester, _Responses responses) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // The production asset is decoded in an isolate outside the fake clock.
-  setUpAll(() async => Dsm5trService().load());
+  setUpAll(() async => Icd10Service().load());
 
-  testWidgets('unused valid package opens DSM-5-TR selection in Isi diagnosis',
+  testWidgets('unused valid package opens ICD-10 selection in Isi diagnosis',
       (tester) async {
     final now = wibNow();
     final responses = _Responses()
@@ -214,12 +214,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(search, 'F431');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Posttraumatic Stress Disorder'));
+    await tester.tap(find.textContaining('Post-traumatic stress disorder'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Simpan Diagnosis'));
     await tester.pumpAndSettle();
     expect(responses.diagnosisWrites, [
-      'Diagnosis tersimpan\nF41.1 - Generalized anxiety disorder\nF43.10 - Posttraumatic Stress Disorder',
+      'F41.1 - Generalized anxiety disorder\nF43.1 - Post-traumatic stress disorder',
     ]);
     await tester.tap(find.text('Isi diagnosis'));
     await tester.pumpAndSettle();
@@ -401,9 +401,9 @@ void main() {
       'groups clinical data and keeps CF without raw traces or technical prose',
       (tester) async {
     await _pump(tester, _Responses());
-    final health = find.text('Diagnosis Klinis');
+    final health = find.text('Diagnosis Klinis (ICD-10)');
 
-    final screening = find.text('Rekam Medis & Skrining');
+    final screening = find.text('Arsip Klinis & Skrining');
     expect(find.text('Catatan sesi'), findsNothing);
     expect(health, findsOneWidget);
     expect(screening, findsOneWidget);

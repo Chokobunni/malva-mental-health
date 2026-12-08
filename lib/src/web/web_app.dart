@@ -1,3 +1,5 @@
+import '../screens/booking/doctor_profile_screen.dart';
+import '../screens/pro_patient_detail_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,10 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models.dart';
 import '../platform/platform_providers.dart';
 import '../providers/providers.dart';
-import '../screens/booking/doctor_profile_screen.dart';
-import '../screens/initial_screening_consent_screen.dart';
-import '../screens/initial_symptoms_screen.dart';
-import '../screens/pro_patient_detail_screen.dart';
 import '../services/malva_api_client.dart';
 import '../theme.dart';
 import '../widgets/doctor_review_actions.dart';
@@ -134,10 +132,7 @@ class _MalvaWebAppState extends ConsumerState<MalvaWebApp> {
     _routes.go(WebRoutes.homeForRole(session.role), replace: true);
   }
 
-  AuthSession? _initialScreeningOwner;
-
   void _handleLogout() {
-    _initialScreeningOwner = null;
     final session = ref.read(authStateProvider).session;
     final store = ref.read(malvaStoreProvider.notifier);
     // logoutSession menghapus sesi lokal lebih dulu (logout tetap "menempel"
@@ -219,37 +214,6 @@ class _MalvaWebAppState extends ConsumerState<MalvaWebApp> {
               onAuthenticated: _handleAuthenticated,
               onNavigate: (String path) => _routes.go(path, replace: true),
             );
-          }
-          if (session.role == UserRole.patient) {
-            final owner = _initialScreeningOwner;
-            if (owner != null &&
-                owner.identifier == session.identifier &&
-                owner.backendUserId == session.backendUserId) {
-              void leaveScreening() =>
-                  setState(() => _initialScreeningOwner = null);
-              return InitialSymptomsScreen(
-                key: ValueKey(session.identifier),
-                session: session,
-                apiClient: ref.read(apiClientProvider),
-                onComplete: leaveScreening,
-                onBack: leaveScreening,
-              );
-            }
-            final accountId = session.backendUserId;
-            if (accountId != null &&
-                accountId.isNotEmpty &&
-                ref.watch(malvaStoreProvider.select((state) =>
-                    state.patient.id == accountId &&
-                    state.needsInitialScreeningDecision))) {
-              return InitialScreeningConsentScreen(
-                onAgree: () {
-                  ref.read(malvaStoreProvider.notifier).skipInitialScreening();
-                  setState(() => _initialScreeningOwner = session);
-                },
-                onSkip:
-                    ref.read(malvaStoreProvider.notifier).skipInitialScreening,
-              );
-            }
           }
           return WebShell(
             role: session.role,

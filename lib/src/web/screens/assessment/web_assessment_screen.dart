@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/providers.dart';
+import '../../../services/malva_api_client.dart';
 import '../../../theme.dart';
 import '../../../time/wib.dart';
 import '../../../widgets/friendly_error.dart';
@@ -33,8 +34,9 @@ enum _WebAssessmentView { hub, runner, result, history }
 
 class _WebAssessmentScreenState extends ConsumerState<WebAssessmentScreen> {
   _WebAssessmentView _view = _WebAssessmentView.hub;
-  WebAssessmentInstrument _instrument = WebAssessmentInstrument.who5;
+  WebAssessmentInstrument _instrument = WebAssessmentInstrument.screening;
   WebAssessmentOutcome? _outcome;
+  List<int> _lastAnswers = const <int>[];
 
   List<WebAssessmentHistoryEntry> _entries =
       const <WebAssessmentHistoryEntry>[];
@@ -110,6 +112,7 @@ class _WebAssessmentScreenState extends ConsumerState<WebAssessmentScreen> {
     setState(() {
       _instrument = instrument;
       _outcome = null;
+      _lastAnswers = const <int>[];
       _saved = false;
       _saving = false;
       _saveError = null;
@@ -128,8 +131,11 @@ class _WebAssessmentScreenState extends ConsumerState<WebAssessmentScreen> {
   void _submitAnswers(List<int> answers) {
     final now = wibNow();
     final outcome = switch (_instrument) {
-      WebAssessmentInstrument.screening =>
-        throw StateError('PHQ-9/GAD-7 tersedia di riwayat.'),
+      WebAssessmentInstrument.screening => buildScreeningOutcome(
+          phq9Answers: answers.sublist(0, 9),
+          gad7Answers: answers.sublist(9, 16),
+          createdAt: now,
+        ),
       WebAssessmentInstrument.dass21 =>
         buildDass21Outcome(answers: answers, createdAt: now),
       WebAssessmentInstrument.who5 =>
@@ -137,6 +143,7 @@ class _WebAssessmentScreenState extends ConsumerState<WebAssessmentScreen> {
     };
     setState(() {
       _outcome = outcome;
+      _lastAnswers = answers;
       _view = _WebAssessmentView.result;
       _saving = true;
       _saved = false;
@@ -150,17 +157,30 @@ class _WebAssessmentScreenState extends ConsumerState<WebAssessmentScreen> {
   Future<void> _persist(WebAssessmentOutcome outcome) async {
     try {
       final api = ref.read(apiClientProvider);
-
-      final submission = await api.createTherapySubmission(
-        accessToken: _token,
-        moduleId: outcome.instrument.moduleId,
-        title:
-            '${outcome.instrument.title} — ${formatWibDate(outcome.createdAt)}',
-        answers: outcome.therapyAnswers ?? const <String, dynamic>{},
-        summary: outcome.summaryText,
-      );
-      if (!mounted) return;
-      setState(() => _savedSubmissionId = submission.id);
+      if (outcome.instrument == WebAssessmentInstrument.screening) {
+        final bundle = outcome.screeningBundle;
+        if (bundle == null) {
+          throw const MalvaApiException('Hasil skrining tidak lengkap.');
+        }
+        await api.submitScreening(
+          accessToken: _token,
+          bundle: bundle,
+          phq9Answers: _lastAnswers.sublist(0, 9),
+          gad7Answers: _lastAnswers.sublist(9, 16),
+          patientId: _patientId,
+        );
+      } else {
+        final submission = await api.createTherapySubmission(
+          accessToken: _token,
+          moduleId: outcome.instrument.moduleId,
+          title:
+              '${outcome.instrument.title} — ${formatWibDate(outcome.createdAt)}',
+          answers: outcome.therapyAnswers ?? const <String, dynamic>{},
+          summary: outcome.summaryText,
+        );
+        if (!mounted) return;
+        setState(() => _savedSubmissionId = submission.id);
+      }
       if (!mounted) return;
       setState(() {
         _saving = false;
@@ -303,7 +323,7 @@ class _WebAssessmentScreenState extends ConsumerState<WebAssessmentScreen> {
             return Wrap(
               spacing: WebSpacing.cardGap,
               runSpacing: WebSpacing.cardGap,
-              children: WebAssessmentInstrument.active
+              children: WebAssessmentInstrument.values
                   .map(
                     (WebAssessmentInstrument instrument) => SizedBox(
                       width: width,

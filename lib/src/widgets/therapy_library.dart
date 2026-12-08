@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'delete_confirmation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../ai/assessment_interpretation.dart';
 import '../ai/assessment_scoring.dart';
@@ -45,7 +44,7 @@ String formatTherapyRecordDate(DateTime? value) {
 //   - Assessment tambahan: DASS-21, WHO-5 (dengan skor otomatis)
 //   - Terapi Kognitif Perilaku (CBT): ABCDE, Thinking Traps,
 //     Behavioral Activation
-//   - Grounding 5-4-3-2-1, Pernapasan, Mindfulness, dan Rujukan TPT®
+//   - Terapi Kognitif (DBT): Grounding 5-4-3-2-1, TIPP & Pernapasan
 //   - Terapi Relaksasi & Regulasi Somatik: Pernapasan Teratur,
 //     Relaksasi Otot Progresif
 //   - Lembar Kerja Psikoedukasi
@@ -539,7 +538,7 @@ const who5WorksheetFields = <TherapyWorksheetField>[
 ];
 
 // ============================================================
-// MODUL TERAPI, LATIHAN MANDIRI, DAN RUJUKAN
+// MODUL TERAPI (CBT / DBT / Relaksasi / Psikoedukasi)
 // ============================================================
 
 const List<String> _weekdayChoices = [
@@ -769,7 +768,7 @@ const groundingModule = TherapyModule(
       'dan 1 yang dirasakan.',
   icon: Icons.self_improvement_rounded,
   color: MalvaColors.mint,
-  category: 'Grounding',
+  category: 'DBT',
   worksheetFields: groundingWorksheetFields,
   steps: [
     'Tarik napas dalam sekali dan perlahan keluarkan.',
@@ -891,8 +890,10 @@ const breathingModule = TherapyModule(
   id: 'breathing',
   title: 'Latihan Pernapasan Teratur',
   description:
-      'Latihan napas dengan ritme 4–7–8. Latih dengan nyaman dan kembali '
-      'bernapas seperti biasa jika terasa pusing atau sesak.',
+      'Pernapasan lambat dan teratur mengaktifkan sistem saraf parasimpatis '
+      '(respons istirahat) sehingga detak jantung menurun dan pikiran lebih '
+      'jernih. Latihan paling portabel: bisa dilakukan di mana saja tanpa '
+      'alat, efektif untuk stres harian dan gangguan tidur ringan.',
   icon: Icons.air_rounded,
   color: MalvaColors.mint,
   category: 'Relaksasi',
@@ -900,9 +901,9 @@ const breathingModule = TherapyModule(
   steps: [
     'Duduk nyaman, punggung tegak, bahu rileks.',
     'Tarik napas melalui hidung 4 detik (perut mengembang).',
-    'Tahan napas selama 7 detik jika nyaman.',
-    'Hembuskan perlahan lewat mulut selama 8 detik.',
-    'Berhenti dan kembali bernapas biasa jika hitungan terasa berat.',
+    'Tahan napas 2 detik.',
+    'Hembuskan perlahan lewat mulut 6 detik.',
+    'Ulangi 5-10 siklus, atau 5 menit sebelum tidur.',
     'Catat jumlah siklus dan ketegangan sebelum/sesudah di bawah.',
   ],
 );
@@ -912,10 +913,10 @@ const breathingWorksheetFields = <TherapyWorksheetField>[
   TherapyWorksheetField(
     id: 'cycles',
     badge: '1',
-    label: 'Jumlah siklus pernapasan yang dilakukan',
+    label: 'Jumlah siklus 4-2-6 yang dilakukan',
     kind: TherapyFieldKind.number,
     minValue: 0,
-    hint: 'Catat siklus yang selesai',
+    hint: 'Rekomendasi: 5–10 siklus per sesi',
   ),
   TherapyWorksheetField(
     id: 'tension',
@@ -990,97 +991,9 @@ const pmrWorksheetFields = <TherapyWorksheetField>[
   ),
 ];
 
-const mindfulnessModule = TherapyModule(
-  id: 'mindfulness',
-  title: 'Mindfulness',
-  description: 'Latihan singkat untuk memperhatikan apa yang terjadi saat ini '
-      'dengan sikap terbuka dan tanpa menghakimi.',
-  icon: Icons.spa_rounded,
-  color: MalvaColors.seed,
-  category: 'Relaksasi',
-  worksheetFields: [
-    TherapyWorksheetField(
-      id: 'focus',
-      badge: '1',
-      label: 'Apa yang kamu perhatikan saat ini?',
-      hint: 'Misalnya suara kipas atau kaki yang menyentuh lantai.',
-    ),
-    TherapyWorksheetField(
-      id: 'note',
-      badge: '2',
-      label: 'Catatan setelah latihan',
-      hint: 'Misalnya fokus kembali setelah perhatian berpindah.',
-    ),
-  ],
-  steps: [
-    'Duduk dalam posisi nyaman. Kamu boleh tetap membuka mata.',
-    'Pilih satu hal di sekitarmu, misalnya suara ruangan atau sentuhan '
-        'kaki di lantai. Perhatikan selama beberapa saat.',
-    'Jika perhatian berpindah, sadari sebentar lalu kembali ke fokus awal.',
-    'Akhiri saat kamu siap. Bila terasa tidak nyaman, berhenti dan '
-        'perhatikan benda di sekelilingmu.',
-  ],
-);
-
-const tptModule = TherapyModule(
-  id: 'tpt',
-  title: 'Trauma Processing Therapy® (TPT®)',
-  description:
-      'Pendekatan psikoterapi untuk masalah terkait pengalaman traumatis '
-      'yang dilakukan bersama praktisi terlatih. Bukti yang dipublikasikan '
-      'masih terbatas dan antara lain berasal dari laporan kasus. '
-      'Praktisi dapat membantu menilai kesesuaian dan membahas pilihan '
-      'terapi untuk kebutuhanmu.',
-  icon: Icons.psychology_rounded,
-  color: MalvaColors.orchid,
-  category: 'Rujukan Profesional',
-  steps: [],
-);
-
-class _TptReferralContent extends StatelessWidget {
-  const _TptReferralContent();
-
-  static const _links = [
-    (
-      'Cari praktisi TPT® di Indonesia',
-      'https://traumaprocessingtherapy.com/cari-praktisi/'
-    ),
-    ('Tentang TPT® — dr. Jiemi Ardian', 'https://jiemiardian.com/tpt'),
-    (
-      'Publikasi pendekatan TPT® dan laporan kasus',
-      'https://doi.org/10.55214/2576-8484.v9i8.9294'
-    ),
-    (
-      'Laporan kasus TPT® pada kedukaan',
-      'https://doi.org/10.21776/ub.jppbr.2025.006.01.4'
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(tptModule.description),
-          const SizedBox(height: 12),
-          for (final (label, url) in _links)
-            TextButton(
-              onPressed: () async {
-                if (await launchUrl(Uri.parse(url),
-                    mode: LaunchMode.externalApplication)) return;
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Tautan belum dapat dibuka.')),
-                );
-              },
-              child: Text(label),
-            ),
-        ],
-      );
-}
-
 const psychoeducationModule = TherapyModule(
   id: 'psychoeducation',
-  title: 'Panduan Kesehatan Mental',
+  title: 'Lembar Kerja Psikoedukasi',
   description:
       'Psikoedukasi memberi pemahaman terstruktur tentang kondisi kesehatan '
       'jiwa: apa itu depresi/kecemasan, bagaimana siklus gejala bekerja, '
@@ -1138,9 +1051,9 @@ final List<TherapyModule> allTherapyModules = [
   thinkingTrapsModule,
   behavioralActivationModule,
   groundingModule,
-  tptModule,
+  tippModule,
   breathingModule,
-  mindfulnessModule,
+  pmrModule,
   psychoeducationModule,
 ];
 
@@ -1161,8 +1074,7 @@ const _therapyModuleLabels = {
   'abcde': 'TEKNIK INTI CBT',
   'thinking_traps': 'MODUL TERAPI KOGNITIF',
   'behavioral_activation': 'MODUL TERAPI KOGNITIF',
-  'grounding': 'LATIHAN PANCAINDRA',
-  'mindfulness': 'KESADARAN SAAT INI',
+  'grounding': 'DIALECTICAL BEHAVIOR THERAPY',
   'tipp': 'DBT & REGULASI SOMATIK',
   'breathing': 'RELAKSASI & PERNAPASAN',
   'pmr': 'PROGRESSIVE MUSCLE RELAXATION',
@@ -1261,8 +1173,6 @@ Widget _therapySectionTitle(String title, IconData icon, Color color) => Row(
 TherapyModule? findTherapyModuleById(String id) {
   if (id == 'dass21') return dass21Module;
   if (id == 'who5') return who5Module;
-  if (id == tippModule.id) return tippModule;
-  if (id == pmrModule.id) return pmrModule;
   for (final m in allTherapyModules) {
     if (m.id == id) return m;
   }
@@ -1309,21 +1219,45 @@ Color worksheetFieldFill(BuildContext context) {
 // DETAIL MODUL — deskripsi + langkah + worksheet + skor
 // ============================================================
 
-class TherapyBreathingGuide extends StatefulWidget {
-  const TherapyBreathingGuide({super.key, required this.onCycleCompleted});
+/// Halaman detail modul terapi: deskripsi + langkah + worksheet.
+/// Worksheet bisa diisi, disimpan ke server (Therapy Record), diunduh
+/// (share/export), dan dibagikan ke profesional (butuh paket aktif).
+class TherapyDetailScreen extends ConsumerStatefulWidget {
+  const TherapyDetailScreen({
+    super.key,
+    required this.module,
+    this.submission,
+  });
 
-  final VoidCallback onCycleCompleted;
+  final TherapyModule module;
+  final BackendTherapySubmission? submission;
 
   @override
-  State<TherapyBreathingGuide> createState() => _TherapyBreathingGuideState();
+  ConsumerState<TherapyDetailScreen> createState() =>
+      _TherapyDetailScreenState();
 }
 
-class _TherapyBreathingGuideState extends State<TherapyBreathingGuide> {
+class _TherapyDetailScreenState extends ConsumerState<TherapyDetailScreen> {
+  final _textControllers = <String, TextEditingController>{};
+  final _scaleValues = <String, int>{};
+  final _numberValues = <String, int>{};
+  final _choiceValues = <String, String>{};
+  final _choiceMultiValues = <String, Set<String>>{};
+  final _beforeValues = <String, int>{};
+  final _afterValues = <String, int>{};
+  bool _isSaving = false;
+  bool _saved = false;
+  BackendTherapySubmission? _savedSubmission;
+  String? _savedPayload;
+  AuthSession? _savedOwner;
+  int _submissionRevision = 0;
+  BackendTherapySubmission? _editingSubmission;
+  String? _error;
   Timer? _breathingTimer;
   int _breathingPhase = 0;
   int _breathingSeconds = 4;
 
-  static const _breathingDurations = [4, 7, 8];
+  static const _breathingDurations = [4, 2, 6];
   static const _breathingLabels = [
     'Tarik Napas',
     'Tahan Napas',
@@ -1345,22 +1279,27 @@ class _TherapyBreathingGuideState extends State<TherapyBreathingGuide> {
           _breathingPhase = (_breathingPhase + 1) % _breathingDurations.length;
           _breathingSeconds = _breathingDurations[_breathingPhase];
           if (_breathingPhase == 0) {
-            widget.onCycleCompleted();
+            _numberValues['cycles'] = (_numberValues['cycles'] ?? 0) + 1;
+            _saved = false;
           }
         });
       });
     });
   }
 
-  @override
-  void dispose() {
-    _breathingTimer?.cancel();
-    super.dispose();
+  int get _filledWorksheetFields {
+    final answers = _answers();
+    if (module.id == groundingModule.id) {
+      return answers.values.whereType<List>().fold(
+            0,
+            (count, points) => count + points.where((p) => p != '').length,
+          );
+    }
+    return answers.values.where((answer) => answer != '' && answer != 0).length;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    const color = MalvaColors.mint;
+  Widget _breathingGuide(BuildContext context) {
+    final color = module.color ?? MalvaColors.mint;
     final running = _breathingTimer != null;
     return SoftCard(
       color: Colors.white,
@@ -1384,10 +1323,9 @@ class _TherapyBreathingGuideState extends State<TherapyBreathingGuide> {
                 border: Border.all(color: color, width: 1.5),
               ),
               child: Text(
-                running ? '$_breathingSeconds' : '4–7–8\ndetik',
+                running ? '$_breathingSeconds' : '4–2–6\ndetik',
                 textAlign: TextAlign.center,
-                style:
-                    const TextStyle(color: color, fontWeight: FontWeight.w800),
+                style: TextStyle(color: color, fontWeight: FontWeight.w800),
               ),
             ),
           ),
@@ -1399,7 +1337,7 @@ class _TherapyBreathingGuideState extends State<TherapyBreathingGuide> {
               Text(
                   running
                       ? _breathingLabels[_breathingPhase]
-                      : 'Pemandu Ritme 4–7–8',
+                      : 'Pemandu Ritme 4–2–6',
                   style: const TextStyle(fontWeight: FontWeight.w800)),
               Text(
                   running
@@ -1419,52 +1357,6 @@ class _TherapyBreathingGuideState extends State<TherapyBreathingGuide> {
       ),
     );
   }
-}
-
-/// Halaman detail latihan, asesmen, atau rujukan terapi.
-class TherapyDetailScreen extends ConsumerStatefulWidget {
-  const TherapyDetailScreen({
-    super.key,
-    required this.module,
-    this.submission,
-    this.onAssessmentSaved,
-  });
-
-  final TherapyModule module;
-  final BackendTherapySubmission? submission;
-  final VoidCallback? onAssessmentSaved;
-
-  @override
-  ConsumerState<TherapyDetailScreen> createState() =>
-      _TherapyDetailScreenState();
-}
-
-class _TherapyDetailScreenState extends ConsumerState<TherapyDetailScreen> {
-  final _textControllers = <String, TextEditingController>{};
-  final _scaleValues = <String, int>{};
-  final _numberValues = <String, int>{};
-  final _choiceValues = <String, String>{};
-  final _choiceMultiValues = <String, Set<String>>{};
-  final _beforeValues = <String, int>{};
-  final _afterValues = <String, int>{};
-  bool _isSaving = false;
-  bool _saved = false;
-  BackendTherapySubmission? _savedSubmission;
-  String? _savedPayload;
-  AuthSession? _savedOwner;
-  int _submissionRevision = 0;
-  BackendTherapySubmission? _editingSubmission;
-  String? _error;
-  int get _filledWorksheetFields {
-    final answers = _answers();
-    if (module.id == groundingModule.id) {
-      return answers.values.whereType<List>().fold(
-            0,
-            (count, points) => count + points.where((p) => p != '').length,
-          );
-    }
-    return answers.values.where((answer) => answer != '' && answer != 0).length;
-  }
 
   TherapyModule get module => widget.module;
 
@@ -1476,6 +1368,8 @@ class _TherapyDetailScreenState extends ConsumerState<TherapyDetailScreen> {
           previous?.identifier == next?.identifier &&
           previous?.role == next?.role) return;
       _submissionRevision++;
+      _breathingTimer?.cancel();
+      _breathingTimer = null;
       setState(() {
         _isSaving = false;
         _saved = false;
@@ -1557,6 +1451,7 @@ class _TherapyDetailScreenState extends ConsumerState<TherapyDetailScreen> {
 
   @override
   void dispose() {
+    _breathingTimer?.cancel();
     for (final controller in _textControllers.values) {
       controller.dispose();
     }
@@ -1746,7 +1641,6 @@ class _TherapyDetailScreenState extends ConsumerState<TherapyDetailScreen> {
       _toast(share
           ? 'Lembar Kerja tersimpan & dibagikan ke profesional.'
           : 'Lembar Kerja tersimpan di Riwayat Terapi.');
-      if (module.isAssessment && !reuse) widget.onAssessmentSaved?.call();
     } on Object catch (e) {
       if (!_isCurrentSubmissionAccount(session!, revision)) return;
       setState(() {
@@ -1838,20 +1732,6 @@ class _TherapyDetailScreenState extends ConsumerState<TherapyDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (module.id == tptModule.id) {
-      return Scaffold(
-        backgroundColor: _therapyPageColor(context),
-        appBar: _therapyAppBar('Rujukan Profesional'),
-        body: ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            Text(module.title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            const _TptReferralContent(),
-          ],
-        ),
-      );
-    }
     final color = module.color ?? MalvaColors.seed;
     final summary = _liveSummary();
     // Di web (canExportFiles == false) tombol unduh diganti catatan jujur —
@@ -1960,13 +1840,7 @@ class _TherapyDetailScreenState extends ConsumerState<TherapyDetailScreen> {
           ],
           if (module.id == breathingModule.id) ...[
             const SizedBox(height: 16),
-            TherapyBreathingGuide(
-              key: ValueKey(_submissionRevision),
-              onCycleCompleted: () => setState(() {
-                _numberValues['cycles'] = (_numberValues['cycles'] ?? 0) + 1;
-                _saved = false;
-              }),
-            ),
+            _breathingGuide(context),
           ],
           if (module.worksheetFields.isNotEmpty) ...[
             const SizedBox(height: 14),
@@ -2445,7 +2319,7 @@ class AssessmentTriageSummary extends StatelessWidget {
   final AssessmentInterpretation interpretation;
 
   Color get _color => switch (interpretation.triageLevel) {
-        'krisis' || 'tinggi' || 'tindak_lanjut_segera' => MalvaColors.danger,
+        'krisis' || 'tinggi' => MalvaColors.danger,
         'sedang' => const Color(0xFF8C4A10),
         _ => const Color(0xFF147D6C),
       };
@@ -3171,11 +3045,7 @@ Future<void> _editTherapyRecord(
   BackendTherapySubmission item,
 ) async {
   final module = findTherapyModuleById(item.moduleId);
-  if (module == null ||
-      module.isAssessment ||
-      module.id == 'tipp' ||
-      module.id == 'pmr' ||
-      module.id == 'tpt') return;
+  if (module == null || module.isAssessment) return;
   await Navigator.push<bool>(
     context,
     MaterialPageRoute(
@@ -3721,10 +3591,7 @@ class _TherapyRecordPreviewState extends ConsumerState<TherapyRecordPreview> {
             item: item,
             onTap: () =>
                 showTherapyRecordDetail(context, item, patientActions: true),
-            onEdit: findTherapyModuleById(item.moduleId) == null ||
-                    item.moduleId == 'tipp' ||
-                    item.moduleId == 'pmr' ||
-                    item.moduleId == 'tpt'
+            onEdit: findTherapyModuleById(item.moduleId) == null
                 ? null
                 : () => _editTherapyRecord(context, item),
             onDelete: () => _delete(item),
@@ -3815,9 +3682,9 @@ class _TherapyCatalogScreenState extends State<TherapyCatalogScreen> {
     'thinking_traps': 'Deteksi jebakan pikiran otomatis sehari-hari',
     'behavioral_activation': 'Susun langkah kecil untuk bangkitkan energi',
     'grounding': 'Teknik panca indera untuk tenangkan pikiran',
-    'tpt': 'Kenali TPT® dan cari praktisi terlatih',
+    'tipp': 'Redakan lonjakan emosi lewat respons tubuh',
     'breathing': 'Atur ritme napas untuk menenangkan diri',
-    'mindfulness': 'Berlatih memperhatikan saat ini',
+    'pmr': 'Lepaskan ketegangan tubuh secara bertahap',
     'psychoeducation': 'Pahami kondisi psikologis dengan panduan terstruktur',
   };
 
@@ -3844,14 +3711,14 @@ class _TherapyCatalogScreenState extends State<TherapyCatalogScreen> {
                     child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Latihan dan Rujukan',
+                    const Text('Lembar Kerja Pasien',
                         style: TextStyle(
                           color: _therapyPurple,
                           fontWeight: FontWeight.w800,
                         )),
                     const SizedBox(height: 4),
                     Text(
-                        'Isi lembar kerja latihan dan simpan ke Riwayat Terapi. '
+                        'Isi lembar kerja pada tiap modul dan simpan ke Riwayat Terapi. '
                         'Hasil dapat diunduh maupun dikirimkan langsung ke profesional.',
                         style: _therapyBodyStyle(context)),
                   ],
