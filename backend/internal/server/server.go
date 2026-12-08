@@ -861,7 +861,7 @@ func (s *Server) deleteDeviceToken(w http.ResponseWriter, r *http.Request, claim
 }
 
 func (s *Server) createScreening(w http.ResponseWriter, _ *http.Request, _ auth.Claims) {
-	writeError(w, http.StatusGone, errors.New("Pengisian PHQ-9 dan GAD-7 telah dihentikan. Perbarui Malva untuk mengisi WHO-5 dan DASS-21."))
+	writeUserError(w, http.StatusGone, "Pengisian PHQ-9 dan GAD-7 telah dihentikan. Perbarui Malva untuk mengisi WHO-5 dan DASS-21.")
 }
 
 func (s *Server) listScreenings(w http.ResponseWriter, r *http.Request, claims auth.Claims) {

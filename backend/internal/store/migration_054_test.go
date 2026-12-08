@@ -13,7 +13,7 @@ func TestMigration054AddsPsychologistTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	cases := []struct {
 		role, name, specialization, verification string
