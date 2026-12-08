@@ -546,8 +546,9 @@ Profil Klinis stores patient-reported drug allergies and side effects in
 Professional reads use the existing active link, consultation window and Health
 Record consent.
 
-The Flutter picker searches a cached ICD-10 asset regenerated from the supplied
-master file with `node tools/build_mh_dataset.js <path-to-master_icd_x.json>`.
+The Flutter picker searches a bundled DSM-5-TR catalog with Indonesian and
+English terms. See the [DSM-5-TR catalog sources](DSM5TR_CATALOG.md) for its
+ICD-10-CM updates and coverage.
 Selections use the existing `diagnosis_summary` field as ordered code/title
 lines. The Go store checks the active package or the selected session's
 24-hour window, credentials, active link and consent before writing. A lock

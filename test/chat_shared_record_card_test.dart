@@ -254,8 +254,11 @@ void main() {
             module == 'who5' ? findsOneWidget : findsNothing);
         expect(find.text('CF belum tersedia'), findsNothing);
         if (module == 'who5') expect(find.text('21 / 25'), findsOneWidget);
-        if (module == 'dass21')
-          expect(find.text('INDIKATOR KESELAMATAN: YA'), findsOneWidget);
+        if (module == 'dass21') {
+          expect(find.text('INDIKATOR KESELAMATAN: YA'), findsNothing);
+          expect(find.textContaining('Tindak lanjut profesional segera'),
+              findsOneWidget);
+        }
       });
       testWidgets(
           '$role $module score-only snapshot cannot invent triage facts',
@@ -748,7 +751,9 @@ void main() {
       expect(find.textContaining('0.85', findRichText: true), findsOneWidget);
       expect(find.textContaining('0.55', findRichText: true), findsOneWidget);
       expect(find.text('CF belum tersedia'), findsNothing);
-      expect(find.text('INDIKATOR KESELAMATAN: YA'), findsOneWidget);
+      expect(find.text('INDIKATOR KESELAMATAN: YA'), findsNothing);
+      expect(find.textContaining('Tindak lanjut profesional segera'),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
       final output = Platform.environment['MALVA_SCREENING_CF_RENDER_DIR'];
       if (output != null && output.isNotEmpty) {

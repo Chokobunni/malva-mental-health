@@ -1,5 +1,10 @@
 # AGENTS.md — Panduan Perilaku Agent untuk Repo Malva
 
+## Katalog Terapi Psikologis
+
+- Android dan web memakai definisi modul yang sama. Grounding berdiri sendiri dan latihan pernapasan memakai 4–7–8. Mindfulness tersedia sebagai worksheet.
+- Trauma Processing Therapy® (TPT®) menyediakan informasi dan direktori praktisi terlatih. TIPP dan PMR tersedia sebagai rekaman historis yang dapat dibaca atau dibagikan sesuai izin.
+
 ## Adherensi, Riwayat, dan Jadwal (2026-11-25)
 
 - Mini Summary, Obat, dan ekspor memakai jadwal WIB serta log yang tersimpan. Catatan lama `partial` dihitung dan ditampilkan sebagai `taken`. Perhitungan melewatkan dosis yang belum jatuh tempo dan mengutamakan catatan diminum jika ada beberapa status untuk dosis yang sama.

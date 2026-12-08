@@ -24,7 +24,7 @@ import 'assessment_scoring.dart';
 import 'certainty_factor.dart';
 
 /// Versi kumpulan aturan; disimpan pada hasil agar dapat diaudit.
-const String assessmentRuleVersion = 'dass21-who5-v2';
+const String assessmentRuleVersion = 'dass21-who5-v3';
 
 /// Tingkat triage yang mungkin keluar dari mesin inferensi.
 enum TriageLevel {
@@ -38,7 +38,7 @@ enum TriageLevel {
   tinggi,
 
   /// Perlu bantuan segera (kombinasi gejala sangat berat).
-  krisis,
+  tindak_lanjut_segera,
 }
 
 /// Hasil interpretasi: tingkat triage + keyakinan + alasan yang bisa dibaca.
@@ -64,7 +64,9 @@ class AssessmentInterpretation {
 
   /// Label tingkat triage untuk ditampilkan.
   String get triageLabel => switch (triageLevel) {
-        'krisis' => 'Krisis',
+        'krisis' ||
+        'tindak_lanjut_segera' =>
+          'Tindak lanjut profesional segera',
         'tinggi' => 'Tinggi',
         'sedang' => 'Sedang',
         _ => 'Rendah',
@@ -81,7 +83,7 @@ class AssessmentInterpretation {
   int get triageRank => _rankOf(triageLevel);
 
   static int _rankOf(String level) => switch (level) {
-        'krisis' => 3,
+        'krisis' || 'tindak_lanjut_segera' => 3,
         'tinggi' => 2,
         'sedang' => 1,
         _ => 0,
@@ -155,11 +157,10 @@ AssessmentInterpretation interpretDassWho5({
       facts.anxietyRank >= 4 &&
       facts.stressRank >= 4) {
     fired.add(const _FiredRule(
-      level: TriageLevel.krisis,
+      level: TriageLevel.tindak_lanjut_segera,
       certainty: 0.90,
       reason: 'Ketiga area (depresi, kecemasan, stres) berada di rentang '
-          'sangat berat — sebaiknya hubungi profesional atau layanan '
-          'bantuan sekarang.',
+          'sangat berat — segera hubungi profesional kesehatan mental.',
     ));
   }
 

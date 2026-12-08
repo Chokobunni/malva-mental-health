@@ -369,6 +369,9 @@ func renderOpenAPI(routes []route) []byte {
 			writeResponseRef(&b, "401", "Unauthorized")
 			writeResponseRef(&b, "403", "Forbidden")
 			writeResponseRef(&b, "404", "NotFound")
+			if r.Path == "/v1/screenings" && r.Method == "POST" {
+				writeResponseRef(&b, "410", "Gone")
+			}
 			if careSessionPatch || (r.Method == "POST" && (r.Path == "/v1/care-sessions/{session_id}/reschedule" ||
 				r.Path == "/v1/care-sessions/{session_id}/reschedule-offers")) {
 				writeResponseRef(&b, "409", "Conflict")
@@ -400,6 +403,7 @@ func renderOpenAPI(routes []route) []byte {
 	writeResponseDef(&b, "Unauthorized", "Token tidak ada atau tidak valid.", true)
 	writeResponseDef(&b, "Forbidden", "Pengguna tidak berhak atas sumber daya ini.", true)
 	writeResponseDef(&b, "NotFound", "Sumber daya tidak ditemukan.", true)
+	writeResponseDef(&b, "Gone", "Endpoint pembuatan PHQ-9/GAD-7 telah dihentikan.", true)
 	writeResponseDef(&b, "Conflict", "Slot yang dipilih sudah terisi.", true)
 	writeResponseDef(&b, "UnprocessableEntity", "Data tidak dapat diproses.", true)
 	writeResponseDef(&b, "InternalServerError", "Kesalahan internal server.", true)

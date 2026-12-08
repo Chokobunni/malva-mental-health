@@ -173,7 +173,7 @@ void main() {
   });
 
   group('Hub asesmen', () {
-    testWidgets('menampilkan empat instrumen dan status riwayat kosong',
+    testWidgets('menampilkan WHO-5 dan DASS-21 dan status riwayat kosong',
         (WidgetTester tester) async {
       await pumpAdminScreen(
         tester,
@@ -182,7 +182,8 @@ void main() {
         session: kPatientSession,
       );
 
-      expect(find.text('16 soal · ± 5 menit'), findsOneWidget);
+      expect(find.byKey(const Key('web-assessment-start-screening')),
+          findsNothing);
       expect(find.text('21 soal · ± 8 menit'), findsOneWidget);
       expect(find.text('5 soal · ± 2 menit'), findsOneWidget);
       expect(find.textContaining('Belum ada hasil asesmen'), findsOneWidget);
@@ -190,7 +191,7 @@ void main() {
           find.byKey(const Key('web-assessment-open-history')), findsOneWidget);
     });
 
-    testWidgets('tombol Mulai membuka runner PHQ-9 + GAD-7 dengan dua seksi',
+    testWidgets('tombol Mulai membuka runner DASS-21 dengan 21 soal',
         (WidgetTester tester) async {
       await pumpAdminScreen(
         tester,
@@ -199,16 +200,11 @@ void main() {
         session: kPatientSession,
       );
 
-      await tester.tap(find.byKey(const Key('web-assessment-start-screening')));
+      await tester.tap(find.byKey(const Key('web-assessment-start-dass21')));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('PHQ-9 · 9 pertanyaan · 2 minggu terakhir'),
-        findsOneWidget,
-      );
-      expect(find.text('0/16 terjawab'), findsOneWidget);
-      // Seksi GAD-7 ada di bawah — dipastikan lewat daftar soal ke-16.
-      expect(find.byKey(const Key('scale-16-0')), findsOneWidget);
+      expect(find.text('0/21 terjawab'), findsOneWidget);
+      expect(find.byKey(const Key('scale-21-0')), findsOneWidget);
     });
   });
 }

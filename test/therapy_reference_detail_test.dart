@@ -55,8 +55,8 @@ void main() {
     expect(find.text('Selesai'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  for (final module
-      in allTherapyModules.where((module) => module.id != 'psychoeducation')) {
+  for (final module in allTherapyModules.where((module) =>
+      module.worksheetFields.isNotEmpty && module.id != 'psychoeducation')) {
     testWidgets('therapy ${module.id} renders all canonical saved fields',
         (tester) async {
       tester.view.physicalSize = const Size(390, 1500);

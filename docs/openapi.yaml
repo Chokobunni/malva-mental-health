@@ -584,6 +584,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/Gone'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -4908,6 +4910,12 @@ components:
             $ref: '#/components/schemas/Error'
     NotFound:
       description: "Sumber daya tidak ditemukan."
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Gone:
+      description: "Endpoint pembuatan PHQ-9/GAD-7 telah dihentikan."
       content:
         application/json:
           schema:

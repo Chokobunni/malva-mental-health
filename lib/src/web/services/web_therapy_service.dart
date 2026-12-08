@@ -24,15 +24,13 @@ class WebTherapyGroup {
 const List<String> _webCategoryOrder = <String>[
   'Asesmen',
   'CBT',
-  'DBT',
+  'Grounding',
   'Relaksasi',
   'Psikoedukasi',
+  'Rujukan Profesional',
 ];
 
-/// Semua modul yang tampil di web: dua asesmen (DASS-21, WHO-5) + 8 worksheet.
-///
-/// `allTherapyModules` di therapy_library sengaja HANYA berisi worksheet, jadi
-/// dua modul asesmen ditambahkan di sini agar hub menampilkan 10 modul.
+/// Katalog latihan, rujukan, dan asesmen yang tampil pada hub web.
 List<TherapyModule> webTherapyModules() => <TherapyModule>[
       dass21Module,
       who5Module,

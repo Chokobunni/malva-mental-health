@@ -36,6 +36,8 @@ enum AssessmentInstrument {
   final Color color;
   final Color tint;
 
+  static const active = [who5, dass21];
+
   static AssessmentInstrument? fromId(String id) {
     for (final instrument in values) {
       if (instrument.id == id) return instrument;

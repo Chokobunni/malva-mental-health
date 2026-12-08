@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:malva_mental_health/features/diagnosis/icd10_service.dart';
+import 'package:malva_mental_health/features/diagnosis/dsm5tr_service.dart';
 import 'package:malva_mental_health/src/models.dart';
 import 'package:malva_mental_health/src/platform/contracts/ports.dart';
 import 'package:malva_mental_health/src/platform/platform_providers.dart';
@@ -183,7 +183,7 @@ Future<ProviderContainer> _open(WidgetTester tester, _Backend backend,
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // The production asset is decoded in an isolate outside the fake clock.
-  setUpAll(() async => Icd10Service().load());
+  setUpAll(() async => Dsm5trService().load());
 
   testWidgets(
       'professional tools expose the reference entries and existing actions',
@@ -264,7 +264,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Generalized anxiety disorder'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('save-diagnosis')));
+    final save = find.byKey(const Key('save-diagnosis'));
+    await Scrollable.ensureVisible(tester.element(save), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(
         backend.requests.where(
@@ -273,7 +276,7 @@ void main() {
     final write = backend.requests.singleWhere(
         (r) => r.method == 'PUT' && r.url.path == '/v1/health-record');
     expect(jsonDecode(write.body)['diagnosis_summary'],
-        'F41.1 - Generalized anxiety disorder');
+        'Diagnosis tersimpan\nF41.1 - Generalized anxiety disorder');
     expect(find.byKey(const Key('add-medication')), findsNothing);
     expect(find.textContaining('psikiater'), findsWidgets);
   });
@@ -286,7 +289,7 @@ void main() {
     final container = await _open(tester, backend, onMessage: messages.add);
     await tester.tap(find.byKey(const Key('tool-assessment')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('send-assessment-screening')));
+    await tester.tap(find.byKey(const Key('send-assessment-dass21')));
     await tester.pump();
     container.read(authStateProvider.notifier).setSession(const AuthSession(
         role: UserRole.professional,
@@ -305,7 +308,7 @@ void main() {
     }));
     await tester.pumpAndSettle();
     expect(messages, isEmpty);
-    expect(find.byKey(const Key('send-assessment-screening')), findsNothing);
+    expect(find.byKey(const Key('send-assessment-dass21')), findsNothing);
   });
 
   testWidgets(
@@ -471,12 +474,12 @@ void main() {
         sessionEndsAt: wibNow().add(const Duration(seconds: 2)));
     await tester.tap(find.byKey(const Key('tool-assessment')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('send-assessment-screening')));
+    await tester.tap(find.byKey(const Key('send-assessment-dass21')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 3));
     final endedLabels = find.text('Sesi berakhir').evaluate().length;
     final sendActions =
-        find.byKey(const Key('send-assessment-screening')).evaluate().length;
+        find.byKey(const Key('send-assessment-dass21')).evaluate().length;
     response.complete(_json({
       'message': {
         'id': 'late-message',

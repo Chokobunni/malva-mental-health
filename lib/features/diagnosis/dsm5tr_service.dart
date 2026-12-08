@@ -2,21 +2,25 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
-class Icd10Diagnosis {
-  const Icd10Diagnosis({
+class ClinicalDiagnosis {
+  const ClinicalDiagnosis({
     required this.code,
     required this.codeClean,
     required this.title,
     required this.keywords,
     required this.type,
+    this.indonesianTitle,
+    this.previousEntry,
   });
 
-  factory Icd10Diagnosis.fromJson(Map<String, dynamic> json) => Icd10Diagnosis(
+  factory ClinicalDiagnosis.fromJson(Map<String, dynamic> json) =>
+      ClinicalDiagnosis(
         code: json['code'] as String,
         codeClean: json['code_clean'] as String,
         title: json['title'] as String,
         keywords: List<String>.unmodifiable(json['keywords'] as List),
         type: json['type'] as String,
+        indonesianTitle: json['title_id'] as String?,
       );
 
   final String code;
@@ -24,7 +28,10 @@ class Icd10Diagnosis {
   final String title;
   final List<String> keywords;
   final String type;
-  String get system => 'http://hl7.org/fhir/sid/icd-10';
+  final String? indonesianTitle;
+  final String? previousEntry;
+  String get summaryEntry => previousEntry ?? '$code - $title';
+  String get system => 'http://hl7.org/fhir/sid/icd-10-cm';
 
   Map<String, dynamic> toJson() => {
         'code': code,
@@ -36,14 +43,14 @@ class Icd10Diagnosis {
       };
 }
 
-class Icd10Service {
-  static const _assetPath = 'assets/data/mh_icd10_id_en.json';
+class Dsm5trService {
+  static const _assetPath = 'assets/data/dsm5tr_id_en.json';
   static const _resultLimit = 25;
   static final _codeSeparators = RegExp(r'[.\s]');
-  static List<Icd10Diagnosis>? _catalog;
-  static Future<List<Icd10Diagnosis>>? _loading;
+  static List<ClinicalDiagnosis>? _catalog;
+  static Future<List<ClinicalDiagnosis>>? _loading;
 
-  Future<List<Icd10Diagnosis>> load() async {
+  Future<List<ClinicalDiagnosis>> load() async {
     final cached = _catalog;
     if (cached != null) return cached;
     final request = _loading ??= _loadAsset();
@@ -54,16 +61,17 @@ class Icd10Service {
     }
   }
 
-  static Future<List<Icd10Diagnosis>> _loadAsset() async {
+  static Future<List<ClinicalDiagnosis>> _loadAsset() async {
     final rows =
         jsonDecode(await rootBundle.loadString(_assetPath, cache: false))
             as List;
-    return List<Icd10Diagnosis>.unmodifiable(
-      rows.map((row) => Icd10Diagnosis.fromJson(row as Map<String, dynamic>)),
+    return List<ClinicalDiagnosis>.unmodifiable(
+      rows.map(
+          (row) => ClinicalDiagnosis.fromJson(row as Map<String, dynamic>)),
     );
   }
 
-  Future<List<Icd10Diagnosis>> search(String query) async {
+  Future<List<ClinicalDiagnosis>> search(String query) async {
     final catalog = await load();
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) {
@@ -71,9 +79,9 @@ class Icd10Service {
     }
 
     final code = normalized.replaceAll(_codeSeparators, '').toUpperCase();
-    final codeMatches = <Icd10Diagnosis>[];
-    final exactMatches = <Icd10Diagnosis>[];
-    final partialMatches = <Icd10Diagnosis>[];
+    final codeMatches = <ClinicalDiagnosis>[];
+    final exactMatches = <ClinicalDiagnosis>[];
+    final partialMatches = <ClinicalDiagnosis>[];
     for (final item in catalog) {
       if (code.isNotEmpty && item.codeClean.startsWith(code)) {
         codeMatches.add(item);

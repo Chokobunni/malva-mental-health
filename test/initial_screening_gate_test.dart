@@ -43,8 +43,7 @@ void main() {
       expect(result.ruleTrace, ['R2', 'R3']);
       expect(result.facts['who5_any_item_le_1'], isTrue);
       expect(result.facts['status'], 'Butuh Skrining Lanjutan');
-      expect(result.facts['phq9_enabled'], isTrue);
-      expect(result.facts['gad7_enabled'], isTrue);
+      expect(result.facts['dass21_enabled'], isTrue);
       expect(result.ruleTrace.toSet().length, result.ruleTrace.length);
     }
   });
